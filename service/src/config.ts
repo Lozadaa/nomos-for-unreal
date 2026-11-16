@@ -5,7 +5,12 @@ import { homedir } from 'node:os';
 export type WorkerProvider = 'codex' | 'claude' | 'opencode';
 /** `umgRetries`: fallos umg seguidos sin mejora medible antes de parar en una Decisión (docs/x10/umg-bucles.md). */
 /** `arte`: pasadas del juez de arte por tarea visible (2; 0 lo apaga); no gastan `corrections`. */
-export type Limits = {corrections: number; umgRetries: number; arte: number; silentWarnMinutes?: number; silentActMinutes?: number};
+/** `taskMinutes` (menos vueltas): minutos de implementación sin entregar tras los que Nomos pide «entrega ya» (90; al doble, Decisión). */
+/** `rounds` (menos vueltas): único tope de vueltas de corrección o QA por tarea; si está, manda sobre `corrections` y `umgRetries`. */
+export type Limits = {corrections: number; umgRetries: number; arte: number; silentWarnMinutes?: number; silentActMinutes?: number; taskMinutes?: number; rounds: number};
+/** Menos vueltas: líneas base de captura `apagada` (por defecto) o `por-tarea` (con el id de la tarea en el nombre).
+ *  `compartida` es la de antes (un nombre por comprobación y pantalla para todo el juego): solo la usa la suite. */
+export type BaselineMode = 'apagada' | 'por-tarea' | 'compartida';
 export type WorkerModel = 'sonnet' | 'opus' | 'haiku';
 const models=['sonnet','opus','haiku'];
 /** Tiempo muerto: cupo aparte para revisores y QA, que no compiten con los implementadores por `claude`. */
@@ -41,7 +46,8 @@ export type SchedulerConfig = {concurrency?: Partial<Quota>; defaultProvider?: W
   acabado?: boolean;
   /** Siempre levantado: por debajo de `minFreeGb` libres no arranca tareas nuevas (20); `trimOnReview` borra Intermediate y Binaries
    *  de la copia al pasar a revisión (sí por defecto). */
-  disk?: {minFreeGb?: number; trimOnReview?: boolean}};
+  disk?: {minFreeGb?: number; trimOnReview?: boolean};
+  baseline?: BaselineMode};
 export const diskConfig = (config: SchedulerConfig) => ({minFreeGb: config.disk?.minFreeGb ?? 20, trimOnReview: config.disk?.trimOnReview ?? true});
 /** Codex apagado por defecto (hito 7, regla del usuario): se habilita con `concurrency.codex` en config.json. */
 export function concurrency(config: SchedulerConfig): Quota {
@@ -84,12 +90,25 @@ export const demoConfig = (config: SchedulerConfig, name: string): {env: string;
 export const captureCvars = (config: SchedulerConfig): string[] => (config as {checks?: {captureCvars?: string[]}}).checks?.captureCvars ?? [];
 export const directorConfig = (config: SchedulerConfig) => ({mode: config.director?.mode ?? (rapido(config) ? 'evento' : 'sesion'), debounceSeconds: config.director?.debounceSeconds ?? 60});
 export const limits = (config: SchedulerConfig): Limits => {
-  const n = rapido(config) ? 1 : 3;
-  return {corrections: config.limits?.corrections ?? n, umgRetries: config.limits?.umgRetries ?? n, arte: config.limits?.arte ?? 2};
+  const n = rapido(config) ? 1 : 3, rounds = config.limits?.rounds;
+  const corrections = rounds ?? config.limits?.corrections ?? n;
+  return {corrections, umgRetries: rounds ?? config.limits?.umgRetries ?? n, arte: config.limits?.arte ?? 2, rounds: rounds ?? corrections};
 };
+/** `NOMOS_BASELINE_DEFAULT` y `NOMOS_RETRY_VISUAL_DEFAULT` solo los usa la suite para seguir midiendo lo de antes. */
+export const baselineMode = (config: SchedulerConfig): BaselineMode =>
+  config.baseline ?? (process.env.NOMOS_BASELINE_DEFAULT === 'compartida' ? 'compartida' : 'apagada');
+/** Una comprobación visual (`imagen`, `umg`) que falla se repite una vez antes de contar. */
+export const retryVisual = (config: SchedulerConfig) =>
+  (config as {checks?: {retryVisual?: boolean}}).checks?.retryVisual ?? process.env.NOMOS_RETRY_VISUAL_DEFAULT !== 'off';
+/** Un hallazgo del revisor sin `criterio` es observación y no devuelve la tarea (`revision.citas`, encendido). */
+export const citasRevisor = (config: SchedulerConfig) =>
+  (config as {revision?: {citas?: boolean}}).revision?.citas ?? process.env.NOMOS_CITAS_DEFAULT !== 'off';
 /** Jam 2026-11-10: minutos sin señal de vida (salida, transcripción o archivos del árbol) para avisar y para reenviar. */
 export const silentMinutes = (config: SchedulerConfig) =>
   ({warn: config.limits?.silentWarnMinutes ?? 10, act: config.limits?.silentActMinutes ?? 20});
+/** Menos vueltas: minutos previstos de implementación; los de la tarea (`planned_minutes`, si la base los tiene) mandan. */
+export const taskMinutes = (config: SchedulerConfig, planned?: unknown) =>
+  Number.isSafeInteger(planned) && Number(planned) > 0 ? Number(planned) : config.limits?.taskMinutes || 90;
 /** Hito 30: brain.py de Second Brain en `SECOND_BRAIN_ROOT` o en `~/Documents/SecondBrain`; sin él, null y la memoria queda apagada. */
 export function defaultMemoryCommand(env: NodeJS.ProcessEnv = process.env): string[] | null {
   const home = env.USERPROFILE || env.HOME || homedir();
@@ -119,7 +138,7 @@ export function readConfig(dataDir:string): SchedulerConfig & {criticalSystems?:
       || Object.entries(config.models).some(([k,v])=>!modelRoles.includes(k) || !models.includes(v as string)))) throw new Error();
     if(config.opencodeModel!==undefined && !isOpencodeModel(config.opencodeModel)) throw new Error();
     if(config.limits!==undefined && (!config.limits || typeof config.limits!=='object' || Array.isArray(config.limits)
-      || Object.entries(config.limits).some(([k,v])=>!['corrections','umgRetries','arte','silentWarnMinutes','silentActMinutes'].includes(k) || !count(v)))) throw new Error();
+      || Object.entries(config.limits).some(([k,v])=>!['corrections','umgRetries','arte','silentWarnMinutes','silentActMinutes','taskMinutes','rounds'].includes(k) || !count(v)))) throw new Error();
     if(config.orca!==undefined && (!config.orca || typeof config.orca!=='object' || Array.isArray(config.orca)
       || Object.entries(config.orca).some(([k,v])=>!['graceMinutes','maxWorkerMinutes','createTimeoutMs'].includes(k) || typeof v!=='number'
         || (k==='createTimeoutMs' ? !(v>0 && v<=3_600_000) : !(v>=0 && v<=24*60) || k==='maxWorkerMinutes' && v<=0)))) throw new Error();
@@ -147,6 +166,9 @@ export function readConfig(dataDir:string): SchedulerConfig & {criticalSystems?:
     if(config.acabado!==undefined && typeof config.acabado!=='boolean') throw new Error();
     if(config.disk!==undefined && (!object(config.disk) || Object.entries(config.disk).some(([k,v])=>k==='trimOnReview' ? typeof v!=='boolean'
       : k!=='minFreeGb' || typeof v!=='number' || !(v>=0 && v<=10_000)))) throw new Error();
+    if(config.baseline!==undefined && !['apagada','por-tarea','compartida'].includes(config.baseline)) throw new Error();
+    if(config.checks?.retryVisual!==undefined && typeof config.checks.retryVisual!=='boolean') throw new Error();
+    if(config.revision!==undefined && (!object(config.revision) || Object.entries(config.revision).some(([k,v])=>k!=='citas' || typeof v!=='boolean'))) throw new Error();
     const cvars=config.checks?.captureCvars;
     if(cvars!==undefined && (!Array.isArray(cvars) || cvars.some((c:unknown)=>typeof c!=='string' || !c.trim() || /[,"\r\n]/.test(c)))) throw new Error();
     const demo=config.checks?.demo;

@@ -25,6 +25,8 @@ export const autoRules: {match: RegExp; option: string | string[]; again?: strin
   // sin hallazgos de revisión no hay «aceptar» (metras 4.ª vuelta: quedó abierta para siempre): una corrección más y, si vuelve,
   // jam 2026-11-10: nunca cancelar solo; queda abierta y despierta al director
   {match: /^Máximo de (tres|\d+) correcciones alcanzado$/, option: ['aceptar', 'review'], persona: true, wake: 'Máximo de correcciones: decide tú'},
+  // menos vueltas: el doble de los minutos previstos sin entregar; sin persona, se acepta lo commiteado (nunca se descarta)
+  {match: /^\d+ min implementando sin entregar/, option: 'aceptar_lo_que_hay', persona: true},
 ];
 
 /** La opción que se elegiría sola, o null si la pregunta es de verdad para una persona. */

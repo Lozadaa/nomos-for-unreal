@@ -27,7 +27,7 @@ export function fixture(t: any, env: Record<string,string> = {}) {
   const output=(...lines:string[])=>{const data=state();data.tail.push(...lines);writeFileSync(file,JSON.stringify(data));};
   writeFileSync(file,JSON.stringify({repos:[],tail:[],realRepo:projectDir,treePath:join(dir,'worker tree')}));
   const orcaOptions={bin:process.execPath,args:[fileURLToPath(new URL('../fakes/orca.ts',import.meta.url))],
-    env:{FAKE_ORCA_STATE:file,...env},timeoutMs:env.FAKE_ORCA_HANG==='1' ? 500 : 5000};
+    env:{FAKE_ORCA_STATE:file,...env},timeoutMs:env.FAKE_ORCA_HANG==='1' ? 500 : Number(process.env.NOMOS_TEST_ORCA_TIMEOUT_MS) || 5000};
   const ctx={db,dataDir,projectDir,orca:createOrca(orcaOptions),git:createGit()};
   const task=createTask(db,{title:'Documentar juego',area:'qa',spec:'Crear README',acceptance:['Existe README','Prueba verde'],scope:['Docs','Scripts']});
   const handlers=createWorkerHandlers();

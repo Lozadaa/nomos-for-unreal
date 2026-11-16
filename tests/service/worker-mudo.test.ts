@@ -8,7 +8,7 @@ import { createTask, getTask } from '../../service/src/repo/tasks.ts';
 import { startRun } from '../../service/src/repo/runs.ts';
 import { insert, read } from '../../service/src/repo/rows.ts';
 import { listEvents } from '../../service/src/store.ts';
-import { workerPoll, silenceStep, nudgeText } from '../../service/src/handlers/worker-poll.ts';
+import { workerPoll, silenceStep, nudgeText, missingText } from '../../service/src/handlers/worker-poll.ts';
 import { readConfig, silentMinutes } from '../../service/src/config.ts';
 import { writeFileSync } from 'node:fs';
 import type { Run } from '../../service/src/model.ts';
@@ -42,24 +42,28 @@ function mudo(editors = 0, role = 'implementacion') {
     close() { db.close(); removeDir(root); }};
 }
 
-test('jam (a): claude -p termina sin marca → reenvío en el mismo sondeo, una vez por final', async () => {
+test('jam (a): claude -p termina sin marca → reenvío en el mismo sondeo, una vez por final; el primero solo dice qué falta', async () => {
   const f = mudo();
   try {
     f.ends('He montado el patio y la brasa ya se lanza.');
     await f.poll();
-    assert.deepEqual(f.sends().map(s => s.text), [nudgeText]);
-    assert.equal(f.current().metadata.nudges, 1);
+    // menos vueltas: sin commits que dar por entregados, primero «te falta entregar», sin contar turno perdido
+    assert.deepEqual(f.sends().map(s => s.text), [missingText]);
+    assert.equal(f.current().metadata.nudges ?? 0, 0);
     await f.poll();
     assert.equal(f.sends().length, 1, 'el mismo final no se reenvía dos veces');
+    f.ends('Sigo sin marca.'); await f.poll();
+    assert.deepEqual(f.sends().map(s => s.text), [missingText, nudgeText]);
+    assert.equal(f.current().metadata.nudges, 1);
   } finally { f.close(); }
 });
 
 test('jam (b): tres finales sin marca → run failed y un worker nuevo sobre el mismo árbol, una sola vez', async () => {
   const f = mudo();
   try {
-    for (const text of ['uno', 'dos', 'tres']) { f.ends(`Turno ${text} sin marca.`); await f.poll(); }
+    for (const text of ['cero', 'uno', 'dos', 'tres']) { f.ends(`Turno ${text} sin marca.`); await f.poll(); }
     assert.equal(f.current().state, 'failed');
-    assert.deepEqual(f.events('worker.ended_without_marker').map(e => e.nudges), [1, 2, 3]);
+    assert.deepEqual(f.events('worker.ended_without_marker').map(e => e.nudges), [0, 1, 2, 3], 'el primero solo avisa de lo que falta');
     assert.equal(f.created.length, 1, 'un terminal nuevo en el mismo árbol');
     const fresh = f.db.prepare(`select id from runs where state='running' and json_extract(metadata,'$.restartOf')=?`).get(f.run.id);
     assert.ok(fresh, 'la run nueva sigue en el mismo worktree');
@@ -70,9 +74,9 @@ test('jam (b): tres finales sin marca → run failed y un worker nuevo sobre el 
 test('jam: el worker nuevo tras tres finales sin marca no tiene otro relevo: la tarea se bloquea', async () => {
   const f = mudo();
   try {
-    for (const text of ['uno', 'dos', 'tres']) { f.ends(`Turno ${text}.`); await f.poll(); }
+    for (const text of ['cero', 'uno', 'dos', 'tres']) { f.ends(`Turno ${text}.`); await f.poll(); }
     const fresh = f.db.prepare(`select id from runs where state='running'`).get()!.id as string;
-    for (const text of ['cuatro', 'cinco', 'seis']) {
+    for (const text of ['cuatro', 'cinco', 'seis', 'siete']) {
       f.ends(`Turno ${text}.`);
       await workerPoll({id: 'p', type: 'worker.poll', payload: {runId: fresh, generation: 0}} as any, f.ctx);
     }
@@ -151,6 +155,7 @@ test('jam: el contador de finales sin marca vuelve a cero cuando el worker deja 
   const f = mudo();
   try {
     f.ends('Sin marca.'); await f.poll();
+    f.ends('Otra vez sin marca.'); await f.poll();
     assert.equal(f.current().metadata.nudges, 1);
     f.ends('NOMOS_ASK {"question":"¿Sigo con la cámara?"}'); await f.poll();
     assert.equal(f.current().metadata.nudges, 0);

@@ -30,13 +30,13 @@ for n,s in shots.items():
   im.save(d+'/'+n+'.png')
   if s.get('json') is not None: open(d+'/'+n+'.png.json','w',encoding='utf-8').write(json.dumps(s['json']))
 `;
-function revisar(shots: Record<string, Shot>) {
+function revisar(shots: Record<string, Shot>, args: string[] = []) {
   const dir = mkdtempSync(join(tmpdir(), 'nomos-imagen-'));
   try {
     writeFileSync(join(dir, 'shots.json'), JSON.stringify({...bien, ...shots}));
     const made = spawnSync(py, [...pre, '-c', gen, dir, join(dir, 'shots.json')], {encoding: 'utf8'});
     assert.equal(made.status, 0, made.stderr);
-    const r = spawnSync(py, [...pre, script, dir], {encoding: 'utf8'});
+    const r = spawnSync(py, [...pre, script, dir, ...args], {encoding: 'utf8'});
     return {code: r.status, out: r.stdout + r.stderr};
   } finally { removeDir(dir); }
 }
@@ -99,4 +99,21 @@ test('falta una captura: sale con 2 y dice cómo sacarla', () => {
     assert.equal(r.status, 2);
     assert.match(r.stdout, /capturar\.ps1 -Demo/);
   } finally { removeDir(dir); }
+});
+
+// menos vueltas: 44 fallos de `imagen` en Elsefall, varios por medir un pawn que no era el protagonista o por oscuridad buscada
+test('protagonista etiquetado: se mide al actor `protagonista` del JSON en vez del pawn', () => {
+  const lejos = {...pawn, dist: 5000};
+  const conProta = (s: Shot) => ({...s, json: {...(s.json as object), pawn: lejos, protagonista: {...pawn, nombre: 'Brasa'}}});
+  assert.equal(revisar({inicio: conProta(bien.inicio), mitad: conProta(bien.mitad), final: conProta(bien.final)}).code, 0);
+  const r = revisar({mitad: con(bien.mitad, {pawn: lejos})});
+  assert.match(r.out, /FALLO mitad: el protagonista mide/, 'sin etiqueta, el pawn');
+});
+
+test('## Zonas oscuras (--zonas-oscuras): el negro > 35 % queda como aviso y sale 0', () => {
+  const oscuro = {mitad: con(bien.mitad, {rects: [[0, 0, 160, 180, 0], [10, 10, 50, 30, 255], [152, 82, 168, 98, 255]]})};
+  const r = revisar(oscuro, ['--zonas-oscuras']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /AVISO mitad: negro puro .*a propósito/);
+  assert.equal(revisar(oscuro).code, 1, 'sin la sección sigue fallando');
 });

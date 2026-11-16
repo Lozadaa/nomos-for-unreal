@@ -15,6 +15,34 @@ import { orcaDeferral, orcaDown } from './orca-down.ts';
 const implementerOf = (db: DatabaseSync, taskId: string): Run | undefined => filtered<Run>(db, 'runs', {taskId})
   .filter(r => (r.provider === 'codex' || r.provider === 'claude') && r.role !== 'revisor').at(-1);
 
+/** Menos vueltas: la última comprobación `cpp` de la tarea pasó (al tope de vueltas, «compila» decide si se integra). */
+export function cppEnVerde(db: DatabaseSync, taskId: string): boolean {
+  const row = db.prepare(`select result from test_runs where task_id=? and check_id='cpp' order by rowid desc limit 1`).get(taskId);
+  return row?.result === 'passed';
+}
+/**
+ * Menos vueltas: al llegar al tope de vueltas con la compilación en verde, la tarea se integra y lo que falta nace solo
+ * como tarea hija «Ajuste: <título>» en `pendiente` (backlog: no bloquea a nadie), con los hallazgos y sus capturas.
+ * Sin hallazgos que pasar no se crea nada. Una sola por tarea madre mientras siga sin cerrar.
+ */
+export function createAdjustment(db: DatabaseSync, parentId: string, pendientes: string[], capturas: string[] = []): Task | null {
+  const lines = pendientes.map(l => l.trim()).filter(Boolean);
+  if (!lines.length) return null;
+  return transaction(db, () => {
+    const parent = requireTask(db, parentId), title = `Ajuste: ${parent.title}`;
+    const open = filtered<Task>(db, 'tasks', {parentTaskId: parent.id}).find(t => t.title === title && t.state !== 'done');
+    if (open) return open;
+    const implementer = implementerOf(db, parent.id);
+    const child = createTask(db, {title, area: parent.area, state: 'pendiente', parentTaskId: parent.id,
+      spec: [`Pendiente de «${parent.title}» (tarea ${parent.id}), que se integró al llegar al tope de vueltas.`, '', '## Qué falta', '',
+        ...lines.map(l => l.startsWith('- ') ? l : `- ${l}`), ...(capturas.length ? ['', '## Capturas', '', ...capturas.map(c => `- ${c}`)] : [])].join('\n'),
+      acceptance: parent.acceptance, scope: parent.scope, leases: parent.leases,
+      assigneeRole: implementer?.role ?? parent.assigneeRole, assigneeProvider: implementer?.provider ?? parent.assigneeProvider});
+    appendEvent(db, 'task.adjustment_created', null, {taskId: child.id, parentTaskId: parent.id, findings: lines.length});
+    return requireTask(db, child.id);
+  });
+}
+
 /** Tarea hija de una tarea `done`: misma área, alcance, reservas y criterios; atribución heredada. */
 export function createContinuation(db: DatabaseSync, parentId: string, text: string): Task {
   return transaction(db, () => {

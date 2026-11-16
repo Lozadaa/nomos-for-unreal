@@ -53,6 +53,18 @@ def _pawn(controller, pawn, cam):
     return data
 
 
+def _protagonista(world, pawn):
+    """Menos vueltas: el actor con la etiqueta `Protagonista` (la que pone Vestir) es a quien se mide; sin ella, el pawn
+    poseído. En un juego con cámara de vehículo o un pawn espectador, medir el pawn daba falsos «diminuto» o «en el borde»."""
+    for actor in unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Actor):
+        try:
+            if any(str(t) == "Protagonista" for t in (actor.get_editor_property("tags") or [])):
+                return actor
+        except Exception:  # noqa: BLE001
+            continue
+    return None
+
+
 def escena(world, png):
     try:
         controller = unreal.GameplayStatics.get_player_controller(world, 0)
@@ -67,6 +79,9 @@ def escena(world, png):
                 "imagen": [width, height],
                 "pawn": _pawn(controller, pawn, cam) if pawn else None,
                 "actores": []}
+        etiquetado = _protagonista(world, pawn)
+        if etiquetado is not None and etiquetado != pawn:
+            data["protagonista"] = dict(_pawn(controller, etiquetado, cam), nombre=etiquetado.get_name())
         seen = []
         for actor in unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Actor):
             cls = actor.get_class().get_name()
