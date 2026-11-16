@@ -30,6 +30,9 @@ export function startRunner(db: DatabaseSync, handlers: Record<string, Handler>,
   intervalMs?: number; schedulerIntervalMs?: number; heartbeatMs?: number;
   context?: Partial<WorkerContext>; orcaOptions?: Parameters<typeof createOrca>[0];
 } = {}): RunnerStop {
+  // galería: graba en Unreal lo que declara docs/galerias
+  // (import perezoso: el runner no carga el editor caliente ni ffmpeg si el juego no tiene galerías)
+  handlers={'galeria.grabar':async(command,context)=>(await import('./handlers/galeria.ts')).createGaleriaGrabar()(command,context),...handlers};
   const dataDir=resolve(opts.context?.dataDir ?? databaseDirectory(db) ?? '.nomos');
   const owner=`runner:${process.pid}:${randomUUID().slice(0,8)}`;
   recoverCommands(db,{owner});
