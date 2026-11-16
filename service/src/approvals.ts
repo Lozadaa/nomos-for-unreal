@@ -1,3 +1,4 @@
+import { delegado } from './operacion.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { renameSync, rmSync } from 'node:fs';
@@ -42,7 +43,8 @@ export function needsApproval(task: Pick<Task, 'title' | 'spec' | 'area' | 'assi
   const declared = /^\s*aprobaci[oó]n\s*:\s*(usuario|no)\b/im.exec(task.spec ?? '');
   if (declared) return declared[1].toLowerCase() === 'usuario';
   if (/cierre de hito/i.test(task.title) || isClosingTask(task)) return true;
-  const areas = (config as {approval?: {areas?: string[]}}).approval?.areas ?? defaultAreas;
+  // máquina y reglas: sin nadie delante y decidiendo por la persona, ninguna área espera su aprobación (lo explícito manda)
+  const areas = (config as {approval?: {areas?: string[]}}).approval?.areas ?? (delegado(config as Record<string, unknown>) ? [] : defaultAreas);
   return areas.includes(task.area) || areas.includes(task.assigneeRole ?? '');
 }
 

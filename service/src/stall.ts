@@ -10,9 +10,9 @@ import { terminalBusy } from './sweep.ts';
 import { appendEvent } from './store.ts';
 import { activeHold } from './hold.ts';
 import { moveTask, requireTask } from './repo/tasks.ts';
-import { resumePolicyCommand } from './commands.ts';
+import { enqueue, resumePolicyCommand } from './commands.ts';
 import { afterApproval } from './handlers/review-finish.ts';
-import { requestIntegration } from './routes/task-closing.ts';
+import { requestFinalize, requestIntegration } from './routes/task-closing.ts';
 
 /** Estados en los que el servicio (o el director) siempre tiene un paso siguiente encolado o en marcha. */
 const active = ['implementando', 'revisando', 'probando', 'integrando', 'cerrando'];
@@ -125,6 +125,35 @@ async function runChosenSteps(ctx: WorkerContext): Promise<void> {
   }
 }
 
+/**
+ * Máquina y reglas: «Revisión aprobada / Lista para integrar: falta pedir la integración» y «Tarea parada en «X» sin ningún
+ * paso en marcha» no tenían nada que decidir: se lanza su orden (integrar, revisar, comprobar o cerrar) y queda el evento
+ * `stall.auto_step`. En «implementando» falta el texto de la corrección: eso sigue siendo del director. Si la orden no se
+ * puede lanzar, `stall.auto_step` con el error y false (se abre la Decisión de siempre).
+ */
+async function autoStep(ctx: WorkerContext, s: Stall, stepId?: string): Promise<boolean> {
+  const {db} = ctx, orden = stepId === 'integrar' ? 'integrar' : stepId ? null
+    : ({revisando: 'revisar', probando: 'comprobar', integrando: 'integrar', cerrando: 'cerrar'} as Record<string, string>)[s.state] ?? null;
+  if (!orden) return false;
+  try {
+    let commandId: string;
+    if (orden === 'integrar') commandId = requestIntegration(db, s.taskId).commandId;
+    else if (orden === 'cerrar') commandId = requestFinalize(db, s.taskId).commandId;
+    else if (orden === 'revisar') commandId = await requestReview(db, ctx.dataDir, ctx.git, s.taskId);
+    else {
+      const {implementerOf} = await import('./handlers/checks.ts');
+      const task = requireTask(db, s.taskId), run = implementerOf(ctx, task);
+      const n = db.prepare("select count(*) n from commands where type='checks.run' and json_extract(payload,'$.taskId')=?").get(task.id)!.n;
+      commandId = enqueue(db, 'checks.run', {taskId: task.id, runId: run.id}, `checks:${task.id}:${run.id}:${n}`).id;
+    }
+    appendEvent(db, 'stall.auto_step', null, {taskId: s.taskId, state: s.state, step: orden, commandId});
+    return true;
+  } catch (error) {
+    appendEvent(db, 'stall.auto_step', null, {taskId: s.taskId, state: s.state, step: orden, error: error instanceof Error ? error.message : String(error)});
+    return false;
+  }
+}
+
 /** Una pasada (cada 5 s, con el planificador): ejecuta lo elegido y, por atasco, pide la revisión sola, espera o abre una Decisión. */
 export async function sweepStalls(ctx: WorkerContext, now = Date.now()): Promise<number> {
   const {db} = ctx;
@@ -139,6 +168,9 @@ export async function sweepStalls(ctx: WorkerContext, now = Date.now()): Promise
       continue;
     }
     appendEvent(db, 'task.stalled', null, {taskId: s.taskId, state: s.state, quietSeconds: s.quietSeconds});
+    // máquina y reglas: sin nada que decidir (pedir la integración, retomar el paso que falta) se hace solo; si la orden
+    // no se puede lanzar, la Decisión de siempre
+    if (await autoStep(ctx, s, step.step?.id)) continue;
     openDecision(db, {taskId: s.taskId, reason: step.reason,
       evidence: [{kind: 'estado', ref: s.state}, ...(step.step ? [{kind: 'paso', ref: step.step.ref}] : [])],
       options: step.step ? [{id: step.step.id, label: step.step.label, description: step.step.description, recommended: true}, cancel]

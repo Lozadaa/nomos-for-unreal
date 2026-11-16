@@ -6,6 +6,7 @@ import { parseTaskSpec } from './task-spec.ts';
 import { areas } from './routes/context.ts';
 import { buildSummary } from './build-info.ts';
 import { findUproject, pedirTurno, stopWarm } from './editor/caliente.ts';
+import { operacionCli, preguntarOperacion } from './operacion.ts';
 
 const groups=['task','worker','run','decision','approval'];
 function commandIndex(argv: string[]): number {
@@ -75,8 +76,12 @@ export async function directorCli(argv: string[]): Promise<boolean> {
     writeFileSync(config,JSON.stringify({...current,jam:{enabled:true,days,start},
       // hito 27: en jam el director es por evento (sesiones cortas al pasar algo)
       director:{...current.director,mode:'evento'}},null,2)+'\n');
+    // máquina y reglas: al empezar la jam se preguntan las reglas de operación (solo en una terminal)
+    await preguntarOperacion(dataDir).catch(()=>null);
     console.log(file);return true;
   }
+  // máquina y reglas: las reglas de operación en frases, o cambiarlas
+  if (group==='operacion') return operacionCli(argv);
   if (group==='rapido') {
     // modo rápido: lo lee el servicio en cada decisión (sin reiniciar); el director por evento, sin nadie que esperar
     const {values,positionals}=parseArgs({args:argv,allowPositionals:true,options:{data:{type:'string'}}});

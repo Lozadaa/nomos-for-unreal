@@ -9,6 +9,8 @@ import { release } from '../leases.ts';
 import { enqueue } from '../commands.ts';
 import { appendEvent } from '../store.ts';
 import { integrationWorkspace } from './workspace.ts';
+import { readConfig } from '../config.ts';
+import { delegado, pesadoMb } from '../operacion.ts';
 
 /** Hito 5b: un archivo de más de 10 MB, o más de 100 MB en total, es contenido pesado. */
 export const heavyFile = 10 * 2 ** 20, heavyTotal = 100 * 2 ** 20;
@@ -27,7 +29,9 @@ export const isLfsDecision = (decision: Decision) => decision.options.length > 0
 export async function heavyContent(ctx: WorkerContext, dir: string, tree: Worktree) {
   const blobs = await ctx.git.blobSizes(dir, tree.baseCommit, tree.branch);
   const bytes = blobs.reduce((sum, b) => sum + b.size, 0), big = blobs.filter(b => b.size > heavyFile).length;
-  return big || bytes > heavyTotal ? {files: blobs.length, big, bytes} : null;
+  // máquina y reglas: el total que cuenta como pesado sale de `integracion.pesadoMb` (100 MB por defecto)
+  const total = pesadoMb(readConfig(ctx.dataDir) as Record<string, unknown>) * 2 ** 20;
+  return big || bytes > total ? {files: blobs.length, big, bytes} : null;
 }
 
 async function ask(ctx: WorkerContext, command: Command, task: Task, run: Run, ws: {dir: string; branch: string}, heavy: {files: number; big: number; bytes: number}) {
@@ -79,6 +83,13 @@ export async function lfsGate(ctx: WorkerContext, command: Command, task: Task, 
     if (commit) await ctx.git.advanceBranch(ctx.projectDir, ws.branch, commit, base);
   }
   const heavy = await heavyContent(ctx, ws.dir, tree);
+  if (heavy && delegado(readConfig(ctx.dataDir) as Record<string, unknown>)) {
+    // máquina y reglas: sin nadie delante y decidiendo por la persona, se integra como siempre y se avisa en el cierre
+    updateRun(ctx.db, run.id, {lfs: 'sin'});
+    appendEvent(ctx.db, 'integration.heavy_warning', null, {taskId: task.id, runId: run.id,
+      reason: `Contenido pesado (${mb(heavy.bytes)}): ${heavy.files} archivos, ${heavy.big} de más de 10 MB; integrado sin LFS porque decides tú no estando delante`});
+    return null;
+  }
   return heavy ? ask(ctx, command, task, run, ws, heavy) : null;
 }
 

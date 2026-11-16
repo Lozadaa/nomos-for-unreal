@@ -10,6 +10,7 @@ import { createUnrealCmd, defaultUnrealCmd } from './adapters/unreal-cmd.ts';
 import { detectCapabilities } from './repo/capabilities.ts';
 import { ffmpegVersion, findFfmpeg, type Ffmpeg } from './adapters/ffmpeg.ts';
 import { defaultMemoryCommand, pythonBin, readConfig } from './config.ts';
+import { frasesOperacion } from './operacion.ts';
 import { assetConfig } from './catalog/paths.ts';
 import { gameEngine } from './engine-path.ts';
 import { launcherMode } from './adapters/process-terminal.ts';
@@ -143,6 +144,9 @@ export async function doctor(dataDir: string, db: DatabaseSync, deps: CheckDeps 
   try { mode = launcherMode(readConfig(dataDir)); } catch { /* config inválida: la fila de configuración lo dice */ }
   rows.push({id: 'workers', label: 'Lanzador de workers', state: 'ok',
     detail: mode === 'orca' || mode === 'auto' && orcaUp ? 'Orca' : 'proceso (`claude` en PATH)'});
+  // máquina y reglas: las reglas de operación en frases; un config.json con una clave mala dice cuál
+  try { rows.push({id: 'operacion', label: 'Reglas de operación', state: 'ok', detail: frasesOperacion(readConfig(dataDir) as Record<string, unknown>).join(' ')}); }
+  catch (error) { rows.push({id: 'operacion', label: 'Reglas de operación', state: 'falla', detail: error instanceof Error ? error.message : String(error)}); }
   // hito 23: el grafo de cada juego es imprescindible; ponytail (plugin de Claude Code) solo avisa
   const env = deps.env ?? process.env, graphify = findGraphify(env);
   rows.push({id: 'graphify', label: 'graphify', ...!hasCode(dirname(dataDir)) ? {state: 'ok' as const, detail: 'sin código C++, apagado (solo indexa código; no ve Blueprints ni mapas)'}

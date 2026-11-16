@@ -1,16 +1,19 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import { operacion, validarModelo, validarOperacion } from './operacion.ts';
 
 export type WorkerProvider = 'codex' | 'claude' | 'opencode';
 /** `umgRetries`: fallos umg seguidos sin mejora medible antes de parar en una Decisión (docs/x10/umg-bucles.md). */
 /** `arte`: pasadas del juez de arte por tarea visible (2; 0 lo apaga); no gastan `corrections`. */
 export type Limits = {corrections: number; umgRetries: number; arte: number; silentWarnMinutes?: number; silentActMinutes?: number};
-export type WorkerModel = 'sonnet' | 'opus' | 'haiku';
-const models=['sonnet','opus','haiku'];
+/** Máquina y reglas: los válidos salen de `config.modelosPermitidos` (por defecto sonnet, opus y haiku). */
+export type WorkerModel = 'sonnet' | 'opus' | 'haiku' | (string & {});
 /** Tiempo muerto: cupo aparte para revisores y QA, que no compiten con los implementadores por `claude`. */
 export type Quota = Record<WorkerProvider,number> & {revisor: number};
 export type SchedulerConfig = {concurrency?: Partial<Quota>; defaultProvider?: WorkerProvider;
+  /** Máquina y reglas (operacion.ts): reglas de operación, modelos válidos y umbral de contenido pesado. */
+  operacion?: Partial<import('./operacion.ts').Operacion>; modelosPermitidos?: string[]; integracion?: {pesadoMb?: number};
   /** Tiempo muerto: minutos tras los que una Decisión con respuesta obvia se resuelve sola (5; 0 la apaga). */
   decisiones?: {autoMinutos?: number;
     /** Sin persona delante: también se resuelven solas las Decisiones «para una persona» (QA de UI atascado, máximo de correcciones). */
@@ -81,7 +84,9 @@ export const captureCvars = (config: SchedulerConfig): string[] => (config as {c
 export const directorConfig = (config: SchedulerConfig) => ({mode: config.director?.mode ?? (rapido(config) ? 'evento' : 'sesion'), debounceSeconds: config.director?.debounceSeconds ?? 60});
 export const limits = (config: SchedulerConfig): Limits => {
   const n = rapido(config) ? 1 : 3;
-  return {corrections: config.limits?.corrections ?? n, umgRetries: config.limits?.umgRetries ?? n, arte: config.limits?.arte ?? 2};
+  // máquina y reglas: con `operacion.juezDeArte` director o nadie no hay worker juez de arte
+  const arte = operacion(config as Record<string, unknown>).juezDeArte === 'worker' ? config.limits?.arte ?? 2 : 0;
+  return {corrections: config.limits?.corrections ?? n, umgRetries: config.limits?.umgRetries ?? n, arte};
 };
 /** Jam 2026-11-10: minutos sin señal de vida (salida, transcripción o archivos del árbol) para avisar y para reenviar. */
 export const silentMinutes = (config: SchedulerConfig) =>
@@ -110,9 +115,11 @@ export function readConfig(dataDir:string): SchedulerConfig & {criticalSystems?:
       || Object.entries(config.decisiones).some(([k,v])=>k==='autonomo' ? typeof v!=='boolean' : k!=='autoMinutos' || typeof v!=='number' || !(v>=0 && v<=24*60)))) throw new Error();
     if(config.defaultProvider!==undefined && !['codex','claude','opencode'].includes(config.defaultProvider)) throw new Error();
     if(config.visualTolerance!==undefined && (typeof config.visualTolerance!=='number' || !(config.visualTolerance>=0 && config.visualTolerance<=1))) throw new Error();
-    if(config.workerModel!==undefined && !models.includes(config.workerModel)) throw new Error();
+    validarOperacion(config);
+    if(config.workerModel!==undefined) validarModelo(config.workerModel,config,'workerModel');
     if(config.models!==undefined && (!config.models || typeof config.models!=='object' || Array.isArray(config.models)
-      || Object.entries(config.models).some(([k,v])=>!modelRoles.includes(k) || !models.includes(v as string)))) throw new Error();
+      || Object.keys(config.models).some(k=>!modelRoles.includes(k)))) throw new Error();
+    for(const [k,v] of Object.entries(config.models ?? {})) validarModelo(v,config,`models.${k}`);
     if(config.opencodeModel!==undefined && !isOpencodeModel(config.opencodeModel)) throw new Error();
     if(config.limits!==undefined && (!config.limits || typeof config.limits!=='object' || Array.isArray(config.limits)
       || Object.entries(config.limits).some(([k,v])=>!['corrections','umgRetries','arte','silentWarnMinutes','silentActMinutes'].includes(k) || !count(v)))) throw new Error();
@@ -141,5 +148,9 @@ export function readConfig(dataDir:string): SchedulerConfig & {criticalSystems?:
     if(demo!==undefined && (!object(demo) || demo.env!==undefined && (typeof demo.env!=='string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(demo.env))
       || demo.segundos!==undefined && (!Array.isArray(demo.segundos) || demo.segundos.length!==3 || demo.segundos.some((s:unknown)=>typeof s!=='number' || !(s>=0 && s<=240))))) throw new Error();
     return config;
-  } catch {throw new Error('invalid_worker_config');}
+  } catch (error) {
+    // máquina y reglas: los errores de las claves nuevas dicen cuál y qué vale
+    if(error instanceof Error && error.message.startsWith('config.json:')) throw new Error(`invalid_worker_config: ${error.message}`);
+    throw new Error('invalid_worker_config');
+  }
 }
