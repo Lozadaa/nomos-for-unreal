@@ -10,7 +10,7 @@ import { Catalogo } from '@/views/Catalogo'
 import { Chat } from '@/views/Chat'
 import { Decisiones } from '@/views/Decisiones'
 import { Entregas } from '@/views/Entregas'
-import { EquipoStrip } from '@/views/Equipo'
+import { Equipo } from '@/views/Equipo'
 import { Estilo } from '@/views/Estilo'
 import { Presupuesto } from '@/views/Presupuesto'
 import { Proyectos } from '@/views/Proyectos'
@@ -24,7 +24,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Inicio /> },
       { path: 'tareas', element: <Tareas /> },
-      { path: 'equipo', element: <EquipoStrip /> },
+      { path: 'equipo', element: <Equipo /> },
       { path: 'estudio', element: <div className="cab"><div><h1>Estudio</h1></div></div> },
       { path: 'estudio/:tablero', element: <div className="cab"><div><h1>Estudio</h1></div></div> },
       { path: 'ajustes', element: <Ajustes /> },
