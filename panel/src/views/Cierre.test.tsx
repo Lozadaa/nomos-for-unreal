@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import userEvent from '@testing-library/user-event'
 import type { Task } from '@/lib/tasks'
@@ -52,14 +52,11 @@ describe('cierre en el panel', () => {
     expect(api).toHaveBeenCalledWith('/tasks/t1/archive')
   })
 
-  it('la cabecera dice «En pausa» con el glifo del director en espera y «Más» ofrece reanudar', async () => {
+  it('la barra superior dice «En pausa» cuando el director está pausado; reanudar está en Ajustes', async () => {
     vi.mocked(api).mockResolvedValue([])
-    const header = <TooltipProvider><Header project="Juego" onCommand={() => {}} onTogglePause={() => {}}
+    const header = <TooltipProvider><Header juego="Juego" onCommand={() => {}}
       status={{ service: true, listener: true, listenerAgeSec: 1, director: 's', lastAckSeq: 0, lastAckAt: null, pending: 0, paused: true }} /></TooltipProvider>
     render(<RouterProvider router={createMemoryRouter([{ path: '*', element: header }])} />)
-    expect(screen.getByText('Paused')).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'Idle' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'More' }))
-    expect(await screen.findByRole('button', { name: 'Resume work' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('En pausa')
   })
 })

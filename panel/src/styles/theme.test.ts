@@ -22,12 +22,21 @@ describe('tokens', () => {
     const css = readFileSync(join(src, 'styles/play.css'), 'utf8')
     expect(css.replace(/\/\*[\s\S]*?\*\//g, '').match(/^[^\s@}{][^{]*\{/gm)!.every((rule) => rule.includes('.k-play'))).toBe(true)
   })
-  it('theme.css mapea shadcn a los tokens vbg de la marca v2: hueso claro y negro con .dark', () => {
+  it('theme.css lleva los tokens de la maqueta aprobada (negro real y claro completo) y mapea shadcn a ellos', () => {
     const css = readFileSync(join(src, 'styles/theme.css'), 'utf8')
-    for (const l of ['color-scheme: light;', 'color-scheme: dark;', '.dark {', '--k-black: #0B0B0C;', '--k-surface: #141416;', '--k-raised: #1C1C1F;', '--k-bone: #F2EFEA;', '--k-steel: #8A8A8F;', '--k-ember: #FF5A1F;', '--k-ember-deep: #B83D0B;', '--k-font-display:', '--background: var(--vbg-surface-primary);', '--card: var(--vbg-surface-secondary);',
+    for (const l of ['color-scheme: light;', 'color-scheme: dark;', '.dark {',
+      '--bg: #0a0a0a; --s1: #111111; --s2: #171717; --s3: #212121; --line: #242424; --line2: #333333;',
+      '--attn: #f5a524; --run: #5aa2ff; --rev: #a78bfa; --ok: #3ecf8e; --bad: #ff6166;',
+      '--bg: #fafafa; --s1: #ffffff; --s2: #f5f5f5; --s3: #ebebeb; --line: #e6e6e6; --line2: #d4d4d4;',
+      '--attn: #b45f06; --run: #0b63ce; --rev: #6d4fd6; --ok: #12805c; --bad: #c62828;',
+      '--r1: 6px; --r2: 10px; --r3: 14px; --side: 228px;', '"Geist Variable"', '"Geist Mono Variable"',
+      '--background: var(--vbg-surface-primary);', '--card: var(--vbg-surface-secondary);',
       '--foreground: var(--vbg-text-primary);', '--muted-foreground: var(--vbg-text-secondary);', '--border: var(--vbg-border-default);',
       '--ring: var(--vbg-focus);', '--radius: var(--vbg-radius);', '--k-font-mono:']) expect(css).toContain(l)
-    expect(css).not.toMatch(/box-shadow/)
+    // la acción principal es clara sobre oscuro: primary = texto, no un color de marca
+    expect(css).toContain('--vbg-color-primary: var(--fg);')
+    // sin mayúsculas sostenidas en títulos ni rótulos
+    expect(css).not.toMatch(/text-transform:\s*uppercase/)
   })
 })
 

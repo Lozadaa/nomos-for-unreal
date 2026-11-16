@@ -13,10 +13,12 @@ import { stageLabel, type Stage } from '@/lib/tasks'
 /** Hito 29: lo que cada Nomos del equipo publica de sí mismo en la rama `nomos/equipo`. */
 export interface PeerTask { id: string; title: string; state: string; area: string }
 export interface Peer { id: string; name: string; frente: string; present: boolean; tasks: PeerTask[]
+  /** Usuario de GitHub (para su foto) y cuándo publicó su tarjeta por última vez. */
+  github?: string | null; updatedAt?: string
   leases: { path: string; until: string }[]; build: { commit: string; at: string } | null
   /** Jam: lo último hecho, su `main` y cuántos commits va por detrás de origin (opcionales: un Nomos viejo no los manda). */
   done?: { id: string; title: string; summary: string; at: string }[]; main?: { commit: string; at: string } | null; behind?: number | null }
-export interface Team { me: { id: string; name: string; frente: string } | null; peers: Peer[] }
+export interface Team { me: { id: string; name: string; frente: string; github?: string | null } | null; peers: Peer[] }
 
 const working = (t: PeerTask) => t.state !== 'pendiente' && t.state !== 'preparada'
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })

@@ -41,7 +41,7 @@ describe('Catálogo · Indexar ahora', () => {
     vi.mocked(api).mockResolvedValue({ commandId: 'c1' })
     mount(<CommandMenu />)
     fireEvent.keyDown(document, { key: 'k', metaKey: true })
-    const item = await screen.findByText('Index catalog')
+    const item = await screen.findByText('Indexar el catálogo')
     expect(item).toHaveAttribute('aria-disabled', 'false')
     fireEvent.click(item)
     await waitFor(() => expect((indexCall()![1]!.body as { type: string }).type).toBe('asset.index'))
