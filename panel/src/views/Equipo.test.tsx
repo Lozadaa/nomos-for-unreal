@@ -102,6 +102,23 @@ describe('Equipo (vista)', () => {
     expect(api).toHaveBeenCalledWith('/team/ask', { method: 'POST', body: { to: 'German', title: 'Tarea nueva: Animar la escalera', text: 'Animar la escalera' } })
   })
 
+  it('con GitHub encendido, «Crearle una tarea» y «Dejarle un recado» van por /team/tareas y /team/recados', async () => {
+    await montar({ github: true, me: { id: 'r', name: 'Richard', frente: 'Interfaz' }, peers: [
+      { id: 'g', name: 'German', frente: 'Personajes', present: true, updatedAt: hace(1), github: 'gerillanes7', leases: [], build: null, tasks: [] }] })
+    const german = await screen.findByRole('region', { name: 'German' })
+    await userEvent.click(within(german).getByRole('button', { name: 'Dejarle un recado' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Dejarle un recado a German' })
+    fireEvent.change(within(dlg).getByRole('textbox'), { target: { value: 'Mira la caída' } })
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Enviar' }))
+    expect(api).toHaveBeenCalledWith('/team/recados', { method: 'POST', body: { para: 'German', texto: 'Mira la caída' } })
+    await userEvent.click(within(german).getByRole('button', { name: 'Crearle una tarea' }))
+    const tareaDlg = await screen.findByRole('dialog', { name: 'Crearle una tarea a German' })
+    fireEvent.change(within(tareaDlg).getByRole('textbox'), { target: { value: 'Animar la escalera\nCon pasos de piedra' } })
+    await userEvent.click(within(tareaDlg).getByRole('button', { name: 'Enviar' }))
+    expect(api).toHaveBeenCalledWith('/team/tareas', { method: 'POST', body: { para: 'German', title: 'Animar la escalera', que: 'Animar la escalera\nCon pasos de piedra' } })
+    expect(vi.mocked(api).mock.calls.some((c) => c[0] === '/team/ask')).toBe(false)
+  })
+
   it('la presencia y lo que hace cada persona salen de /team (estado y haciendo), no de cuándo se movió su ficha', async () => {
     await montar({ me: { id: 'r', name: 'Richard', frente: 'Interfaz', estado: 'conectado', haciendo: [] }, peers: [
       { id: 'g', name: 'German', frente: 'Personajes', present: true, updatedAt: hace(1), leases: [], build: null, tasks: [],

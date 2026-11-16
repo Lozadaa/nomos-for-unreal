@@ -33,7 +33,7 @@ export interface Peer { id: string; name: string; frente: string; present: boole
   done?: { id: string; title: string; summary: string; at: string }[]; main?: { commit: string; at: string } | null; behind?: number | null
   /** Fase 1 post-jam: presencia y lo que hace, calculados por el servicio. */
   estado?: Estado; haciendo?: Haciendo[] }
-export interface Team { me: { id: string; name: string; frente: string; github?: string | null; estado?: Estado; haciendo?: Haciendo[] } | null; peers: Peer[] }
+export interface Team { /** `github.enabled`: tareas y recados van por GitHub. */ github?: boolean; me: { id: string; name: string; frente: string; github?: string | null; estado?: Estado; haciendo?: Haciendo[] } | null; peers: Peer[] }
 
 const working = (t: PeerTask) => t.state !== 'pendiente' && t.state !== 'preparada'
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
@@ -102,17 +102,28 @@ function Semana({ datos, nombre }: { datos: { dia: string; n: number }[]; nombre
   return <div ref={caja} className="min-w-0"><svg ref={svg} className="chart block" role="img" aria-label={`Tareas cerradas por ${nombre} cada día: ${datos.map((d) => `${d.dia} ${d.n}`).join(', ')}`} /></div>
 }
 
-/** Pedirle algo a otra persona: viaja en tu tarjeta de equipo (lo que ya hace `team.ask`) y le llega a su director. */
-function Pedirle({ persona, tarea, onClose }: { persona: Persona; tarea: boolean; onClose: () => void }) {
+/**
+ * Pedirle algo a otra persona. Con GitHub encendido, la tarea es un issue asignado (`POST /team/tareas`) y el recado un
+ * comentario que la menciona (`POST /team/recados`); sin él, viaja en tu tarjeta de equipo (`team.ask`) hasta su director.
+ */
+export function pedirle(persona: Persona, tarea: boolean, texto: string, github: boolean) {
+  const t = texto.trim(), titulo = t.split(/\r?\n/)[0].slice(0, 80)
+  if (github) return tarea ? api('/team/tareas', { method: 'POST', body: { para: persona.nombre, title: titulo, que: t } })
+    : api('/team/recados', { method: 'POST', body: { para: persona.nombre, texto: t } })
+  return api('/team/ask', { method: 'POST', body: { to: persona.nombre, ...(tarea ? { title: `Tarea nueva: ${t.slice(0, 60)}` } : {}), text: t } })
+}
+
+function Pedirle({ persona, tarea, github, onClose }: { persona: Persona; tarea: boolean; github: boolean; onClose: () => void }) {
   const [texto, setTexto] = useState('')
-  const enviar = () => void hacer(() => api('/team/ask', { method: 'POST', body: { to: persona.nombre, ...(tarea ? { title: `Tarea nueva: ${texto.trim().slice(0, 60)}` } : {}), text: texto.trim() } }),
+  const enviar = () => void hacer(() => pedirle(persona, tarea, texto, github),
     tarea ? `Tarea pedida a ${persona.nombre}` : `Recado enviado a ${persona.nombre}`).then((ok) => { if (ok) onClose() })
   return <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
     <DialogContent className="dlg-po" showCloseButton={false}>
       <div className="cu">
         <header><DialogTitle render={<h2 />}>{tarea ? `Crearle una tarea a ${persona.nombre}` : `Dejarle un recado a ${persona.nombre}`}</DialogTitle>
           <Button size="sm" variant="outline" onClick={onClose}>Cerrar</Button></header>
-        <DialogDescription>{tarea ? 'Le llega a su director, que la prepara y la pone en su cola.' : 'Le llega a su director como mensaje tuyo.'}</DialogDescription>
+        <DialogDescription>{github ? (tarea ? 'Le llega asignada y GitHub le avisa; su director la pone en su cola.' : 'GitHub le avisa y le llega a su director como mensaje tuyo.')
+          : tarea ? 'Le llega a su director, que la prepara y la pone en su cola.' : 'Le llega a su director como mensaje tuyo.'}</DialogDescription>
         <textarea className="campo" aria-label={tarea ? 'Qué tarea' : 'Qué recado'} value={texto} onChange={(e) => setTexto(e.target.value)}
           placeholder={tarea ? 'Qué hay que hacer y para qué' : 'Lo que le quieres decir'} autoFocus />
         <div className="acc"><Button disabled={!texto.trim()} onClick={enviar}>Enviar</Button></div>
@@ -170,7 +181,7 @@ export function Equipo() {
     </div>
     {!team?.me && <p className="nota max-w-[80ch]"><b>Trabajas solo.</b> Para sumar a alguien, pídele al director que te ayude a crear el equipo:
       cada persona lo activa en su copia del juego con su nombre, lo que lleva y su usuario de GitHub, y aquí aparece su tarjeta.</p>}
-    {pidiendo && <Pedirle {...pidiendo} onClose={() => setPidiendo(null)} />}
+    {pidiendo && <Pedirle {...pidiendo} github={!!team?.github} onClose={() => setPidiendo(null)} />}
     {modales}
   </>
 }

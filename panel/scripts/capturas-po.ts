@@ -128,6 +128,8 @@ function api(path: string): unknown {
   if (path === '/artifacts') return artefactos
   if (path === '/play') return play
   if (path === '/projects') return [{ name: 'Elsefall', dir: 'x', port: 1, alive: true, current: true }]
+  // ESTUDIO_VACIO=1: el Estudio sin ningún tablero (Elsefall: la captura sin ventana no terminaba)
+  if (path === '/tableros' && process.env.ESTUDIO_VACIO === '1') return []
   if (path === '/tableros') return Object.entries(tableros).map(([id, t]) => ({ id, titulo: t.titulo, vista: t.vista, descripcion: t.descripcion, fuente: 'Content/Mundo/Botin/Objetos.csv',
     vistaPrevia: previas[id] ?? null }))
   if (path === '/tableros/vistas') return vistas
@@ -175,7 +177,7 @@ for (const [nombre, viewport] of [['1440', { width: 1440, height: 1000 }], ['375
       const entera = !['lienzo', 'modal'].includes(pantalla) && alto > 0
       if (entera) { await page.setViewportSize({ width: viewport.width, height: viewport.height + alto }); await page.waitForTimeout(400) }
       if (real) await page.waitForFunction(() => [...document.querySelectorAll('img.av')].every((i) => (i as HTMLImageElement).complete), null, { timeout: 15_000 }).catch(() => {})
-      await page.screenshot({ path: join(salida, `${real ? 'avatares' : pantalla}-${nombre}-${tema}.png`) })
+      await page.screenshot({ path: join(salida, `${real ? 'avatares' : process.env.ESTUDIO_VACIO === '1' ? `${pantalla}-vacio` : pantalla}-${nombre}-${tema}.png`) })
       if (entera) await page.setViewportSize(viewport)
     }
     await ctx.close()

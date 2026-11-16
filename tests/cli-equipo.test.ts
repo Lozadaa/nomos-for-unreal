@@ -101,6 +101,7 @@ test('GET /team: el compañero sin github en su ficha sale con el de team.person
   t.after(async () => { server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); db.close(); removeDir(web); f.close(); });
   const team = await (await requestJson(server, 'GET', '/team')).json();
   assert.equal(team.me.github, 'richard');
+  assert.equal(team.github, false, 'sin github.enabled el panel sigue por /team/ask');
   const german = team.peers.find((p: {name: string}) => p.name === 'German'), ana = team.peers.find((p: {name: string}) => p.name === 'Ana');
   assert.equal(german.github, 'gerillanes7');
   assert.equal(german.tasks[0].ownerGithub, 'gerillanes7');
