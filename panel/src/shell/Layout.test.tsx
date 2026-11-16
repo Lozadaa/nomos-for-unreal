@@ -109,4 +109,13 @@ describe('Franja de salud', () => {
     expect(caido).toEqual([{ clave: 'Servicio', texto: expect.stringContaining('sin respuesta'), mal: true }])
     expect(datosSalud({ status: status({ disk: { free: 5 * 2 ** 30, low: true, text: '' } }) }).find((d) => d.clave === 'Disco')?.mal).toBe(true)
   })
+
+  it('disco y guardián salen de lo que da /status (siempre levantado)', () => {
+    const frena = datosSalud({ status: status({ disk: { free: 50 * 2 ** 30, low: false, text: '' }, disco: { libreGb: 12.4, minimoGb: 20, frena: true }, guardian: false }) })
+    expect(frena.find((d) => d.clave === 'Disco')).toEqual({ clave: 'Disco', texto: '12 GB libres: no arranca tareas por debajo de 20 GB', mal: true })
+    expect(frena.find((d) => d.clave === 'Guardián')).toMatchObject({ texto: expect.stringContaining('no está'), mal: true })
+    const bien = datosSalud({ status: status({ disco: { libreGb: 80, minimoGb: 20, frena: false }, guardian: true }) })
+    expect(bien.find((d) => d.clave === 'Disco')).toEqual({ clave: 'Disco', texto: '80 GB libres', mal: false })
+    expect(bien.find((d) => d.clave === 'Guardián')).toEqual({ clave: 'Guardián', texto: 'vigilando', mal: false })
+  })
 })
