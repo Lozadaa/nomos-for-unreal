@@ -10,6 +10,8 @@ namespace SemillaEstilo
 
 	// UFont compuesto en C++ sobre el FontFace importado (en 5.9 la importación por Python no crea el UFont): nítido en Shipping.
 	SEMILLA_API FSlateFontInfo Fuente(ERol Rol, float Tam);
+	// Cualquier FontFace de /Game/Fuentes por nombre de asset (la ficha de UI elige así la fuente).
+	SEMILLA_API FSlateFontInfo FuenteDe(const FString& Nombre, float Tam);
 
 	// Tokens de paleta (lineales).
 	inline const FLinearColor Fondo(0.012f, 0.014f, 0.024f);

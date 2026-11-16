@@ -26,3 +26,9 @@ FSlateFontInfo SemillaEstilo::Fuente(ERol Rol, float Tam)
 {
 	return FSlateFontInfo(Cara(Rol == ERol::Titulo ? Titulos : Textos), Tam);
 }
+
+FSlateFontInfo SemillaEstilo::FuenteDe(const FString& Nombre, float Tam)
+{
+	const FString Ruta = FString::Printf(TEXT("/Game/Fuentes/%s.%s"), *Nombre, *Nombre);
+	return FSlateFontInfo(Cara(*Ruta), Tam);
+}
