@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router'
 import { Avatar } from '@/components/Avatar'
 import { CabeceraTareas, FilaTarea } from '@/components/FilaTarea'
@@ -50,10 +50,12 @@ function LineaProveedor({ p }: { p: Proveedor }) {
 /** «Lo último hecho»: cada tarea cerrada deja su línea con su captura. */
 function Hecho({ t, quien, captura }: { t: Task; quien: Persona; captura?: string }) {
   const src = useAuthedSrc(captura ?? null)
+  const [rota, setRota] = useState(false)
   const cuando = new Date(t.updatedAt)
+  const con = !!src && !rota
   return <div className="hecho">
-    {src ? <img className="th" src={src} alt="" loading="lazy" /> : <span className="th" aria-hidden />}
-    <div><b>{t.title}</b><small>{quien.nombre}, {mismoDia(cuando, new Date()) ? 'hoy' : cuando.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} a las {hora(cuando)}{captura ? ', con captura' : ''}</small></div>
+    {con ? <img className="th" src={src} alt="" loading="lazy" onError={() => setRota(true)} /> : <span className="th" aria-hidden />}
+    <div><b>{t.title}</b><small>{quien.nombre}, {mismoDia(cuando, new Date()) ? 'hoy' : cuando.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} a las {hora(cuando)}{con ? ', con captura' : ''}</small></div>
     <Avatar nombre={quien.nombre} github={quien.github} />
   </div>
 }
@@ -87,7 +89,7 @@ function InicioVista() {
       ...p.tasks.map((t) => ({ state: t.state as Task['state'], updatedAt: '', persona: p.id })),
     ]),
   ], [propias, team, yo.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  const marcha = lista.filter((f) => f.abierta && f.task && enMarcha.includes(f.task.state))
+  const marcha = lista.filter((f) => f.abierta && enMarcha.includes(f.task?.state ?? f.ajena?.state ?? ''))
   const cola = propias.filter((t) => t.state === 'pendiente' || t.state === 'preparada').length
   const hoy = propias.filter((t) => t.state === 'done' && mismoDia(new Date(t.updatedAt), now)).length
     + (team?.peers ?? []).reduce((n, p) => n + (p.done ?? []).filter((d) => mismoDia(new Date(d.at), now)).length, 0)

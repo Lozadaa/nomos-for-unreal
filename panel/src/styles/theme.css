@@ -298,6 +298,7 @@ svg.ic { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none
 .av { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; flex: none; background: var(--s3); color: var(--dim); display: inline-grid; place-items: center; font: 600 10px var(--k-font-sans); overflow: hidden; }
 .av.g { width: 40px; height: 40px; font-size: 14px; }
 .av.m { width: 20px; height: 20px; font-size: 9px; }
+.cuerpo > * { flex-shrink: 0; }
 .cuerpo { flex: 1; overflow: auto; padding-block: 28px 40px; padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 28px; outline: none; }
 .salud { display: flex; gap: 20px; flex-wrap: wrap; border-top: 1px solid var(--line); font-size: 12px; color: var(--faint); padding-block: 8px; padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); flex: none; }
 .salud b { color: var(--dim); font-weight: 500; }
@@ -492,5 +493,9 @@ svg.ic { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none
   .personas { grid-template-columns: minmax(0, 1fr); }
   .cv { height: 440px; }
   .resumen > div { border-right: 0; border-bottom: 1px solid var(--line); min-width: 50%; }
+  .prov { grid-template-columns: minmax(0, 1fr) auto; }
+  .prov .barra { grid-column: 1 / -1; grid-row: 2; }
+  .prov .num { white-space: normal; text-align: right; }
+  .filtros .buscar { width: 100% !important; }
 }
 @media (prefers-reduced-motion: reduce) { .app *, .dlg-po * { transition: none !important; animation: none !important; } }

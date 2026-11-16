@@ -21,7 +21,7 @@ export function MedioVivo({ medio, titulo, grande = false }: { medio: Medio; tit
   if (medio.tipo === 'tira') {
     const cuadros = Math.max(1, medio.cuadros ?? 6)
     return <span className={cn('medio spr', cuadros === 1 && 'fija')} role="img" aria-label={titulo}
-      style={{ backgroundImage: `url(${src})`, '--cuadros': cuadros, '--pasos': Math.max(1, cuadros - 1) } as CSSProperties} />
+      style={{ backgroundImage: `url(${src})`, '--cuadros': cuadros, '--pasos': cuadros } as CSSProperties} />
   }
   return <img className="medio" src={src} alt={titulo} loading="lazy" />
 }
