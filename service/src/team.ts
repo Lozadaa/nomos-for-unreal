@@ -11,6 +11,7 @@ import { createGit, type Git } from './adapters/git.ts';
 import { targetBranch } from './integration/workspace.ts';
 import { advanceLocal } from './handlers/integrate.ts';
 import type { WorkerContext } from './runner.ts';
+import { haciendo, intervaloLatido, type Haciendo } from './presencia.ts';
 
 /**
  * Hito 29: varios Nomos sobre el mismo juego. El estado compartido vive en la rama `nomos/equipo` del remoto `origin`:
@@ -27,7 +28,9 @@ export type Card = {id: string; name: string; frente: string; updatedAt: string;
   build: {commit: string; at: string} | null;
   requests: {to: string; title: string; text: string; at: string; taskId?: string; reopen?: boolean}[];
   /** Jam: las 5 últimas tareas hechas (la más reciente primero) y mi cabeza local de la rama compartida. Opcionales al leer. */
-  done?: {id: string; title: string; summary: string; at: string}[]; main?: {commit: string; at: string} | null};
+  done?: {id: string; title: string; summary: string; at: string}[]; main?: {commit: string; at: string} | null;
+  /** Fase 1 post-jam: presencia (presencia.ts). Opcionales al leer fichas de versiones anteriores. */
+  latido?: string; haciendo?: Haciendo[]};
 export type Peer = Card & {present: boolean};
 
 export const HEARTBEAT_MS = 5 * 60_000, ABSENT_MS = 30 * 60_000;
@@ -139,7 +142,7 @@ export function myCard(db: DatabaseSync, dataDir: string, now = new Date(), main
     and r.role not in ('revisor','qa') and r.provider not in ('unreal','nomos') order by r.rowid desc limit 1),'') summary
     from tasks t where t.state='done' and (t.owner is null or t.owner not like 'github:%') order by t.updated_at desc limit 5`).all() as NonNullable<Card['done']>;
   return {id, name: team?.name ?? 'Yo', frente: team?.frente ?? '', ...(team?.github ? {github: team.github} : {}), updatedAt: now.toISOString(), tasks, leases, decisions, build: approvedBuild(db, dataDir), requests,
-    done: done.map(d => ({id: d.id, title: d.title, summary: d.summary, at: d.at})), main};
+    done: done.map(d => ({id: d.id, title: d.title, summary: d.summary, at: d.at})), main, latido: now.toISOString(), haciendo: haciendo(db)};
 }
 /** Hito 29 T2: la última build estampada con un «Aprobar» del usuario posterior. */
 function approvedBuild(db: DatabaseSync, dataDir: string): Card['build'] {
@@ -197,7 +200,7 @@ export function recordPeers(db: DatabaseSync, dataDir: string, cards: Card[]): v
 
 /** Estado del bucle de sincronización de un servicio. */
 export type TeamTick = {hash?: string; pushedAt: number; fetchedAt: number; warned: boolean};
-const content = (card: Card) => createHash('sha256').update(JSON.stringify({...card, updatedAt: ''})).digest('hex');
+const content = (card: Card) => createHash('sha256').update(JSON.stringify({...card, updatedAt: '', latido: ''})).digest('hex');
 const unavailable = (db: DatabaseSync, s: TeamTick, reason: string) => {
   if (!s.warned) appendEvent(db, 'team.unavailable', null, {reason});
   s.warned = true;
@@ -235,7 +238,8 @@ export async function teamTick(db: DatabaseSync, dataDir: string, projectDir: st
   if (!team) return;
   const {git, branch, main} = await localMain(dataDir, projectDir);
   const card = myCard(db, dataDir, new Date(now), main), hash = content(card);
-  if (force || hash !== s.hash || now - s.pushedAt >= HEARTBEAT_MS) {
+  // latido: cada 30 s con algo en marcha, cada 5 min (HEARTBEAT_MS) en reposo
+  if (force || hash !== s.hash || now - s.pushedAt >= intervaloLatido(card.haciendo ?? [])) {
     const ok = await publishCard(projectDir, dataDir, card.id, card, team.branch);
     if (ok === null) return unavailable(db, s, 'Sin remoto origin o sin red');
     if (ok) { s.hash = hash; s.pushedAt = now; }
