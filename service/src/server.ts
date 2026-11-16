@@ -31,6 +31,7 @@ import { createWorkerHandlers } from './handlers/worker.ts';
 import { createAssetHandlers } from './handlers/asset.ts';
 import { createCheckHandlers } from './handlers/checks.ts';
 import { createClosingHandlers } from './handlers/closing.ts';
+import { createTallerHandlers } from './talleres/ejecutar.ts';
 import { recoverMeshy } from './handlers/asset-meshy.ts';
 import { meshyAccounts } from './adapters/meshy-accounts.ts';
 import { diskOf, estadoDisco } from './retention.ts';
@@ -197,7 +198,7 @@ export async function start(opts: { dataDir: string; port?: number; webDir?: str
   // jobs de Meshy cobrados cuya respuesta se perdió: se reconcilian antes de que nadie cree otro
   if(!opts.runner?.handlers && meshyAccounts().length) void recoverMeshy(db).catch(error=>
     appendEvent(db,'meshy.recover_failed',null,{reason:error instanceof Error ? error.message : String(error)}));
-  runner=startRunner(db,opts.runner?.handlers ?? {...createWorkerHandlers(),...createAssetHandlers(),...createCheckHandlers(),...createClosingHandlers()},
+  runner=startRunner(db,opts.runner?.handlers ?? {...createWorkerHandlers(),...createAssetHandlers(),...createCheckHandlers(),...createClosingHandlers(),...createTallerHandlers()},
     {...opts.runner,context:{dataDir:opts.dataDir,...opts.runner?.context}});
   // siempre levantado: startRunner ya pasó recoverCommands; ahora lo que dejó la caída (runs, bloqueos, reservas)
   try { repararAlArrancar(db); } catch (error) { writeLog(opts.dataDir, {event: 'repair.error', reason: error instanceof Error ? error.message : String(error)}); }
