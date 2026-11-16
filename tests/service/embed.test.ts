@@ -71,3 +71,20 @@ test('hito 30: embed deja Nomos en el juego, el envoltorio arranca el servicio y
     assert.equal(readFileSync(join(f.game, '.gitignore'), 'utf8').match(/\.nomos\//g)!.length, 1);
   } finally { f.close(); }
 });
+
+test('máquina: el Python compilado (__pycache__, .pyc) no viaja al juego y su .gitignore lo deja fuera una sola vez', () => {
+  const f = fixture();
+  try {
+    mkdirSync(join(f.source, 'service', 'unreal', '__pycache__'), {recursive: true});
+    writeFileSync(join(f.source, 'service', 'unreal', '__pycache__', 'nomos_escena.cpython-311.pyc'), 'x');
+    writeFileSync(join(f.source, 'skills', 'ue-oficio', 'scripts', 'suelto.pyc'), 'x');
+    writeFileSync(join(f.game, '.gitignore'), 'Binaries/\n/.nomos\n');
+    embed(f.game, {source: f.source, skills: join(f.source, 'skills')});
+    assert.ok(existsSync(join(f.game, 'Tools/Nomos/service/unreal/nomos_escena.py')));
+    assert.ok(!existsSync(join(f.game, 'Tools/Nomos/service/unreal/__pycache__')));
+    assert.ok(!existsSync(join(f.game, '.claude/skills/ue-oficio/scripts/suelto.pyc')));
+    embed(f.game, {update: true, source: f.source, skills: join(f.source, 'skills')});
+    const ignore = readFileSync(join(f.game, '.gitignore'), 'utf8');
+    assert.equal(ignore, 'Binaries/\n/.nomos\n__pycache__/\n*.pyc\n', 'añade lo que falta, sin repetir ni duplicar .nomos');
+  } finally { f.close(); }
+});

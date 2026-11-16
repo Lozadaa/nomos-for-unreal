@@ -14,3 +14,4 @@ panel/test-results/
 panel/playwright-report/
 !tests/fixtures/**/*.log
 __pycache__/
+*.pyc

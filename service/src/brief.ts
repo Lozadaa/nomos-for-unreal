@@ -51,15 +51,18 @@ const extraSkills = (task: Task, run: Run, rules: BriefRules) => {
 ` : '';
 };
 /** Jam vista: Candela B salió ilegible y nadie miró la imagen; el revisor recibe las tres capturas del modo demo. */
-export function capturasBrief(tree: string): string {
-  const shots = ['inicio', 'mitad', 'final'].map(n => join(tree, 'docs', 'capturas', `${n}.png`)).filter(p => existsSync(p));
+/** Máquina y reglas: `capturar.ps1 -Demo -Tarea <id>` las deja en `docs/capturas/<id>/`; sin esa carpeta, las de `docs/capturas/`. */
+export function capturasBrief(tree: string, taskId?: string): string {
+  const dirs = [...(taskId ? [join(tree, 'docs', 'capturas', taskId)] : []), join(tree, 'docs', 'capturas')];
+  const dir = dirs.find(d => existsSync(join(d, 'inicio.png'))) ?? dirs.at(-1)!;
+  const shots = ['inicio', 'mitad', 'final'].map(n => join(dir, `${n}.png`)).filter(p => existsSync(p));
   return shots.length ? `\n## Capturas del modo demo\n\nÁbrelas con la herramienta de leer imágenes:\n${shots.map(p => `- ${p}`).join('\n')}\n`
     +`Rechaza si no se lee: el protagonista no se distingue, el escenario se sale del cuadro o la pantalla es casi toda negra. `
     +`No rechaces por gusto.\n` : '';
 }
 export function renderBrief(task: Task, run: Run, rules: BriefRules = {}): string {
   const template=readFileSync(join(nomosSkills,'nomos','references','brief-worker.md'),'utf8');
-  const values: Record<string,string>={title:task.title,spec:task.spec,
+  const values: Record<string,string>={title:task.title,taskId:task.id,spec:task.spec,
     acceptance:task.acceptance.map((item,index)=>`${index+1}. ${item}`).join('\n'),
     scope:task.scope.map(path=>`- ${path}`).join('\n') || '(vacío: no autoriza archivos)',
     provider:run.provider,role:run.role,skills:run.skills.join(', '),providerInstructions:workerSkillsBrief(run)+extraSkills(task,run,rules),camino:camino(run.role)+arsenal(run.role,rules.capacidades),
