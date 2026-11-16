@@ -42,3 +42,21 @@
 - El primer arranque tarda (≈16 s en un proyecto pesado) y se ve magenta o lavado mientras compilan los shaders: no es
   un fallo de arte. [probado]
 - Lo que cambias en el mundo PIE se pierde al parar: los cambios, con PIE parado y en el mundo del editor. [fuente]
+
+## Varios Unreal en el mismo PC
+
+Varios workers compilan, capturan y empaquetan a la vez en copias de trabajo distintas del mismo juego. Nomos ya evita
+estas trampas en sus propias órdenes; tus scripts y órdenes a mano, no.
+
+- `Build.bat` falla con «Unable to build while Live Coding is active» si hay **cualquier** UnrealEditor del mismo motor
+  abierto, también de otra copia: añade `-NoHotReloadFromIDE`. [probado]
+- `LNK1104` sobre `UnrealEditor-<Juego>.dll`: el editor de **tu** copia (el caliente de `nomos ue py`/`ue test`/`ue captura`)
+  la tiene abierta. `nomos ue parar` antes de `Build.bat`; no cierres nunca el editor de otra copia ni el de la persona. [probado]
+- UAT es uno por PC: «ConflictingInstance» (o `ExitCode=10 Error_SDKNotFound`) si otra copia empaqueta. Espera a que
+  termine y repite; `RunUAT … -ubtargs=-NoHotReloadFromIDE` para el Live Coding de los demás. [probado]
+- Capturar una ventana `-game` con `CopyFromScreen` o `gdigrab` copia lo que haya delante (el escritorio, otro juego):
+  `PrintWindow(hwnd, hdc, 3)` sobre la ventana de **tu** pid (`scripts/ventana_propia.ps1`). [probado]
+- Nunca vacíes `docs/capturas`: escribe en `docs/capturas/<id-tarea>/` y borra solo ahí. [probado]
+- Dos `-game` a la vez: el de fondo va a ~1 fps sin
+  `-ini:EditorSettings:[/Script/UnrealEd.EditorPerformanceSettings]:bThrottleCPUWhenNotForeground=False`, y cada uno
+  necesita su `-abslog=<ruta propia>` (si no, se pisan `Saved/Logs/<Juego>.log`). [probado]
