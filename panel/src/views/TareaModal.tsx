@@ -34,6 +34,7 @@ export function TareaModal({ fila, nivel, captura, corregir = false, acciones, o
   const campo = useRef<HTMLTextAreaElement>(null)
   const t = tiempo(fila)
   const ajena = !!fila.ajena
+  const atascada = !ajena && !!fila.motivo
   useEffect(() => { if (corregir) setTimeout(() => campo.current?.focus(), 50) }, [corregir])
   const enviar = () => void hacer(() => ajena
     ? api('/team/ask', { method: 'POST', body: { to: fila.dueno.nombre, title: fila.titulo, text: texto.trim() } })
@@ -52,7 +53,8 @@ export function TareaModal({ fila, nivel, captura, corregir = false, acciones, o
           </DialogDescription>
           <dl>
             <dt>Qué se pidió</dt><dd>{fila.que || fila.titulo}</dd>
-            {fila.ahora && <><dt>Ahora mismo</dt><dd>{fila.ahora}</dd></>}
+            {fila.motivo ? <><dt>Por qué está parada</dt><dd className="text-bad">{fila.motivo}</dd></>
+              : fila.ahora && <><dt>Ahora mismo</dt><dd>{fila.ahora}</dd></>}
             {!ajena && <><dt>Tiempo</dt><dd className={cn(t.pasa && 'text-bad')}>{t.largo}</dd></>}
             <dt>La lleva</dt><dd className="flex items-center gap-2"><Avatar nombre={fila.dueno.nombre} github={fila.dueno.github} size="m" />{fila.dueno.nombre}</dd>
           </dl>
@@ -62,7 +64,9 @@ export function TareaModal({ fila, nivel, captura, corregir = false, acciones, o
               placeholder={ajena ? 'Qué necesitas de esta tarea' : 'Escribe o dicta lo que quieres cambiar'} />
           </div>
           <div className="acc">
-            <Button disabled={!texto.trim()} onClick={enviar}>{ajena ? 'Enviar petición' : 'Enviar corrección'}</Button>
+            {/* atascada: lo primero es volver a intentarlo */}
+            {atascada && <Button onClick={() => acciones.reintentar(fila)}>Reintentar</Button>}
+            <Button variant={atascada ? 'outline' : 'default'} disabled={!texto.trim()} onClick={enviar}>{ajena ? 'Enviar petición' : 'Enviar corrección'}</Button>
             {!ajena && <>
               <Button variant="outline" disabled={!fila.abierta} onClick={() => acciones.apurar(fila)}>Apurar</Button>
               <Button variant="outline" disabled={!fila.abierta} onClick={() => acciones.parar(fila)}>Parar aquí</Button>

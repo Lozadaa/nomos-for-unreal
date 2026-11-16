@@ -1,4 +1,5 @@
 import type { Area, Task } from '@/lib/tasks'
+import { duracion } from '@/lib/time'
 import type { Peer, PeerTask, Team } from '@/views/Equipo'
 
 /** Lo que el product owner lee de cada tarea, sin nombres internos. */
@@ -47,6 +48,8 @@ export interface Fila {
   id: string; titulo: string; ahora: string; categoria: string; estado: { clase: ClaseEstado; texto: string }
   prioridad: number | null; dueno: Persona; minutos: number | null; previstos: number | null
   creada: string; abierta: boolean; que: string; task?: Task; ajena?: PeerTask
+  /** Atascada: por qué, en una frase («No pudo preparar su copia de trabajo»); si no, null. */
+  motivo: string | null
 }
 
 /** Estado de persona: lo que espera tu decisión primero; después atascos; después la etapa. */
@@ -83,11 +86,12 @@ export function filas(tasks: Task[], team: Team | null | undefined, esperan: Rea
       id: t.id, titulo: t.title, ahora: t.ahora ?? '', categoria: categoria[t.area] ?? t.area, estado: estadoDe(t, esperan.has(t.id)),
       prioridad: t.priority ? t.priority : null, dueno: yo, minutos, previstos: t.plannedMinutes ?? null,
       creada: t.createdAt, abierta: t.state !== 'done', que: queSePidio(t.spec), task: t,
+      motivo: t.blockedReason && !t.decisionId ? t.motivo ?? 'Se quedó parada' : null,
     }
   })
   const ajenas = (team?.peers ?? []).flatMap((p) => p.tasks.map((t): Fila => ({
     id: `${p.id}:${t.id}`, titulo: t.title, ahora: t.ahora ?? '', categoria: categoria[t.area as Area] ?? t.area, estado: estadoDe(t, false),
-    prioridad: null, dueno: { ...gente.find((g) => g.id === p.id)!, github: t.ownerGithub ?? p.github }, minutos: null, previstos: null, creada: '', abierta: t.state !== 'done', que: '', ajena: t,
+    prioridad: null, dueno: { ...gente.find((g) => g.id === p.id)!, github: t.ownerGithub ?? p.github }, minutos: null, previstos: null, creada: '', abierta: t.state !== 'done', que: '', ajena: t, motivo: null,
   })))
   return [...propias, ...ajenas]
 }
@@ -104,11 +108,16 @@ export function niveles(lista: Fila[]): Map<number, 1 | 2 | 3> {
   return new Map(distintas.map((p, i) => [p, Math.min(3, i + 1) as 1 | 2 | 3]))
 }
 
-/** «40 de 90 min», «130 de 90 min» (pasada) o «40 min» (sin previsión); la barra en proporción. */
+/**
+ * «40 de 90 min», «130 de 90 min» (pasada) o, pasadas tres horas, «26 h» (la barra y el color dicen que se pasó);
+ * sin previsión, «40 min», «2 h 10 min», «3 días». La barra en proporción.
+ */
 export function tiempo(f: Pick<Fila, 'minutos' | 'previstos'>): { texto: string; largo: string; pasa: boolean; pct: number } {
   const min = f.minutos ?? 0
-  if (!f.previstos) return { texto: `${min} min`, largo: `${min} minutos, sin tiempo previsto`, pasa: false, pct: 0 }
-  return { texto: `${min} de ${f.previstos} min`, largo: `${min} de ${f.previstos} minutos previstos`, pasa: min > f.previstos, pct: Math.min(100, (min / f.previstos) * 100) }
+  if (!f.previstos) return { texto: duracion(min), largo: `${duracion(min)}, sin tiempo previsto`, pasa: false, pct: 0 }
+  const corto = min < 180
+  return { texto: corto ? `${min} de ${f.previstos} min` : duracion(min), largo: corto ? `${min} de ${f.previstos} minutos previstos` : `${duracion(min)} de ${duracion(f.previstos)} previstos`,
+    pasa: min > f.previstos, pct: Math.min(100, (min / f.previstos) * 100) }
 }
 
 /** Filtro del buscador: título, qué se pidió, frase de ahora, categoría e identificador. */

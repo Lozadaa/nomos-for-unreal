@@ -63,6 +63,9 @@ describe('lib/filas', () => {
     expect(tiempo({ minutos: 130, previstos: 90 })).toMatchObject({ texto: '130 de 90 min', pasa: true, pct: 100 })
     expect(tiempo({ minutos: 40, previstos: null })).toMatchObject({ texto: '40 min', pasa: false })
     expect(tiempo({ minutos: null, previstos: null }).texto).toBe('0 min')
+    // Elsefall: «1561 min» en tareas sin previsión y de más de un día
+    expect(tiempo({ minutos: 1561, previstos: null }).texto).toBe('26 h')
+    expect(tiempo({ minutos: 1561, previstos: 90 })).toMatchObject({ texto: '26 h', largo: '26 h de 1 h 30 min previstos', pasa: true })
   })
 })
 
@@ -163,6 +166,29 @@ describe('Tareas', () => {
     expect(api).toHaveBeenCalledWith('/tasks/t-cofres/priority', { method: 'POST', body: { priority: 3 } })
     await userEvent.click(within(modal).getByRole('button', { name: 'Parar aquí' }))
     expect(api).toHaveBeenCalledWith('/tasks/t-cofres/hold', { method: 'POST', body: { reason: 'Parada desde el panel' } })
+  })
+
+  it('atascada: la fila dice por qué en su segunda línea, sin barra si no hay previsión; el modal lo repite con «Reintentar» delante', async () => {
+    vi.mocked(api).mockImplementation(async (path: string) => (path === '/tasks'
+      ? [task('t-r116', { title: 'Munición y cargas', blockedReason: 'orca: cli_error: git worktree add: Preparing worktree', motivo: 'No pudo preparar su copia de trabajo',
+        startedAt: hace(1561), ahora: 'Implementando' })]
+      : path === '/team' ? team : path === '/decisions' ? [] : path === '/approvals' ? { pending: 0, items: [], general: [] } : path === '/artifacts' ? [] : { ok: true }) as never)
+    render(<RouterProvider router={createMemoryRouter([{ path: '/tareas', element: <Tareas /> }], { initialEntries: ['/tareas'] })} />)
+    await act(async () => { await refresh() })
+    const fila = (await screen.findByText('Munición y cargas')).closest('button')!
+    expect(fila).toHaveTextContent('No pudo preparar su copia de trabajo')
+    expect(fila).toHaveTextContent('Atascada')
+    expect(fila).toHaveTextContent('26 h')
+    expect(fila).not.toHaveTextContent('git worktree')
+    expect(fila.querySelector('.barra')).toBeNull()
+    fireEvent.click(fila)
+    const modal = await screen.findByRole('dialog', { name: 'Munición y cargas' })
+    expect(modal).toHaveTextContent('Por qué está paradaNo pudo preparar su copia de trabajo')
+    expect(modal).not.toHaveTextContent('git worktree')
+    const botones = within(modal).getAllByRole('button').map((b) => b.textContent)
+    expect(botones.indexOf('Reintentar')).toBeLessThan(botones.indexOf('Enviar corrección'))
+    await userEvent.click(within(modal).getByRole('button', { name: 'Reintentar' }))
+    expect(api).toHaveBeenCalledWith('/tasks/t-r116/reconcile', { method: 'POST', body: {} })
   })
 
   it('clic derecho en una fila y su «⋯» abren el mismo menú', async () => {
