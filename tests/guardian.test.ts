@@ -66,3 +66,24 @@ test('guardián: si start falla, vuelve a intentarlo con espera creciente y una 
     assert.match(s.calls.log[6], /relanzado \(intento 7\)/);
   } finally { s.close(); }
 });
+
+test('guardián de verdad: matar el servicio de esta prueba y /health vuelve en menos de 60 s', {timeout: 120_000}, async t => {
+  const {cli, cliFixture} = await import('./cli-helpers.ts');
+  const {readServiceInfo, isAlive} = await import('../service/src/service-info.ts');
+  const {killTree} = await import('../service/src/orphans.ts');
+  const {guardianPid} = await import('../service/src/guardian.ts');
+  const {dataDir, port} = await cliFixture(t);   // su after hace `stop`, que también cierra el guardián
+  assert.equal(cli(dataDir, 'start', '--port', String(port), '--no-open', '--guardian').status, 0);
+  for (const end = Date.now() + 30_000; !guardianPid(dataDir) && Date.now() < end;) await new Promise(r => setTimeout(r, 100));
+  const first = readServiceInfo(dataDir)!;
+  killTree(first.pid);                             // el servidor que lanzó esta prueba
+  const killed = Date.now();
+  let back = false;
+  while (!back && Date.now() - killed < 60_000) {
+    await new Promise(r => setTimeout(r, 500));
+    const info = readServiceInfo(dataDir);
+    back = !!info && info.pid !== first.pid && await isAlive(info);
+  }
+  assert.ok(back, 'el guardián no lo relanzó en 60 s');
+  assert.equal(readServiceInfo(dataDir)!.port, port, 'mismo puerto');
+});
