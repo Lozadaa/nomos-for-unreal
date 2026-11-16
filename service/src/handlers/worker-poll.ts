@@ -19,17 +19,33 @@ import { attribute } from '../attribution.ts';
 import { relayStep, replaceWorker } from './worker-relay.ts';
 import { workerFailure } from './worker-failure.ts';
 import { processPrefix } from '../adapters/process-terminal.ts';
-import { readConfig, silentMinutes } from '../config.ts';
+import { citasRevisor, diskConfig, readConfig, silentMinutes } from '../config.ts';
+import { recortarCopia } from '../retention.ts';
+import { read } from '../repo/rows.ts';
+import type { Worktree } from '../model.ts';
+import { splitFindings } from '../brief.ts';
+import type { Marker } from './worker-markers.ts';
 import { probeMachine } from '../machine.ts';
+import { entregaImplicita } from './worker-deliver.ts';
 import { transcriptDir } from '../transcript.ts';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const nudgeText='Tu turno terminó sin la marca. Si acabaste, commitea y escribe `.nomos-inbox/done.json`. Si no, continúa donde ibas.';
+/** Menos vueltas: el primer final sin marca ni commits que dar por entregados; no cuenta como turno perdido. */
+export const missingText='Te falta entregar: escribe NOMOS_DONE o di qué te bloquea (NOMOS_ASK).';
 const endedLimit=3;
 const reviewerNudgeText='Tu turno terminó sin el veredicto. Escribe una línea NOMOS_REVIEW con el JSON, o el mismo JSON (sin el marcador) en `.nomos-inbox/review.json`.';
 const invalidReviewText='Tu NOMOS_REVIEW no es JSON válido y no cuenta. Escribe el mismo veredicto como JSON válido en `.nomos-inbox/review.json` '
   +'(sin el marcador). Dentro de `note` no uses comillas rectas: usa «» o comillas simples.';
+/** Con `disk.trimOnReview` (sí por defecto) fuera Intermediate y Binaries de la copia del responsable; en segundo plano, nunca falla. */
+export function recortarAlRevisar(ctx: {dataDir: string; db: import('node:sqlite').DatabaseSync}, run: Run): Promise<void> | undefined {
+  let on = true;
+  try { on = diskConfig(readConfig(ctx.dataDir)).trimOnReview; } catch { /* config ilegible: valor por defecto */ }
+  const tree = on && run.metadata.worktreeId ? read<Worktree>(ctx.db, 'worktrees', run.metadata.worktreeId) : undefined;
+  return tree ? recortarCopia(tree.path) : undefined;
+}
+
 export const workerPoll: Handler=async (cmd,ctx)=>{
   const {db,orca}=ctx,payload=cmd.payload as any;
   let run=requireRun(db,payload.runId);
@@ -72,9 +88,16 @@ export const workerPoll: Handler=async (cmd,ctx)=>{
   // hito 18: «espera instrucciones» solo tras 30 s sin salida (6 sondeos), con Orca en reposo y una pregunta o un prompt al final
   const idle=!lines.length && idlePolls>=6 && !run.metadata.waiting && !blockedNow() && asksForInput(run.metadata.lastLines ?? [])
     ? await orca.terminalIsIdle(run.sessionRef!) : false;
+  // menos vueltas: el turno acabó sin ninguna marca; si la rama tiene commits nuevos, limpia y (si toca Source/) compilada,
+  // es una entrega: «Entregado sin marcador: <asunto del último commit>» (155 finales sin marca en Elsefall)
+  const ended=exited && run.role!=='revisor' && !observed.some(m=>m.kind!=='SKILLS') && !blockedNow()
+    && Number(stream.source==='screen' ? run.metadata.cursor ?? '0' : stream.cursor)>0
+    && (stream.source==='screen' ? run.metadata.cursor ?? '0' : stream.cursor)!==run.metadata.nudgedCursor;
+  const implicit=ended ? entregaImplicita(db,run.id) : undefined;
+  if(implicit?.entrega) fresh.push({kind:'DONE',summary:`Entregado sin marcador: ${implicit.asunto}`,commits:[],tests:'none'});
   // hito 18: el HEAD de la marca; si después aparecen commits sin otra marca, el barrido de atascos pide la revisión
   const doneCommit=run.role!=='revisor' && fresh.some(m=>m.kind==='DONE')
-    ? await (async()=>ctx.git.head(runTree(db,run).path))().catch(()=>undefined) : undefined;
+    ? implicit?.commit ?? await (async()=>ctx.git.head(runTree(db,run).path))().catch(()=>undefined) : undefined;
   let review:Extract<(typeof fresh)[number],{kind:'REVIEW'}>|undefined,finished=false,restart=false,sent=false;
   transaction(db,()=>{
     const previous=run.metadata,lastLines=snapshot ? screenLines.slice(-20) : [...(previous.lastLines ?? []),...lines].slice(-20);
@@ -113,7 +136,10 @@ export const workerPoll: Handler=async (cmd,ctx)=>{
           continue;
         }
         finishRun(db,run.id,'done',marker.summary);updateRun(db,run.id,{waiting:false,phase:'finished',markerBuffer:'',...(doneCommit ? {doneCommit} : {}),...(marker.focus ? {focus:marker.focus} : {})});
+        if(implicit?.entrega) appendEvent(db,'worker.implicit_done',null,{runId:run.id,taskId:run.taskId,commit:implicit.commit,subject:implicit.asunto});
         moveTask(db,run.taskId,'revisando');attribute(db,run.taskId,'implemento',run);refreshPendingDecision(db,run.taskId);
+        // siempre levantado: lo compilado de la copia sobra mientras se revisa (las comprobaciones lo rehacen si hace falta)
+        recortarAlRevisar(ctx,run);
         // hito 5: toda pantalla UMG pasa por capturas y QA visual antes de cerrarse
         if(task.area==='ui') enqueue(db,'ui.cycle',{taskId:run.taskId,runId:run.id},uiCycleKey(run));
         finished=task.area!=='ui';
@@ -147,7 +173,16 @@ export const workerPoll: Handler=async (cmd,ctx)=>{
     if (idle) waiting(`${run.provider} espera instrucciones`);
     // jam 2026-11-10: el turno de `claude -p` acabó sin DONE, ASK ni REVIEW: se le reenvía al momento; al tercero, worker nuevo
     if(exited && !review && !sent && !permission && !run.metadata.waiting && !blockedNow() && Number(cursor)>0 && cursor!==previous.nudgedCursor) {
-      const nudges=(run.metadata.nudges ?? 0)+1, reviewer=run.role==='revisor';
+      const reviewer=run.role==='revisor';
+      // menos vueltas: sin commits que dar por entregados, primero se le dice qué falta, sin contar un turno perdido
+      if(!reviewer && !run.metadata.missingSent) {
+        run=updateRun(db,run.id,{missingSent:true,nudgedCursor:cursor});
+        appendEvent(db,'worker.ended_without_marker',null,{runId:run.id,taskId:run.taskId,nudges:run.metadata.nudges ?? 0,motivo:implicit?.motivo ?? null});
+        enqueue(db,'worker.send',{runId:run.id,text:missingText},`falta-entregar:${run.id}`);
+        queuePoll(db,run);
+        return;
+      }
+      const nudges=(run.metadata.nudges ?? 0)+1;
       run=updateRun(db,run.id,{nudges,nudgedCursor:cursor});
       appendEvent(db,'worker.ended_without_marker',null,{runId:run.id,taskId:run.taskId,nudges});
       if(nudges<endedLimit) enqueue(db,'worker.send',{runId:run.id,text:reviewer ? reviewerNudgeText : nudgeText},`nudge:${run.id}:${nudges}`);
@@ -161,10 +196,35 @@ export const workerPoll: Handler=async (cmd,ctx)=>{
   });
   inbox.consume();
   if(restart) return endedThreeTimes(ctx,run);
-  if(review) await finishReview(ctx,run,review);
+  if(review) await finishReview(ctx,run,citedOnly(ctx,run,review));
   if(!finished) await silenceStep(ctx,requireRun(db,run.id));
   if(finished && doneCommit) await autoReview(ctx,run,doneCommit);
 };
+type Review=Extract<Marker,{kind:'REVIEW'}>;
+/** Menos vueltas: en la revisión de código, un hallazgo sin `criterio` citado es observación: queda registrado
+ *  (`review.observations`) y no devuelve la tarea; si no queda ningún hallazgo con cita, la revisión cuenta como aprobada.
+ *  No aplica al QA visual ni al juez de arte, que ya juzgan contra su propia lista. */
+function citedOnly(ctx:WorkerContext,run:Run,review:Review):Review {
+  if(run.metadata.qa || run.metadata.arte || !citasRevisor(readConfig(ctx.dataDir))) return review;
+  const {bloquean,observaciones}=splitFindings(review.findings);
+  if(!observaciones.length) return review;
+  appendEvent(ctx.db,'review.observations',null,{taskId:run.taskId,runId:run.id,findings:observaciones});
+  return review.approved || !bloquean.length ? {...review,approved:true} : {...review,findings:bloquean};
+}
+/** Menos vueltas: lo commiteado cuenta como entrega sin marcador (la Decisión del plazo, «Aceptar lo que hay»). Como un
+ *  NOMOS_DONE: la tarea pasa a revisión (o a su QA de UI) y se pide la revisión sola. */
+export async function deliverImplicitly(ctx:WorkerContext,run:Run,implicit:{commit?:string;asunto?:string}):Promise<void> {
+  const {db}=ctx,task=requireTask(db,run.taskId);
+  transaction(db,()=>{
+    finishRun(db,run.id,'done',`Entregado sin marcador: ${implicit.asunto ?? ''}`.trim());
+    run=updateRun(db,run.id,{waiting:false,phase:'finished',markerBuffer:'',...(implicit.commit ? {doneCommit:implicit.commit} : {}),
+      pollGeneration:(run.metadata.pollGeneration ?? 0)+1});
+    appendEvent(db,'worker.implicit_done',null,{runId:run.id,taskId:run.taskId,commit:implicit.commit,subject:implicit.asunto});
+    moveTask(db,run.taskId,'revisando');attribute(db,run.taskId,'implemento',run);refreshPendingDecision(db,run.taskId);
+    if(task.area==='ui') enqueue(db,'ui.cycle',{taskId:run.taskId,runId:run.id},uiCycleKey(run));
+  });
+  if(task.area!=='ui' && implicit.commit) await autoReview(ctx,run,implicit.commit);
+}
 /** Experimento metras 2026-11-08: NOMOS_DONE con commit nuevo y nada pendiente pide la revisión al momento, sin esperar al
  *  director (la UI la pide su QA visual). Si no procede ahora, el barrido de atascos la retoma. */
 async function autoReview(ctx:WorkerContext,run:Run,commit:string):Promise<void> {

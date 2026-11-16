@@ -1,7 +1,8 @@
 import { parseArgs } from "node:util";
 import { spawn } from "node:child_process";
 import { isAbsolute, join, resolve } from "node:path";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { guardianPid, stopFile } from "./guardian.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 import { readServiceInfo, isAlive, serviceUrl } from "./service-info.ts";
 import { request, serviceInfo, ServiceError } from "./client.ts";
@@ -18,16 +19,21 @@ import { embedCli } from './embed.ts';
 import { buildCli } from './build-info.ts';
 import { cleanCli } from './clean.ts';
 import { autostartCli } from './autostart.ts';
-import { alive, killTree, listServers } from './orphans.ts';
+import { alive, killTree, listGuardians, listServers } from './orphans.ts';
 import { doctor, necessary, optional, renderDoctor, renderRequirements } from './doctor.ts';
 import { dataDirFor, dbFile, legacyEnv } from './legacy.ts';
 import { writeResume } from './resume.ts';
 import { teamCli } from './team.ts';
+import { equipoCli } from './cli-equipo.ts';
+import { tableroCli } from './cli-tablero.ts';
 import { ueCli } from './editor/caliente.ts';
 import { metricasCli } from './metricas.ts';
 import { sonidoCli } from './sonido.ts';
 import { imagenCli } from './fal.ts';
 import { pedidoCli } from './pedidos.ts';
+import { preguntarOperacion } from './operacion.ts';
+import { galeriaCli } from './cli-galeria.ts';
+import { tallerCli } from './cli-taller.ts';
 
 function openBrowser(url: string) {
   const [command, args] = process.platform === "win32" ? ["cmd", ["/c", "start", "", url]]
@@ -50,12 +56,13 @@ async function withData(argv: string[]): Promise<string[]> {
 async function main() {
   for (const name of legacyEnv()) console.warn(`Aviso: ${name} ahora se llama NOMOS_${name.slice(7)}`);
   const argv = await withData(process.argv.slice(2));
-  if (nuevoCli(argv) || skillsCli(argv) || embedCli(argv) || buildCli(argv) || await cleanCli(argv) || await autostartCli(argv) || await directorCli(argv) || await assetCli(argv) || await fastvfxCli(argv)
-    || await teamCli(argv, dir => openDb(dbFile(dir))) || await ueCli(argv) || await metricasCli(argv) || await sonidoCli(argv) || await imagenCli(argv) || pedidoCli(argv)) return;
+  if (await nuevoCli(argv) || skillsCli(argv) || embedCli(argv) || buildCli(argv) || await cleanCli(argv) || await autostartCli(argv) || await directorCli(argv) || await assetCli(argv) || await fastvfxCli(argv)
+    || await equipoCli(argv, dir => openDb(dbFile(dir))) || await teamCli(argv, dir => openDb(dbFile(dir))) || await ueCli(argv) || await metricasCli(argv) || await sonidoCli(argv) || await imagenCli(argv) || pedidoCli(argv)
+    || await galeriaCli(argv) || await tallerCli(argv) || await tableroCli(argv)) return;
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
     data: { type: "string", default: ".nomos" }, port: { type: "string", default: "8780" },
     force: { type: "boolean", default: false }, session: { type: "string" }, types: { type: "string" }, "no-open": { type: "boolean", default: false },
-    "new-token": { type: "boolean", default: false } } });
+    "new-token": { type: "boolean", default: false }, "no-guardian": { type: "boolean", default: false } } });
   const [command, ...args] = positionals; const dataDir = resolve(values.data!);
   const session = values.session?.trim(); const port = Number(values.port);
   const commands = ["start", "status", "vigila", "ack", "typing", "reply", "stop", "seed", "doctor", "reanudacion", "brief"];
@@ -64,7 +71,7 @@ async function main() {
     || (command === "ack" && (args.length !== 1 || !Number.isSafeInteger(Number(args[0])) || Number(args[0]) < 1))
     || (command === "reply" && (args.length < 2 || !args.slice(1).join(" ").trim())) || (command === "typing" && args.length !== 1) || (command === "brief" && (args.length !== 1 || args[0] !== "director"))
     || (["start", "status", "vigila", "stop", "seed", "doctor", "reanudacion"].includes(command) && args.length)) {
-    throw new Error("Uso: nomos start [--new-token]|status|vigila --session ID|ack SEQ --session ID|typing ID|reply ID TEXTO|stop|seed [--force]|doctor|nuevo Nombre [--destino CARPETA] [--motor 5.9]|embed JUEGO [--update]|clean [--dry-run]|autostart on|off|status|play [--stop|--status]|reanudacion [--data CARPETA]|metricas [--desde FECHA] [--json]|sonido login|buscar|bajar|importar|imagen crear \"PROMPT\" --salida RUTA.png|pedido crear|lista|brief director|jam init --tema T --dias N [--force]|rapido on|off");
+    throw new Error("Uso: nomos start [--new-token]|status|vigila --session ID|ack SEQ --session ID|typing ID|reply ID TEXTO|stop|seed [--force]|doctor|nuevo Nombre [--destino CARPETA] [--motor 5.9]|embed JUEGO [--update]|clean [--dry-run]|autostart on|off|status|play [--stop|--status]|reanudacion [--data CARPETA]|metricas [--desde FECHA] [--json]|sonido login|buscar|bajar|importar|imagen crear \"PROMPT\" --salida RUTA.png|pedido crear|lista|galeria crear|grabar|listar|brief director|jam init --tema T --dias N [--force]|rapido on|off");
   }
   if (command === "doctor") {
     mkdirSync(dataDir, { recursive: true });
@@ -103,6 +110,8 @@ async function main() {
       // hito 30: sin lo necesario no arranca; lo opcional solo lo dice doctor
       const missing = (await necessary(dataDir)).filter(r => !r.present);
       if (missing.length) throw new Error(`Falta lo necesario para Nomos: ${missing.map(r => `${r.name} (${r.lost})`).join('; ')}. Detalle: nomos doctor`);
+      // máquina y reglas: en un juego sin config.json, el primer start en una terminal pregunta las reglas de operación
+      if (!existsSync(join(dataDir, 'config.json'))) await preguntarOperacion(dataDir).catch(() => null);
       const child = spawn(process.execPath, [join(import.meta.dirname, "server.ts"), "--serve", "--data", dataDir, "--port", String(port),
         ...(values["new-token"] ? ["--new-token"] : [])],
         { detached: true, stdio: "ignore", windowsHide: true });
@@ -116,14 +125,22 @@ async function main() {
       }
       if (!info || !await isAlive(info)) throw new ServiceError("No se pudo arrancar el servicio en treinta segundos");
     }
+    // siempre levantado: el guardián relanza el servicio si deja de responder; uno por carpeta (el segundo sale solo)
+    if (!values["no-guardian"]) {
+      rmSync(stopFile(dataDir), { force: true });
+      spawn(process.execPath, [join(import.meta.dirname, "guardian.ts"), "--data", dataDir, "--port", String(port)],
+        { detached: true, stdio: "ignore", windowsHide: true }).on("error", () => {}).unref();
+    }
     const url = serviceUrl(info!); console.log(`URL ${url}`);
     console.log(active ? "YA_ACTIVO" : "ARRANCADO");
     if (!values["no-open"]) openBrowser(url);
     return;
   }
   if (command === "vigila") return watch(dataDir, session!,{types:values.types?.split(',')});
+  // antes que nada: si el servicio ya no responde, el guardián no debe relanzarlo
+  if (command === "stop") try { writeFileSync(stopFile(dataDir), new Date().toISOString()); } catch { /* carpeta sin crear: no hay guardián */ }
   const info = serviceInfo(dataDir);
-  if (command === "status") console.log(JSON.stringify(await request(info, "/status")));
+  if (command === "status") console.log(JSON.stringify({ ...await request(info, "/status") as object, guardian: guardianPid(dataDir) ? "vigilando" : "no está" }));
   if (command === "ack") console.log(JSON.stringify(await request(info, `/events/${args[0]}/ack`, { session })));
   if (command === "typing") console.log(JSON.stringify(await request(info, `/messages/${encodeURIComponent(args[0])}/typing`, {})));
   if (command === "reply") console.log(JSON.stringify(await request(info, `/messages/${encodeURIComponent(args[0])}/reply`, { text: args.slice(1).join(" ") })));
@@ -139,6 +156,9 @@ async function main() {
     const exited = async (ms: number) => { for (const end = Date.now() + ms; alive(info.pid) && Date.now() < end;) await sleep(50); return !alive(info.pid); };
     const ours = () => listServers().some(s => s.pid === info.pid && isAbsolute(s.data) && resolve(s.data).toLowerCase() === resolve(dataDir).toLowerCase());
     if (!await exited(500) && ours() && !await exited(10_000)) killTree(info.pid);
+    // el guardián vería guardian.stop en su siguiente vuelta; se cierra ya si es de verdad el de esta carpeta
+    const guardian = guardianPid(dataDir);
+    if (guardian && listGuardians().some(g => g.pid === guardian)) killTree(guardian);
     console.log("DETENIDO");
   }
 }

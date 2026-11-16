@@ -7,7 +7,8 @@ import { createGit, type Git } from './adapters/git.ts';
 import { beat, claim, complete, defer, fail, type Lane } from './commands.ts';
 import { appendEvent } from './store.ts';
 import { databaseDirectory } from './routes/index.ts';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { closeRuns, recoverCommands } from './recovery.ts';
 import { recoverDeadRuns } from './handlers/worker-recover.ts';
 import { cancelDecisionZombies } from './zombies.ts';
@@ -19,9 +20,11 @@ import { jamSweep } from './approvals.ts';
 import { directorTick } from './director.ts';
 import type { MachineProbe } from './machine.ts';
 import { failureKind } from './failure-kind.ts';
+import { logEvent } from './log.ts';
 import { closeIdleTerminals, refreshBusyTerminals, sweepIntervalMs, sweepTerminals } from './sweep.ts';
-/** `probe` (hito 22): RAM libre y editores vivos; las pruebas la inyectan. */
-export type WorkerContext = {db: DatabaseSync; orca: Orca; git: Git; dataDir: string; projectDir: string; probe?: MachineProbe};
+/** `probe` (hito 22): RAM libre y editores vivos; `diskFree` (siempre levantado): GB libres o null. Las pruebas los inyectan. */
+export type WorkerContext = {db: DatabaseSync; orca: Orca; git: Git; dataDir: string; projectDir: string; probe?: MachineProbe;
+  diskFree?: (path: string) => number | null};
 export type Handler = (command: Command, context: WorkerContext) => Promise<object | void>;
 export type RunnerStop = (() => void) & {drained: Promise<void>};
 const lanes: Lane[] = ['normal', 'long'];
@@ -30,9 +33,14 @@ export function startRunner(db: DatabaseSync, handlers: Record<string, Handler>,
   intervalMs?: number; schedulerIntervalMs?: number; heartbeatMs?: number;
   context?: Partial<WorkerContext>; orcaOptions?: Parameters<typeof createOrca>[0];
 } = {}): RunnerStop {
+  // galería: graba en Unreal lo que declara docs/galerias (y lo regraba al integrar, ver más abajo)
+  // (import perezoso: el runner no carga el editor caliente ni ffmpeg si el juego no tiene galerías)
+  handlers={'galeria.grabar':async(command,context)=>(await import('./handlers/galeria.ts')).createGaleriaGrabar()(command,context),...handlers};
   const dataDir=resolve(opts.context?.dataDir ?? databaseDirectory(db) ?? '.nomos');
   const owner=`runner:${process.pid}:${randomUUID().slice(0,8)}`;
-  recoverCommands(db,{owner});
+  /** Al log del día, no a la base: si falló, lo normal es que la base tampoco pueda escribir. */
+  const trouble=(event: string,error: unknown)=>logEvent(db,{event,reason:error instanceof Error ? error.message : String(error)});
+  try {recoverCommands(db,{owner});} catch(error) {trouble('recovery.error',error);}
   let stopped=false;
   const active: Partial<Record<Lane,Command>>={}, inFlight: Record<Lane,boolean>={normal:false,long:false};
   const timers: Partial<Record<Lane,NodeJS.Timeout>>={};
@@ -56,31 +64,47 @@ export function startRunner(db: DatabaseSync, handlers: Record<string, Handler>,
   const context: WorkerContext={...opts.context,db,dataDir,projectDir,
     git:opts.context?.git ?? createGit(),orca:opts.context?.orca ?? orca};
   let nextSchedule=Date.now()+(opts.schedulerIntervalMs ?? 5000),nextSweep=0,recovered=false;
+  // siempre levantado: lo que no se pudo anotar en la base (llena o tomada por fuera) se reintenta en cada vuelta
+  const unrecorded: (() => void)[] = [];
+  const record=(outcome: () => void, fallback?: (error: unknown) => void): void => {
+    try {outcome();}
+    catch(error) {
+      // otro cambió la orden mientras corría (cerrada a mano, recuperada por otro proceso): ya no es nuestra
+      if(error instanceof Error && error.message==='invalid_command_transition') return;
+      if((error as {code?: unknown}).code==='ERR_SQLITE_ERROR') {unrecorded.push(outcome);trouble('runner.unrecorded',error);return;}
+      if(fallback) return record(()=>fallback(error));
+      trouble('runner.unrecorded',error);
+    }
+  };
   async function execute(command: Command) {
     const handler=handlers[command.type];
     const pulse=setInterval(()=>{try {beat(db,command.id);} catch {/* la base puede estar cerrándose */}},opts.heartbeatMs ?? 5000);
-    try {
-      if (!handler) throw new Error('unknown_command_type');
-      const result=await handler(command,context);
-      if(result && 'deferred' in result
-        && result.deferred===true && 'reason' in result && typeof result.reason==='string')
-        defer(db,command.id,result.reason,'delayMs' in result && typeof result.delayMs==='number' ? result.delayMs : undefined);
-      else complete(db,command.id,result || undefined);
-    } catch (error) {
+    const failed=(error: unknown) => {
       const message=error instanceof Error ? error.message : String(error);
-      const retry=!!handler && !command.type.startsWith('worker.') && !command.type.startsWith('review.') && !(error instanceof OrcaError)
+      const kind=failureKind(error);
+      const retry=!!handler && kind!=='environment' && !command.type.startsWith('worker.') && !command.type.startsWith('review.') && !(error instanceof OrcaError)
         && !message.startsWith('invalid_') && !message.startsWith('orca:')
         // decisiones de política (presupuesto, prohibido para IA, Meshy hard surface): reintentar no cambia nada
         && !['budget_exceeded','asset_ai_forbidden','meshy_kind_not_allowed','meshy_missing_key','cascadeur_not_justified'].includes(message);
-      fail(db,command.id,message,{retry,kind:failureKind(error)});
+      fail(db,command.id,message,{retry,kind});
       // hito 5b: fallo definitivo → sus runs propios (integración, pruebas) no quedan «en curso» reteniendo reservas
       if(db.prepare('select state from commands where id=?').get(command.id)?.state==='failed') closeRuns(db,command.id,message.split(/\r?\n/)[0]);
-    } finally {clearInterval(pulse);}
+    };
+    try {
+      if (!handler) throw new Error('unknown_command_type');
+      const result=await handler(command,context);
+      record(result && 'deferred' in result
+        && result.deferred===true && 'reason' in result && typeof result.reason==='string'
+        ? ()=>defer(db,command.id,result.reason as string,'delayMs' in result && typeof result.delayMs==='number' ? result.delayMs : undefined)
+        : ()=>complete(db,command.id,result || undefined), failed);
+    } catch (error) {record(()=>failed(error));}
+    finally {clearInterval(pulse);}
   }
   async function tick(lane: Lane) {
     if (stopped) return;
     inFlight[lane]=true;
     try {
+      for(const outcome of unrecorded.splice(0)) record(outcome);
       // hito 13: terminales de workers sin uso se cierran a ritmo del planificador; cada 10 min (y al arrancar) se cuentan los vivos
       if(lane==='normal' && (Date.now()>=nextSweep || Date.now()>=nextSchedule)) try {
         if(Date.now()>=nextSweep) {nextSweep=Date.now()+sweepIntervalMs;await sweepTerminals(db,context.orca);jamSweep(db,readConfig(dataDir));}
@@ -113,6 +137,10 @@ export function startRunner(db: DatabaseSync, handlers: Record<string, Handler>,
         if(handlers['worker.start']) try {schedule(db,readConfig(dataDir),context);} catch(error) {
           appendEvent(db,'scheduler.error',null,{reason:error instanceof Error ? error.message : String(error)});
         }
+        // galería: una integración que toca una malla, un clip o un material de una galería encola su regrabado
+        if(existsSync(join(projectDir,'docs','galerias'))) try {(await import('./handlers/galeria.ts')).regrabarTrasIntegrar(db,dataDir,projectDir);} catch(error) {
+          appendEvent(db,'galeria.error',null,{reason:error instanceof Error ? error.message : String(error)});
+        }
         // hito 27: con director.mode «evento», los eventos agrupados lanzan una sesión corta de director
         if(handlers['director.wake']) try {directorTick(context);} catch(error) {
           appendEvent(db,'director.error',null,{reason:error instanceof Error ? error.message : String(error)});
@@ -120,6 +148,9 @@ export function startRunner(db: DatabaseSync, handlers: Record<string, Handler>,
       }
       active[lane]=claim(db,owner,lane);
       if (active[lane]) await execute(active[lane]);
+    } catch(error) {
+      // base tomada o llena al reclamar: esta vuelta se pierde, el servicio no
+      trouble('runner.error',error);
     } finally {
       active[lane]=undefined;inFlight[lane]=false;
       if (stopped) settle(); else timers[lane]=setTimeout(()=>tick(lane),opts.intervalMs ?? 1000);

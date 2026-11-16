@@ -1,9 +1,11 @@
 """Nomos · ¿el juego se lee? Mide tres capturas del modo demo (inicio, mitad, final) y su JSON de escena.
 
-Uso: python revisar_imagen.py <carpeta> [--ancho 1280]
+Uso: python revisar_imagen.py <carpeta> [--ancho 1280] [--zonas-oscuras]
 Lee inicio.png, mitad.png y final.png y, si existe, <nombre>.png.json (formato de service/unreal/nomos_escena.py).
 Imprime `FALLO <captura>: <texto>` o `AVISO <captura>: <texto>` por hallazgo. Salida: 0 sin fallos, 1 con alguno,
 2 si falta una captura, 3 sin Pillow. Dice si se lee, no si es bonito: eso lo mira quien abre las capturas.
+Mide al actor `protagonista` del JSON (etiqueta Protagonista) y, si no está, al `pawn`. `--zonas-oscuras` (la spec trae
+`## Zonas oscuras`) deja el «negro > 35 %» como aviso.
 """
 import json, math, os, sys
 
@@ -45,7 +47,7 @@ def alto_proyectado(pawn, fov, ancho):
     return tam / dist * (ancho / 2) / math.tan(math.radians(fov) / 2)
 
 
-def revisar(carpeta, ancho_ref=1280):
+def revisar(carpeta, ancho_ref=1280, zonas_oscuras=False):
     hallazgos, datos = [], {}
     for nombre in CAPTURAS:
         png = os.path.join(carpeta, nombre + ".png")
@@ -67,15 +69,18 @@ def revisar(carpeta, ancho_ref=1280):
         if media < 0.04:
             hallazgos.append(("FALLO", nombre, f"pantalla casi vacía (luminancia media {media:.3f} < 0,04): carga en negro o sin luz"))
         if negro > 0.35:
-            hallazgos.append(("FALLO", nombre, f"negro puro en el {negro:.0%} de la imagen (> 35 %): cierra el fondo o ilumina"))
+            # `## Zonas oscuras` en la spec (--zonas-oscuras): la oscuridad es a propósito; queda como aviso, no como fallo
+            hallazgos.append(("AVISO" if zonas_oscuras else "FALLO", nombre,
+                              f"negro puro en el {negro:.0%} de la imagen (> 35 %)" + (": oscuridad a propósito (## Zonas oscuras)" if zonas_oscuras else ": cierra el fondo o ilumina")))
         if brillo < 0.005:
             hallazgos.append(("FALLO", nombre, f"nada brilla: {brillo:.2%} de píxeles claros (< 0,5 %); una noche necesita un punto de luz"))
         if escena is None:
             continue
 
-        pawn = escena.get("pawn")
+        # el actor con la etiqueta Protagonista si la escena lo trae; si no, el pawn poseído
+        pawn = escena.get("protagonista") or escena.get("pawn")
         if not pawn or not pawn.get("px"):
-            hallazgos.append(("AVISO", nombre, "sin pawn en el JSON: no se mide el protagonista"))
+            hallazgos.append(("AVISO", nombre, "sin pawn ni protagonista en el JSON: no se mide el protagonista"))
         else:
             px, py = pawn["px"]
             fov = (escena.get("camara") or {}).get("fov")
@@ -117,7 +122,7 @@ def main(argv):
         print(__doc__)
         return 2
     ancho = int(argv[argv.index("--ancho") + 1]) if "--ancho" in argv else 1280
-    hallazgos, codigo = revisar(args[0], ancho)
+    hallazgos, codigo = revisar(args[0], ancho, "--zonas-oscuras" in argv)
     for tipo, captura, texto in hallazgos:
         print(f"{tipo} {captura}: {texto}")
     if codigo == 0:

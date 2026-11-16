@@ -6,6 +6,7 @@ import { filtered } from './repo/rows.ts';
 import { appendEvent } from './store.ts';
 import { approve } from './approvals.ts';
 import { requestIntegration } from './routes/task-closing.ts';
+import { delegado, nuncaSinDe } from './operacion.ts';
 
 export const autoBy = 'nomos-auto';
 /**
@@ -25,6 +26,8 @@ export const autoRules: {match: RegExp; option: string | string[]; again?: strin
   // sin hallazgos de revisión no hay «aceptar» (metras 4.ª vuelta: quedó abierta para siempre): una corrección más y, si vuelve,
   // jam 2026-11-10: nunca cancelar solo; queda abierta y despierta al director
   {match: /^Máximo de (tres|\d+) correcciones alcanzado$/, option: ['aceptar', 'review'], persona: true, wake: 'Máximo de correcciones: decide tú'},
+  // menos vueltas: el doble de los minutos previstos sin entregar; sin persona, se acepta lo commiteado (nunca se descarta)
+  {match: /^\d+ min implementando sin entregar/, option: 'aceptar_lo_que_hay', persona: true},
 ];
 
 /** La opción que se elegiría sola, o null si la pregunta es de verdad para una persona. */
@@ -35,18 +38,35 @@ export function autoOption(d: Pick<Decision, 'reason' | 'options'>, priorAuto = 
   return wanted.find(option => d.options.some(o => o.id === option)) ?? null;
 }
 
+/** Lo que nunca se elige solo: tirar o parar trabajo. */
+const atras = /descart|cancel|discard|borrar|eliminar|detener|^stop$/i;
+const adelante = /retomar|revis|resolver|reconcili|reintent|retry|continu|seguir|integrar|aceptar|leave/i;
+/**
+ * Máquina y reglas (`operacion.presente: false` + `decidePorMi: true`): sin regla propia, la recomendada si sigue adelante;
+ * si no, la primera que siga adelante («retomar», «revisar», «resolver», «reconciliar y reintentar»). Nunca «Descartar» ni «Cancelar».
+ */
+export function opcionAdelante(d: Pick<Decision, 'options'>): string | null {
+  const vale = (o: Decision['options'][number]) => !atras.test(o.id) && !atras.test(o.label);
+  return d.options.find(o => o.recommended && vale(o))?.id
+    ?? d.options.find(o => vale(o) && (adelante.test(o.id) || adelante.test(o.label)))?.id ?? null;
+}
+
 /** Una pasada (cada 5 s, con el planificador): resuelve las Decisiones obvias abiertas desde hace más del plazo. */
 export function sweepAutoDecisions(db: DatabaseSync, config: SchedulerConfig, now = Date.now()): number {
-  const minutes = autoDecisionMinutes(config);
-  if (!minutes) return 0;
+  // máquina y reglas: sin nadie delante y decidiendo por la persona, al momento y sin plazo
+  const minutes = autoDecisionMinutes(config), alMomento = delegado(config), sinPersona = autonomous(config) || alMomento;
+  if (!minutes && !alMomento) return 0;
   let resolved = 0;
   for (const d of listDecisions(db, 'open')) {
     const age = now - Date.parse(d.createdAt);
-    if (age < minutes * 60_000) continue;
+    // `operacion.nuncaSin` (gastar dinero, borrar trabajo, publicar fuera del repo): siempre de la persona
+    if (nuncaSinDe(d.reason, config)) continue;
+    if (!alMomento && age < minutes * 60_000) continue;
     const key = decisionKey(d);
     const prior = filtered<Decision>(db, 'decisions', {taskId: d.taskId, state: 'resolved'}).filter(p => p.resolvedBy === autoBy && decisionKey(p) === key).length;
-    const option = autoOption(d, prior, autonomous(config)), wake = autoRules.find(r => r.match.test(d.reason))?.wake;
-    if (!option && wake && prior > 0 && autonomous(config) && !db.prepare(`select 1 from events where type='task.closing_blocked'
+    const rule = autoRules.find(r => r.match.test(d.reason)), wake = rule?.wake;
+    const option = autoOption(d, prior, sinPersona) ?? (alMomento && !rule ? opcionAdelante(d) : null);
+    if (!option && wake && prior > 0 && sinPersona && !db.prepare(`select 1 from events where type='task.closing_blocked'
       and json_extract(payload,'$.decisionId')=?`).get(d.id)) appendEvent(db, 'task.closing_blocked', null, {taskId: d.taskId, decisionId: d.id, reason: wake});
     if (!option) continue;
     try { resolveDecision(db, d.id, option, autoBy); }
@@ -61,6 +81,7 @@ export function sweepAutoDecisions(db: DatabaseSync, config: SchedulerConfig, no
  *  sin plazo. A los `approval.autoMinutos` (15) se aprueba solo y sigue a integración; queda el evento para revisarlo después.
  *  Las líneas base y los conflictos de binarios siguen siendo de una persona. */
 export function sweepAutoApprovals(db: DatabaseSync, config: SchedulerConfig, now = Date.now()): number {
+  if (delegado(config)) return wakeForApprovals(db);
   if (!autonomous(config)) return 0;
   const minutes = (config as {approval?: {autoMinutos?: number}}).approval?.autoMinutos ?? 15;
   const old = db.prepare(`select id, task_id, created_at from approvals where state='pending' and baseline is null and conflict is null`).all()
@@ -71,4 +92,15 @@ export function sweepAutoApprovals(db: DatabaseSync, config: SchedulerConfig, no
     try { requestIntegration(db, r.task_id as string); } catch { /* aún le faltan comprobaciones o revisión: sigue su camino */ }
   }
   return old.length;
+}
+
+/** Máquina y reglas (`operacion` sin nadie delante y decidiendo por la persona): cada «Por aprobar» despierta una vez al
+ *  director, que abre las capturas y decide; no se aprueba a ciegas por plazo. */
+export const juzgarAprobacion = 'Por aprobar sin nadie delante: abre sus capturas y júzgalas contra docs/gdd.md, docs/direccion.md y docs/concepto/; '
+  + 'apruébala (nomos approval approve) o pide un cambio concreto (nomos approval changes)';
+function wakeForApprovals(db: DatabaseSync): number {
+  const pending = db.prepare(`select id, task_id from approvals a where state='pending' and baseline is null and conflict is null
+    and not exists (select 1 from events where type='task.closing_blocked' and json_extract(payload,'$.approvalId')=a.id)`).all();
+  for (const r of pending) appendEvent(db, 'task.closing_blocked', null, {taskId: r.task_id, approvalId: r.id, reason: juzgarAprobacion});
+  return pending.length;
 }

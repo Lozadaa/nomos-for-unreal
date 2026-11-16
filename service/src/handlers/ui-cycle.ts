@@ -20,6 +20,7 @@ import { appendEvent } from '../store.ts';
 import { limits, readConfig } from '../config.ts';
 import { selectChecks } from '../checks/select.ts';
 import { advance, checkRun, implementerOf, sendCorrection, treeOf } from './checks.ts';
+import { cppEnVerde, createAdjustment } from './continue.ts';
 
 export const uiCycleKey = (run: Run) => `ui.cycle:${run.id}:${run.metadata.pollGeneration ?? 0}`;
 export const umgStuckReason = 'QA de UI sin mejora medible';
@@ -105,6 +106,20 @@ export function createUiCycle(deps: CheckDeps = {}): Handler {
       finishRun(ctx.db, run.id, 'failed', cached ? 'Mismo contenido que un intento fallido: no se relanzó Unreal' : 'La comprobación umg falló');
       // al worker, el diagnóstico medido y la comparación con su intento anterior, no el resumen en bruto
       const attempt = umgAttempt(ctx.db, task.id, outcome.id, summaryOf(outcome.id));
+      // menos vueltas (66 Decisiones «QA de UI sin mejora medible» en Elsefall): al tope de vueltas, si compila, el QA se da por
+      // bueno con los hallazgos anotados, la tarea sigue y lo pendiente nace como «Ajuste: <título>» con sus capturas
+      if (attempt.stalled >= limits(readConfig(ctx.dataDir)).umgRetries && cppEnVerde(ctx.db, task.id)) {
+        updateTestRun(ctx.db, outcome.id, {result: 'passed'});
+        appendEvent(ctx.db, 'test.passed', null, {testRunId: outcome.id, taskId: task.id, check: 'umg', auto: 'rounds',
+          summary: `QA visual aceptado al tope de vueltas; hallazgos anotados:\n${[attempt.head, ...attempt.diagnosis].join('\n')}`});
+        const shots = filtered<Artifact>(ctx.db, 'artifacts', {taskId: task.id, kind: 'screenshot'})
+          .filter(a => (a.provenance as Record<string, JsonValue>)?.testRunId === outcome.id).map(a => a.path);
+        const ajuste = createAdjustment(ctx.db, task.id, [attempt.head, ...attempt.diagnosis], shots);
+        const current = requireTask(ctx.db, task.id);
+        if (!advance(ctx, task.id) && current.state === 'revisando' && !current.reviewApproved)
+          enqueue(ctx.db, 'review.start', {taskId: task.id, implementerRunId: implementer.id}, `review.umg-tope:${outcome.id}`);
+        return {accepted: true, ...(ajuste ? {adjustmentTaskId: ajuste.id} : {})};
+      }
       if (umgStuck(ctx, task, attempt, () => command.id)) return {deferred: true, reason: `Esperando decisión: ${umgStuckReason}`};
       sendCorrection(ctx, task, implementer, outcome, [...(cached ? [`Mismos archivos que el intento ${cached.attempt}: no se relanzó Unreal.`] : []),
         attempt.head, ...attempt.diagnosis, ...attempt.comparison], run.id);

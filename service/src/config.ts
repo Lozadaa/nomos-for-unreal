@@ -1,16 +1,24 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import { operacion, validarModelo, validarOperacion } from './operacion.ts';
 
 export type WorkerProvider = 'codex' | 'claude' | 'opencode';
 /** `umgRetries`: fallos umg seguidos sin mejora medible antes de parar en una Decisión (docs/x10/umg-bucles.md). */
 /** `arte`: pasadas del juez de arte por tarea visible (2; 0 lo apaga); no gastan `corrections`. */
-export type Limits = {corrections: number; umgRetries: number; arte: number; silentWarnMinutes?: number; silentActMinutes?: number};
-export type WorkerModel = 'sonnet' | 'opus' | 'haiku';
-const models=['sonnet','opus','haiku'];
+/** `taskMinutes` (menos vueltas): minutos de implementación sin entregar tras los que Nomos pide «entrega ya» (90; al doble, Decisión). */
+/** `rounds` (menos vueltas): único tope de vueltas de corrección o QA por tarea; si está, manda sobre `corrections` y `umgRetries`. */
+export type Limits = {corrections: number; umgRetries: number; arte: number; silentWarnMinutes?: number; silentActMinutes?: number; taskMinutes?: number; rounds: number};
+/** Menos vueltas: líneas base de captura `apagada` (por defecto) o `por-tarea` (con el id de la tarea en el nombre).
+ *  `compartida` es la de antes (un nombre por comprobación y pantalla para todo el juego): solo la usa la suite. */
+export type BaselineMode = 'apagada' | 'por-tarea' | 'compartida';
+/** Máquina y reglas: los válidos salen de `config.modelosPermitidos` (por defecto sonnet, opus y haiku). */
+export type WorkerModel = 'sonnet' | 'opus' | 'haiku' | (string & {});
 /** Tiempo muerto: cupo aparte para revisores y QA, que no compiten con los implementadores por `claude`. */
 export type Quota = Record<WorkerProvider,number> & {revisor: number};
 export type SchedulerConfig = {concurrency?: Partial<Quota>; defaultProvider?: WorkerProvider;
+  /** Máquina y reglas (operacion.ts): reglas de operación, modelos válidos y umbral de contenido pesado. */
+  operacion?: Partial<import('./operacion.ts').Operacion>; modelosPermitidos?: string[]; integracion?: {pesadoMb?: number};
   /** Tiempo muerto: minutos tras los que una Decisión con respuesta obvia se resuelve sola (5; 0 la apaga). */
   decisiones?: {autoMinutos?: number;
     /** Sin persona delante: también se resuelven solas las Decisiones «para una persona» (QA de UI atascado, máximo de correcciones). */
@@ -38,7 +46,12 @@ export type SchedulerConfig = {concurrency?: Partial<Quota>; defaultProvider?: W
   /** Modo rápido (`nomos rapido on`): velocidad antes que pulido; cambia los valores por defecto de abajo, lo explícito manda. */
   rapido?: boolean;
   /** Comprobación de acabado en cada diff visible (checks/acabado.ts); `false` la apaga. Por defecto, encendida. */
-  acabado?: boolean};
+  acabado?: boolean;
+  /** Siempre levantado: por debajo de `minFreeGb` libres no arranca tareas nuevas (20); `trimOnReview` borra Intermediate y Binaries
+   *  de la copia al pasar a revisión (sí por defecto). */
+  disk?: {minFreeGb?: number; trimOnReview?: boolean};
+  baseline?: BaselineMode};
+export const diskConfig = (config: SchedulerConfig) => ({minFreeGb: config.disk?.minFreeGb ?? 20, trimOnReview: config.disk?.trimOnReview ?? true});
 /** Codex apagado por defecto (hito 7, regla del usuario): se habilita con `concurrency.codex` en config.json. */
 export function concurrency(config: SchedulerConfig): Quota {
   const revisor=config.concurrency?.revisor ?? 1;
@@ -80,12 +93,27 @@ export const demoConfig = (config: SchedulerConfig, name: string): {env: string;
 export const captureCvars = (config: SchedulerConfig): string[] => (config as {checks?: {captureCvars?: string[]}}).checks?.captureCvars ?? [];
 export const directorConfig = (config: SchedulerConfig) => ({mode: config.director?.mode ?? (rapido(config) ? 'evento' : 'sesion'), debounceSeconds: config.director?.debounceSeconds ?? 60});
 export const limits = (config: SchedulerConfig): Limits => {
-  const n = rapido(config) ? 1 : 3;
-  return {corrections: config.limits?.corrections ?? n, umgRetries: config.limits?.umgRetries ?? n, arte: config.limits?.arte ?? 2};
+  const n = rapido(config) ? 1 : 3, rounds = config.limits?.rounds;
+  const corrections = rounds ?? config.limits?.corrections ?? n;
+  // máquina y reglas: con `operacion.juezDeArte` director o nadie no hay worker juez de arte
+  const arte = operacion(config as Record<string, unknown>).juezDeArte === 'worker' ? config.limits?.arte ?? 2 : 0;
+  return {corrections, umgRetries: rounds ?? config.limits?.umgRetries ?? n, arte, rounds: rounds ?? corrections};
 };
+/** `NOMOS_BASELINE_DEFAULT` y `NOMOS_RETRY_VISUAL_DEFAULT` solo los usa la suite para seguir midiendo lo de antes. */
+export const baselineMode = (config: SchedulerConfig): BaselineMode =>
+  config.baseline ?? (process.env.NOMOS_BASELINE_DEFAULT === 'compartida' ? 'compartida' : 'apagada');
+/** Una comprobación visual (`imagen`, `umg`) que falla se repite una vez antes de contar. */
+export const retryVisual = (config: SchedulerConfig) =>
+  (config as {checks?: {retryVisual?: boolean}}).checks?.retryVisual ?? process.env.NOMOS_RETRY_VISUAL_DEFAULT !== 'off';
+/** Un hallazgo del revisor sin `criterio` es observación y no devuelve la tarea (`revision.citas`, encendido). */
+export const citasRevisor = (config: SchedulerConfig) =>
+  (config as {revision?: {citas?: boolean}}).revision?.citas ?? process.env.NOMOS_CITAS_DEFAULT !== 'off';
 /** Jam 2026-11-10: minutos sin señal de vida (salida, transcripción o archivos del árbol) para avisar y para reenviar. */
 export const silentMinutes = (config: SchedulerConfig) =>
   ({warn: config.limits?.silentWarnMinutes ?? 10, act: config.limits?.silentActMinutes ?? 20});
+/** Menos vueltas: minutos previstos de implementación; los de la tarea (`plannedMinutes`, `nomos task create --minutes` o el panel) mandan. */
+export const taskMinutes = (config: SchedulerConfig, planned?: unknown) =>
+  Number.isSafeInteger(planned) && Number(planned) > 0 ? Number(planned) : config.limits?.taskMinutes || 90;
 /** Hito 30: brain.py de Second Brain en `SECOND_BRAIN_ROOT` o en `~/Documents/SecondBrain`; sin él, null y la memoria queda apagada. */
 export function defaultMemoryCommand(env: NodeJS.ProcessEnv = process.env): string[] | null {
   const home = env.USERPROFILE || env.HOME || homedir();
@@ -110,12 +138,14 @@ export function readConfig(dataDir:string): SchedulerConfig & {criticalSystems?:
       || Object.entries(config.decisiones).some(([k,v])=>k==='autonomo' ? typeof v!=='boolean' : k!=='autoMinutos' || typeof v!=='number' || !(v>=0 && v<=24*60)))) throw new Error();
     if(config.defaultProvider!==undefined && !['codex','claude','opencode'].includes(config.defaultProvider)) throw new Error();
     if(config.visualTolerance!==undefined && (typeof config.visualTolerance!=='number' || !(config.visualTolerance>=0 && config.visualTolerance<=1))) throw new Error();
-    if(config.workerModel!==undefined && !models.includes(config.workerModel)) throw new Error();
+    validarOperacion(config);
+    if(config.workerModel!==undefined) validarModelo(config.workerModel,config,'workerModel');
     if(config.models!==undefined && (!config.models || typeof config.models!=='object' || Array.isArray(config.models)
-      || Object.entries(config.models).some(([k,v])=>!modelRoles.includes(k) || !models.includes(v as string)))) throw new Error();
+      || Object.keys(config.models).some(k=>!modelRoles.includes(k)))) throw new Error();
+    for(const [k,v] of Object.entries(config.models ?? {})) validarModelo(v,config,`models.${k}`);
     if(config.opencodeModel!==undefined && !isOpencodeModel(config.opencodeModel)) throw new Error();
     if(config.limits!==undefined && (!config.limits || typeof config.limits!=='object' || Array.isArray(config.limits)
-      || Object.entries(config.limits).some(([k,v])=>!['corrections','umgRetries','arte','silentWarnMinutes','silentActMinutes'].includes(k) || !count(v)))) throw new Error();
+      || Object.entries(config.limits).some(([k,v])=>!['corrections','umgRetries','arte','silentWarnMinutes','silentActMinutes','taskMinutes','rounds'].includes(k) || !count(v)))) throw new Error();
     if(config.orca!==undefined && (!config.orca || typeof config.orca!=='object' || Array.isArray(config.orca)
       || Object.entries(config.orca).some(([k,v])=>!['graceMinutes','maxWorkerMinutes','createTimeoutMs'].includes(k) || typeof v!=='number'
         || (k==='createTimeoutMs' ? !(v>0 && v<=3_600_000) : !(v>=0 && v<=24*60) || k==='maxWorkerMinutes' && v<=0)))) throw new Error();
@@ -129,17 +159,32 @@ export function readConfig(dataDir:string): SchedulerConfig & {criticalSystems?:
       : k!=='command' || !Array.isArray(v) || !v.length || v.some((c:unknown)=>typeof c!=='string' || !c)))) throw new Error();
     if(config.launcher!==undefined && !['auto','orca','process'].includes(config.launcher)) throw new Error();
     // hito 29: equipo (rama nomos/equipo del remoto origin); name y frente los pone `nomos team init`
+    // fase 1 post-jam: `github` (mi usuario), `invitados` ({github,nombre,frente,at}) y `fuera` (usuarios o nombres) los ponen las órdenes de equipo
     if(config.team!==undefined && (!object(config.team) || Object.entries(config.team).some(([k,v])=>k==='enabled' ? typeof v!=='boolean'
-      : ['name','frente','branch'].includes(k) ? typeof v!=='string' || !v.trim() : k!=='pullSeconds' || typeof v!=='number' || !(v>=10 && v<=3600)))) throw new Error();
+      : ['name','frente','branch','github'].includes(k) ? typeof v!=='string' || !v.trim()
+      : k==='invitados' ? !Array.isArray(v) || v.some((i:unknown)=>!object(i) || typeof (i as {github?:unknown}).github!=='string')
+      : k==='fuera' ? !Array.isArray(v) || v.some((i:unknown)=>typeof i!=='string')
+      : k!=='pullSeconds' || typeof v!=='number' || !(v>=10 && v<=3600)))) throw new Error();
+    if(config.github!==undefined && (!object(config.github) || Object.entries(config.github).some(([k,v])=>k==='enabled' ? typeof v!=='boolean'
+      : k!=='pollSeconds' || typeof v!=='number' || !(v>=5 && v<=3600)))) throw new Error();
     if(config.director!==undefined && (!object(config.director) || Object.entries(config.director).some(([k,v])=>k==='mode' ? !['sesion','evento'].includes(v as string)
       : k!=='debounceSeconds' || typeof v!=='number' || !(v>=0 && v<=3600)))) throw new Error();
     if(config.rapido!==undefined && typeof config.rapido!=='boolean') throw new Error();
     if(config.acabado!==undefined && typeof config.acabado!=='boolean') throw new Error();
+    if(config.disk!==undefined && (!object(config.disk) || Object.entries(config.disk).some(([k,v])=>k==='trimOnReview' ? typeof v!=='boolean'
+      : k!=='minFreeGb' || typeof v!=='number' || !(v>=0 && v<=10_000)))) throw new Error();
+    if(config.baseline!==undefined && !['apagada','por-tarea','compartida'].includes(config.baseline)) throw new Error();
+    if(config.checks?.retryVisual!==undefined && typeof config.checks.retryVisual!=='boolean') throw new Error();
+    if(config.revision!==undefined && (!object(config.revision) || Object.entries(config.revision).some(([k,v])=>k!=='citas' || typeof v!=='boolean'))) throw new Error();
     const cvars=config.checks?.captureCvars;
     if(cvars!==undefined && (!Array.isArray(cvars) || cvars.some((c:unknown)=>typeof c!=='string' || !c.trim() || /[,"\r\n]/.test(c)))) throw new Error();
     const demo=config.checks?.demo;
     if(demo!==undefined && (!object(demo) || demo.env!==undefined && (typeof demo.env!=='string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(demo.env))
       || demo.segundos!==undefined && (!Array.isArray(demo.segundos) || demo.segundos.length!==3 || demo.segundos.some((s:unknown)=>typeof s!=='number' || !(s>=0 && s<=240))))) throw new Error();
     return config;
-  } catch {throw new Error('invalid_worker_config');}
+  } catch (error) {
+    // máquina y reglas: los errores de las claves nuevas dicen cuál y qué vale
+    if(error instanceof Error && error.message.startsWith('config.json:')) throw new Error(`invalid_worker_config: ${error.message}`);
+    throw new Error('invalid_worker_config');
+  }
 }

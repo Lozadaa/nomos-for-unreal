@@ -1,4 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
+import * as d3 from 'd3'
+import { Avatar } from '@/components/Avatar'
+import { FilaTarea } from '@/components/FilaTarea'
+import { useAncho } from '@/charts/useAncho'
+import { useNow } from '@/hooks/time'
+import { cerradasPorDia, type TareaCifra } from '@/lib/cifras'
+import { estadoTexto, presencia, type Estado, type Haciendo, type Persona } from '@/lib/filas'
+import { useStore } from '@/store'
+import { hacer } from './acciones'
+import { useFilas, useTareaAbierta } from './Tareas'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -11,12 +22,17 @@ import { assetName } from '@/lib/approvals'
 import { stageLabel, type Stage } from '@/lib/tasks'
 
 /** Hito 29: lo que cada Nomos del equipo publica de sí mismo en la rama `nomos/equipo`. */
-export interface PeerTask { id: string; title: string; state: string; area: string }
+export interface PeerTask { id: string; title: string; state: string; area: string
+  /** Qué hace ahora, si su tarjeta lo publica. */ ahora?: string }
 export interface Peer { id: string; name: string; frente: string; present: boolean; tasks: PeerTask[]
+  /** Usuario de GitHub (para su foto) y cuándo publicó su tarjeta por última vez. */
+  github?: string | null; updatedAt?: string
   leases: { path: string; until: string }[]; build: { commit: string; at: string } | null
   /** Jam: lo último hecho, su `main` y cuántos commits va por detrás de origin (opcionales: un Nomos viejo no los manda). */
-  done?: { id: string; title: string; summary: string; at: string }[]; main?: { commit: string; at: string } | null; behind?: number | null }
-export interface Team { me: { id: string; name: string; frente: string } | null; peers: Peer[] }
+  done?: { id: string; title: string; summary: string; at: string }[]; main?: { commit: string; at: string } | null; behind?: number | null
+  /** Fase 1 post-jam: presencia y lo que hace, calculados por el servicio. */
+  estado?: Estado; haciendo?: Haciendo[] }
+export interface Team { me: { id: string; name: string; frente: string; github?: string | null; estado?: Estado; haciendo?: Haciendo[] } | null; peers: Peer[] }
 
 const working = (t: PeerTask) => t.state !== 'pendiente' && t.state !== 'preparada'
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
@@ -67,4 +83,93 @@ export function EquipoStrip() {
     </ul>
     {open && <ForeignTask {...open} onClose={() => setOpen(null)} />}
   </section>
+}
+
+/** Línea de la semana de una persona: área y línea suaves con la cifra de cada día debajo (maqueta de Equipo). */
+function Semana({ datos, nombre }: { datos: { dia: string; n: number }[]; nombre: string }) {
+  const [caja, ancho] = useAncho<HTMLDivElement>(360)
+  const svg = useRef<SVGSVGElement>(null)
+  useEffect(() => {
+    if (!svg.current) return
+    const H = 64, x = d3.scalePoint().domain(datos.map((d) => d.dia)).range([26, ancho - 26]), y = d3.scaleLinear().domain([0, Math.max(4, d3.max(datos, (d) => d.n) ?? 0)]).range([H - 18, 6])
+    const s = d3.select(svg.current).attr('width', ancho).attr('height', H)
+    s.selectAll('*').remove()
+    s.append('path').attr('d', d3.area<{ dia: string; n: number }>().x((d) => x(d.dia)!).y0(H - 18).y1((d) => y(d.n)).curve(d3.curveMonotoneX)(datos)).attr('fill', 'var(--s3)')
+    s.append('path').attr('d', d3.line<{ dia: string; n: number }>().x((d) => x(d.dia)!).y((d) => y(d.n)).curve(d3.curveMonotoneX)(datos)).attr('fill', 'none').attr('stroke', 'var(--fg)').attr('stroke-width', 1.6)
+    s.selectAll('text').data(datos).join('text').attr('x', (d) => x(d.dia)!).attr('y', H - 3).attr('text-anchor', 'middle').text((d) => `${d.dia} ${d.n}`)
+  }, [datos, ancho])
+  return <div ref={caja} className="min-w-0"><svg ref={svg} className="chart block" role="img" aria-label={`Tareas cerradas por ${nombre} cada día: ${datos.map((d) => `${d.dia} ${d.n}`).join(', ')}`} /></div>
+}
+
+/** Pedirle algo a otra persona: viaja en tu tarjeta de equipo (lo que ya hace `team.ask`) y le llega a su director. */
+function Pedirle({ persona, tarea, onClose }: { persona: Persona; tarea: boolean; onClose: () => void }) {
+  const [texto, setTexto] = useState('')
+  const enviar = () => void hacer(() => api('/team/ask', { method: 'POST', body: { to: persona.nombre, ...(tarea ? { title: `Tarea nueva: ${texto.trim().slice(0, 60)}` } : {}), text: texto.trim() } }),
+    tarea ? `Tarea pedida a ${persona.nombre}` : `Recado enviado a ${persona.nombre}`).then((ok) => { if (ok) onClose() })
+  return <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
+    <DialogContent className="dlg-po" showCloseButton={false}>
+      <div className="cu">
+        <header><DialogTitle render={<h2 />}>{tarea ? `Crearle una tarea a ${persona.nombre}` : `Dejarle un recado a ${persona.nombre}`}</DialogTitle>
+          <Button size="sm" variant="outline" onClick={onClose}>Cerrar</Button></header>
+        <DialogDescription>{tarea ? 'Le llega a su director, que la prepara y la pone en su cola.' : 'Le llega a su director como mensaje tuyo.'}</DialogDescription>
+        <textarea className="campo" aria-label={tarea ? 'Qué tarea' : 'Qué recado'} value={texto} onChange={(e) => setTexto(e.target.value)}
+          placeholder={tarea ? 'Qué hay que hacer y para qué' : 'Lo que le quieres decir'} autoFocus />
+        <div className="acc"><Button disabled={!texto.trim()} onClick={enviar}>Enviar</Button></div>
+      </div>
+    </DialogContent>
+  </Dialog>
+}
+
+/**
+ * Equipo: una tarjeta por persona (tú primero) con su presencia, cuánto ha cerrado esta semana, lo que tiene en marcha
+ * y cómo pedirle algo. Sin equipo, solo tu tarjeta y cómo invitar a alguien.
+ */
+export function Equipo() {
+  const { lista, nivel, gente, team } = useFilas()
+  const { abrir, entradas, nivelDe, modales } = useTareaAbierta(lista, nivel)
+  const tasks = useStore((s) => s.tasks)
+  const navigate = useNavigate()
+  const now = useNow(30_000)
+  const [pidiendo, setPidiendo] = useState<{ persona: Persona; tarea: boolean } | null>(null)
+  const cifras: TareaCifra[] = [
+    ...tasks.filter((t) => !t.id.startsWith('tmp-')).map((t) => ({ ...t, persona: gente[0].id })),
+    ...(team?.peers ?? []).flatMap((p) => (p.done ?? []).map((d) => ({ state: 'done' as const, updatedAt: d.at, persona: p.id }))),
+  ]
+  const semana = cerradasPorDia(cifras, 7, new Date(now))
+  return <>
+    <div className="cab"><div><h1>Equipo</h1><p>Quién está, en qué anda y cuánto ha cerrado esta semana.</p></div></div>
+    <div className="personas">
+      {gente.map((p) => {
+        const pr = presencia(p, now)
+        const suyas = lista.filter((f) => f.abierta && f.dueno.id === p.id && (f.ajena ? f.ajena.state !== 'pendiente' && f.ajena.state !== 'preparada' : f.task && !['pendiente', 'preparada'].includes(f.task.state)))
+        const dias = semana.map((d) => ({ dia: d.dia, n: d.porPersona[p.id] ?? 0 }))
+        const total = dias.reduce((n, d) => n + d.n, 0)
+        return <section key={p.id} className="panel persona" aria-label={p.nombre}>
+          <header>
+            <Avatar nombre={p.nombre} github={p.github} size="g" />
+            <div><h2>{p.nombre}</h2>{p.frente && <span className="dim">{p.frente}</span>}</div>
+            <span className={pr.estado === 'trabajando' ? 'chip e-ok' : pr.estado === 'conectado' ? 'chip e-cola' : 'chip'}><i />{estadoTexto[pr.estado]}</span>
+          </header>
+          <p className="dim text-[13px]">{p.yo ? 'Estás aquí ahora.' : pr.texto.replace('Visto', 'Último movimiento') + '.'} Esta semana ha cerrado {total === 1 ? '1 tarea' : `${total} tareas`}.</p>
+          {!!p.haciendo?.length && <ul className="text-[13px]" aria-label={`Qué hace ${p.nombre}`}>
+            {p.haciendo.map((h) => <li key={h.taskId}><b>{h.titulo}</b>{h.ahora && <span className="dim"> · {h.ahora}</span>}</li>)}
+          </ul>}
+          <Semana datos={dias} nombre={p.nombre} />
+          {suyas.length ? <div className="tabla c"><div className="lista-filas">
+            {suyas.map((f) => <FilaTarea key={f.id} fila={f} nivel={nivelDe(f)} entradas={entradas(f)} onOpen={(x) => abrir(x)} />)}
+          </div></div> : <p className="dim text-[13px]">No tiene nada en marcha.</p>}
+          <div className="acc">
+            {p.yo ? <Button variant="outline" onClick={() => void navigate('/chat')}>Crear una tarea</Button> : <>
+              <Button variant="outline" onClick={() => setPidiendo({ persona: p, tarea: true })}>Crearle una tarea</Button>
+              <Button variant="outline" onClick={() => setPidiendo({ persona: p, tarea: false })}>Dejarle un recado</Button>
+            </>}
+          </div>
+        </section>
+      })}
+    </div>
+    {!team?.me && <p className="nota max-w-[80ch]"><b>Trabajas solo.</b> Para sumar a alguien, pídele al director que te ayude a crear el equipo:
+      cada persona lo activa en su copia del juego con su nombre, lo que lleva y su usuario de GitHub, y aquí aparece su tarjeta.</p>}
+    {pidiendo && <Pedirle {...pidiendo} onClose={() => setPidiendo(null)} />}
+    {modales}
+  </>
 }

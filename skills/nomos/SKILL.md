@@ -195,6 +195,7 @@ rival, fin), escribe en la spec `## Estados` con `- nombre: orden1; orden2` (CVa
 que lo provocan, sin comas ni comillas): cada estado se captura y el QA lo juzga por separado. No reenvíes fallos: el servicio ya avisó al
 responsable; informa con las rutas de las capturas. Detalle en [ciclo UMG](references/ui-ciclo.md)
 y [evidencia](references/evidencia.md).
+Tableros del Estudio (lo que hay en el juego, a la vista del product owner): [tableros](references/tableros.md).
 
 ## Cerrar
 
@@ -226,6 +227,10 @@ en SQLite sin reentrega: `GET /messages/:id` y responde con ese ID.
 | `estado` | `nomos status --data .nomos`; resumen de servicio, vigilante y pendientes |
 | `evento` | Lo lanza el servicio: [modo evento](#modo-evento); sin arrancar, sin vigilante |
 | `cerrar` | `nomos stop --data .nomos`; conservar base del juego |
+| `operacion` | `nomos operacion --data .nomos` dice en frases las reglas de operación; `--presente si\|no --decide-por-mi si\|no --juez worker\|director\|nadie` las cambia |
+
+Las reglas de operación (quién está delante, si decides por la persona, quién juzga el arte, `nuncaSin`) son
+configuración (`config.json: operacion`), no texto en el `CLAUDE.md` del juego: léelas con `nomos operacion` y síguelas.
 
 Ejemplo de reply de creación (dos líneas, sustituye el ID con el devuelto):
 
@@ -242,6 +247,7 @@ ese archivo ni el token al chat. El servicio solo escucha en `127.0.0.1` y sus r
 - [Contrato de eventos y recuperación](references/contrato-eventos.md); [modo completo (`rapido: false`)](references/modo-completo.md).
 - [Assets: política, niveles de Fab y Meshy](references/assets.md); [personajes y animación](references/personajes.md); [VFX y materiales por receta](references/fastvfx.md).
 - [Ciclo, especificación y Decisiones](references/ciclo-tarea.md); [equipo: varios Nomos sobre el mismo juego](references/equipo.md).
+- [Galería grabada en Unreal](references/galeria.md), [talleres que paran en cada paso](references/talleres.md) y [tableros del Estudio](references/tableros.md).
 - [Plantilla del brief del worker](references/brief-worker.md), [del revisor](references/brief-revisor.md)
   y [del QA visual](references/brief-qa-visual.md).
 - [Ciclo UMG](references/ui-ciclo.md), [evidencia](references/evidencia.md), [cierre](references/cierre.md) y [modo jam](references/jam.md).

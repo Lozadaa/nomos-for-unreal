@@ -1,51 +1,60 @@
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { Button } from '@/components/ui/button'
-import { relativeTime } from '@/lib/time'
-import { useSyncExternalStore } from 'react'
-import { useInRouterContext } from 'react-router'
+import { useEffect, useSyncExternalStore } from 'react'
+import { Link, useLocation } from 'react-router'
+import { MessageCircle, Search } from 'lucide-react'
 import type { Status } from '@/api'
-import { onSession, sessionState } from '@/session'
-import { DirectorDot, directorState, typingActive } from './DirectorDot'
-import { ProjectSwitcher } from './ProjectSwitcher'
-import { Glyph } from '@/visual/Glyph'
-import { useStore } from '@/store'
+import { Avatar } from '@/components/Avatar'
 import { BRAND } from '@/lib/brand'
-import { PlayButton, type PlayProps } from './PlayButton'
-import { MoreMenu } from './MoreMenu'
-import { Moon, Search, Sun } from 'lucide-react'
-import { setMode, useMode } from '@/lib/theme'
-import { Mark } from './Mark'
+import { onSession, sessionState } from '@/session'
+import { useStore } from '@/store'
+import { seccionDe, secciones, vistas } from './rutas'
 
-/** Cabecera mínima: proyecto y si Nomos escucha a la izquierda; Jugar, Buscar y «Más» a la derecha. */
-export function Header({ project, status, onCommand, onTogglePause, play }: { project: string; status: Status | null; onCommand: (from: HTMLButtonElement) => void; onTogglePause?: () => void; pausePending?: boolean; play?: PlayProps }) {
+/** Escribiendo en un campo, «/» se escribe; fuera de un campo abre el buscador. */
+const escribiendo = (el: Element | null) => !!el?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')
+
+/** «Elsefall / Estudio / Armas»: dónde estás, con la sección enlazada cuando hay un nivel más. */
+function Miga({ juego, tablero }: { juego: string; tablero?: string }) {
+  const { pathname } = useLocation()
+  const seccion = secciones.find((s) => s.to === seccionDe(pathname))
+  const suelta = vistas.find((v) => v.to === pathname)
+  const sub = pathname.startsWith('/estudio/') ? tablero ?? decodeURIComponent(pathname.slice('/estudio/'.length)) : null
+  return <nav className="miga" aria-label="Estás en">
+    <span className="raiz">{juego}</span><span className="raiz" aria-hidden>/</span>
+    {sub && seccion ? <><Link to={seccion.to}>{seccion.label}</Link><span aria-hidden>/</span><b aria-current="page">{sub}</b></>
+      : <b aria-current="page">{suelta?.label ?? seccion?.label ?? 'Inicio'}</b>}
+  </nav>
+}
+
+/** Barra superior: miga, buscador (también con «/»), chat con el director, si llegan datos en vivo y quién eres. */
+export function Header({ juego, tablero, status, yo, onCommand }: {
+  juego: string; tablero?: string; status: Status | null; yo?: { nombre: string; github?: string | null } | null
+  onCommand: (from: HTMLElement | null) => void
+}) {
+  const live = useStore((s) => s.live)
   const session = useSyncExternalStore(onSession, sessionState)
-  const typing = useStore((s) => typingActive(s.events))
-  const routed = useInRouterContext()
-  const state = directorState(status, session, typing)
-  const mode = useMode()
-  const confirmation = status?.lastAckAt ? relativeTime(status.lastAckAt) : 'no confirmations yet'
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return
+      if (escribiendo(e.target instanceof Element ? e.target : null) || escribiendo(document.activeElement)) return
+      if (document.querySelector('[role="dialog"]')) return
+      e.preventDefault()
+      onCommand(document.activeElement as HTMLElement | null)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onCommand])
+  // el servicio contesta a /status (status) y el canal en vivo llega aparte (live): sin ninguno de los dos, en rojo
+  const caido = session !== 'ok' || (!status && !live)
+  const estado = session === 'sinToken' ? `Sin sesión: ábrelo desde ${BRAND.short}` : session === 'caducada' ? 'Sesión caducada' : caido ? 'Sin conexión'
+    : status?.paused ? 'En pausa' : live ? 'En vivo' : 'Conectando'
   return (
-    <header className="flex h-(--k-header) items-center gap-3 border-b border-subtle bg-background px-4 sm:gap-4 sm:px-6">
-      <span className="flex items-center gap-2"><Mark /><span className="k-display hidden text-2xl leading-none sm:inline">{BRAND.short}</span></span>
-      <span aria-hidden className="hidden h-5 w-px skew-x-[-18deg] bg-strong sm:inline-block" />
-      <h1 className="truncate text-lg leading-none">{project}</h1>
-      {routed && <ProjectSwitcher />}
-      <div data-tour-anchor="director" className="ml-2 hidden md:block">
-        <Tooltip>
-          <TooltipTrigger render={<span tabIndex={0} className="inline-flex rounded-sm" />}>
-            <DirectorDot state={state} pending={status?.pending ?? 0} />
-          </TooltipTrigger>
-          <TooltipContent>Last confirmation: {confirmation}</TooltipContent>
-        </Tooltip>
-      </div>
-      {status?.paused && <span className="hidden items-center gap-2 text-sm text-warning sm:inline-flex" title="Nothing new starts; work in progress finishes"><Glyph kind="directorState" value="esperando" tone="warning" />Paused</span>}
-      <div className="ml-auto flex items-center gap-1">
-        {play && <div data-tour-anchor="play" className="mr-1 sm:mr-2"><PlayButton {...play} /></div>}
-        <Button variant="ghost" size="icon-lg" aria-label={mode === 'oscuro' ? 'Light theme' : 'Dark theme'} title={mode === 'oscuro' ? 'Switch to light' : 'Switch to dark'}
-          onClick={() => setMode(mode === 'oscuro' ? 'claro' : 'oscuro')}>{mode === 'oscuro' ? <Sun className="size-5" /> : <Moon className="size-5" />}</Button>
-        <Button variant="ghost" size="icon-lg" aria-label="Search" title="Search (Ctrl+K)" onClick={(event) => onCommand(event.currentTarget)}><Search className="size-5" /></Button>
-        {routed && <MoreMenu paused={status ? status.paused : undefined} onTogglePause={onTogglePause} />}
-      </div>
+    <header className="barra-sup">
+      <Miga juego={juego} tablero={tablero} />
+      <button type="button" className="buscar" aria-label="Buscar tareas y tableros" onClick={(e) => onCommand(e.currentTarget)}>
+        <Search className="size-4" aria-hidden /><span>Buscar tareas y tableros</span><kbd aria-hidden>/</kbd>
+      </button>
+      <Link to="/chat" className="mini" aria-label="Hablar con el director" title="Hablar con el director"><MessageCircle className="size-4" aria-hidden /></Link>
+      <span className={caido ? 'vivo caido' : 'vivo'} role="status" data-tour-anchor="director"><i aria-hidden />{estado}</span>
+      {yo && <Avatar nombre={yo.nombre} github={yo.github} />}
     </header>
   )
 }

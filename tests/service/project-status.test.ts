@@ -54,5 +54,13 @@ test('/status dice el disco libre de la unidad del proyecto (hito 19)', async ()
     assert.ok(Number.isFinite(disk.free) && disk.free > 0);
     assert.match(disk.text, /^Disco: [\d.,]+ GB libres( · ejecuta nomos clean)?$/);
     assert.equal(disk.low, disk.free < 30 * 1024 ** 3);
+    // siempre levantado: el freno de arranques por disco, con el mínimo de la configuración
+    writeFileSync(join(data, 'config.json'), JSON.stringify({disk: {minFreeGb: 9000}}));
+    const {disco} = await statusOf(data);
+    assert.equal(disco.minimoGb, 9000); assert.ok(disco.libreGb > 0); assert.equal(disco.frena, true);
+    // el guardián: vivo si su cerrojo apunta a un proceso que sigue en marcha
+    assert.equal((await statusOf(data)).guardian, false);
+    writeFileSync(join(data, 'guardian.lock'), String(process.pid));
+    assert.equal((await statusOf(data)).guardian, true);
   } finally { removeDir(root); }
 });

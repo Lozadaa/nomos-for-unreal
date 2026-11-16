@@ -16,7 +16,8 @@ import { targetBranch } from '../integration/workspace.ts';
 import { commandRun } from './asset-run.ts';
 import { writeResume } from '../resume.ts';
 import { isClosingTask, noPlayableApproval, playableApproved, requestApproval } from '../approvals.ts';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { retirarCopia } from '../retention.ts';
 import { basename, join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -76,13 +77,23 @@ const workers = (runs: Run[]) => runs.filter(r => r.provider === 'codex' || r.pr
 const commandDecision = (ctx: WorkerContext, task: Task, command: Command): Decision | undefined =>
   listDecisions(ctx.db).filter(d => d.taskId === task.id && d.evidence.some(e => e.kind === 'command' && e.ref === command.id)).at(-1);
 
+/** Elsefall (46 cierres «Commits no recuperables»): en equipo la integración publica en origin y la rama local del juego puede
+ *  ir atrás. Vale también `origin/<rama>` tras traerla; sin red, lo que ya se trajo. */
+async function enOrigen(projectDir: string, branch: string, commit: string): Promise<boolean> {
+  const git = (...args: string[]) => promisify(execFile)('git', ['-C', projectDir, ...args],
+    {windowsHide: true, timeout: 60_000, env: {...process.env, GIT_TERMINAL_PROMPT: '0'}});
+  try { await git('fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`); } catch { /* sin remoto o sin red */ }
+  try { await git('merge-base', '--is-ancestor', commit, `refs/remotes/origin/${branch}`); return true; } catch { return false; }
+}
+
 /** Condiciones 1-4 de cierre (plan v1 §6), en orden; la primera que falla da el motivo. */
 async function verify(ctx: WorkerContext, task: Task, tree: Worktree | undefined): Promise<void> {
   if (!tree) return; // tareas sin worktree (assets remotos): solo preservación
   const events = ctx.db.prepare(`select seq,payload from events where type='integration.completed' and json_extract(payload,'$.taskId')=? order by seq desc limit 1`).get(task.id);
   const integration = events ? JSON.parse(events.payload as string) as {commit: string; branch: string} : undefined;
   const branch = integration?.branch ?? await targetBranch(ctx);
-  if (!await ctx.git.branchExists(ctx.projectDir, tree.branch) || !integration || !await ctx.git.contains(ctx.projectDir, branch, integration.commit))
+  if (!await ctx.git.branchExists(ctx.projectDir, tree.branch) || !integration
+    || !await ctx.git.contains(ctx.projectDir, branch, integration.commit) && !await enOrigen(ctx.projectDir, branch, integration.commit))
     throw new Blocked('commits', `Commits no recuperables en ${branch}`);
   const implementer = workers(filtered<Run>(ctx.db, 'runs', {taskId: task.id})).filter(r => r.role !== 'revisor').at(-1);
   if (task.reviewApproved !== 1 || implementer?.state !== 'done') throw new Blocked('review', 'Falta la revisión aprobada o el run del responsable no terminó');
@@ -128,7 +139,8 @@ export function createFinalize(deps: FinalizeDeps = {}): Handler {
       const trees = filtered<Worktree>(ctx.db, 'worktrees', {taskId: task.id}).filter(t => t.state !== 'closed');
       // cambios sin registrar: se comprueba antes de cerrar terminales, para que el responsable aún pueda commitearlos
       const status = {clean: true, files: [] as string[]};
-      for (const t of discard ? [] : trees) {
+      // una copia ya borrada a mano (R98 en Elsefall) no tiene nada que registrar ni impide cerrar
+      for (const t of discard ? [] : trees.filter(t => existsSync(t.path))) {
         const s = await ctx.git.status(t.path);
         if (!s.clean) { status.clean = false; status.files.push(...s.files); }
       }
@@ -146,6 +158,11 @@ export function createFinalize(deps: FinalizeDeps = {}): Handler {
         catch (error) { if (await ctx.orca.terminalAlive(r.sessionRef!)) throw new Blocked('processes', `No se pudo cerrar el terminal ${r.sessionRef}`); }
       }
       for (const t of trees) {
+        if (!existsSync(t.path)) {
+          retirarCopia(ctx.projectDir, t.path); // solo poda el registro de Git
+          ctx.db.prepare("update worktrees set state='closed',closed_reason=?,updated_at=? where id=?").run('Ya no existía', new Date().toISOString(), t.id);
+          continue;
+        }
         try { await ctx.orca.worktreeRemove(t.id, discard); }
         catch (error) {
           if (!busy(error)) throw error;

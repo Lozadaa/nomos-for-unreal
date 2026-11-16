@@ -12,7 +12,7 @@ const git = (cwd: string, ...args: string[]) => spawnSync('git', args, {cwd, enc
 /** Nomos de mentira con la semilla real (como en embed.test.ts: panel de una línea y Git propio). */
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'nomos-nuevo-')), source = join(root, 'nomos');
-  for (const part of ['service', 'skills', 'plantillas', 'scripts/instalar-arranque.ps1', 'package.json', 'LICENSE'])
+  for (const part of ['service', 'skills', 'plantillas', 'scripts/instalar-arranque.ps1', 'scripts/unirse.ps1', 'scripts/unirse.sh', 'package.json', 'LICENSE'])
     cpSync(join(nomos, part), join(source, part), {recursive: true});
   mkdirSync(join(source, 'panel', 'dist'), {recursive: true});
   writeFileSync(join(source, 'panel', 'dist', 'index.html'), '<title>panel</title>');

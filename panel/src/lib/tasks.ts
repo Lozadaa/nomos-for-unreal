@@ -45,6 +45,14 @@ export interface Task {
   attribution?: Record<string, { runId: string; provider: string; agentName: string; at: string }[]>
   archivePath?: string | null
   failure?: { kind: FailureKind; text: string; detail: string | null; at: string }
+  /** Hito 29: identidad del Nomos dueño (en equipo); sin dueño = de este Nomos. */
+  owner?: string | null
+  /** Minutos previstos al crearla (`--minutes`); sin previsión, ausente. */
+  plannedMinutes?: number | null
+  /** Comienzo del run de implementación más reciente (lo calcula el servicio). */
+  startedAt?: string | null
+  /** Qué hace ahora, en una frase de persona (lo calcula el servicio). */
+  ahora?: string
 }
 
 export interface Decision {
@@ -132,10 +140,11 @@ export const shortId = (id: string) => id.replace(/^tmp-/, '').slice(0, 7)
 export const isTemp = (id: string) => id.startsWith('tmp-')
 
 /** Hito 7: estado de fallo de la orden más reciente de la tarea (lo calcula el servicio en /tasks). */
-export type FailureKind = 'connection' | 'execution' | 'cancel_requested' | 'cancel_confirmed' | 'capability_missing'
+/** `environment` (siempre levantado): disco lleno o carpeta de trabajo desaparecida; no se reintenta sola. */
+export type FailureKind = 'connection' | 'execution' | 'cancel_requested' | 'cancel_confirmed' | 'capability_missing' | 'environment'
 export const failureShort: Record<FailureKind, string> = {
   connection: 'No connection', execution: 'Run failed', cancel_requested: 'Cancel requested',
-  cancel_confirmed: 'Cancelled', capability_missing: 'Missing capability',
+  cancel_confirmed: 'Cancelled', capability_missing: 'Missing capability', environment: 'Disk or folder',
 }
 
 /** Motivo de tres palabras como mucho para la fila de Producción: el fallo primero, después la espera. */

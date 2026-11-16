@@ -7,7 +7,10 @@ import { gameSkills, nomosSkills } from './skills-install.ts';
 /** Hito 30: Nomos viaja dentro del repo del juego (`Tools/Nomos`, `.claude/skills`, envoltorios y sección en CLAUDE.md). */
 const own = resolve(import.meta.dirname, '..', '..');
 // jam 2026-11-10: con la semilla, un Nomos embebido también puede hacer `nomos nuevo`
-const parts = ['service', 'panel/dist', 'plantillas', 'scripts/instalar-arranque.ps1', 'package.json', 'LICENSE'];
+const parts = ['service', 'panel/dist', 'plantillas', 'scripts/instalar-arranque.ps1', 'scripts/unirse.ps1', 'scripts/unirse.sh', 'package.json', 'LICENSE'];
+const compilado = /[\\/]__pycache__([\\/]|$)|\.pyc$/i;
+/** Lo que el juego deja fuera de Git: los datos de Nomos y el Python compilado. */
+export const ignorados = ['.nomos/', '__pycache__/', '*.pyc'];
 export const embeddedSkills = ['nomos', ...gameSkills];
 export const claudeSection = `## Nomos
 
@@ -25,13 +28,14 @@ export function embed(game: string, {update = false, source = own, skills = nomo
   if (existsSync(tools) && !update) throw new Error('Tools/Nomos ya existe: usa --update');
   if (!existsSync(join(source, 'panel', 'dist', 'index.html'))) throw new Error('Falta panel/dist: ejecuta npm run build en Nomos');
   rmSync(tools, {recursive: true, force: true});
-  for (const part of parts) cpSync(join(source, part), join(tools, part), {recursive: true});
+  // máquina y reglas: los .pyc que deja el Python de Unreal al ejecutar service/unreal no viajan al juego (salían en su git status)
+  for (const part of parts) cpSync(join(source, part), join(tools, part), {recursive: true, filter: path => !compilado.test(path)});
   const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {cwd: source, encoding: 'utf8', windowsHide: true}).trim();
   writeFileSync(join(tools, 'VERSION'), `${commit} ${new Date().toISOString().slice(0, 10)}\n`);
   for (const name of embeddedSkills) {
     const dest = join(game, '.claude', 'skills', name);
     rmSync(dest, {recursive: true, force: true});
-    cpSync(join(skills, name), dest, {recursive: true, filter: path => !/[\/]node_modules$/.test(path)});
+    cpSync(join(skills, name), dest, {recursive: true, filter: path => !/[\/]node_modules$/.test(path) && !compilado.test(path)});
   }
   writeFileSync(join(game, 'nomos.cmd'), '@echo off\r\nnode "%~dp0Tools\\Nomos\\service\\src\\cli.ts" %*\r\n');
   writeFileSync(join(game, 'nomos.sh'), '#!/bin/sh\nexec node "$(dirname "$0")/Tools/Nomos/service/src/cli.ts" "$@"\n', {mode: 0o755});
@@ -40,7 +44,8 @@ export function embed(game: string, {update = false, source = own, skills = nomo
   writeFileSync(claude, section.test(text) ? text.replace(section, claudeSection + '\n').replace(/\n+$/, '\n')
     : (text ? text.replace(/\s*$/, '\n\n') : '') + claudeSection);
   const ignore = join(game, '.gitignore'), lines = existsSync(ignore) ? readFileSync(ignore, 'utf8') : '';
-  if (!/^\/?\.nomos\/?\s*$/m.test(lines)) writeFileSync(ignore, (lines ? lines.replace(/\s*$/, '\n') : '') + '.nomos/\n');
+  const faltan = ignorados.filter(l => !lines.split(/\r?\n/).some(x => x.trim().replace(/^\//, '') === l || l === '.nomos/' && /^\/?\.nomos\/?$/.test(x.trim())));
+  if (faltan.length) writeFileSync(ignore, (lines ? lines.replace(/\s*$/, '\n') : '') + faltan.join('\n') + '\n');
   return ['Tools/Nomos', ...embeddedSkills.map(name => `.claude/skills/${name}`), 'nomos.cmd', 'nomos.sh', 'CLAUDE.md', '.gitignore'];
 }
 

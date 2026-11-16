@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 
@@ -6,7 +6,6 @@ vi.mock('@/shell/useStatus', () => ({ useStatus: () => null }))
 vi.mock('@/store', () => ({ startLive: () => () => {}, useStore: (pick: (s: { tasks: never[]; events: never[] }) => unknown) => pick({ tasks: [], events: [] }) }))
 import { Layout } from '@/shell/Layout'
 
-const key = 'nomos.tour.v1'
 beforeEach(() => {
   const values = new Map<string, string>()
   vi.stubGlobal('localStorage', {
@@ -26,35 +25,17 @@ function mount() {
   return render(<RouterProvider router={router} />)
 }
 
-it('la primera visita recorre director, compositor y mapa y no repite la guía al montar', async () => {
-  const view = mount()
-  const guide = await screen.findByRole('dialog', { name: 'Nomos tour' })
-  expect(guide).toHaveAttribute('data-tour-target', 'director')
-  expect(within(guide).getByText('See whether Nomos is listening')).toBeVisible()
-  fireEvent.click(within(guide).getByRole('button', { name: 'Next' }))
-  await waitFor(() => expect(guide).toHaveAttribute('data-tour-target', 'composer'))
-  expect(within(guide).getByText('Ask for something here')).toBeVisible()
-  fireEvent.click(within(guide).getByRole('button', { name: 'Next' }))
-  await waitFor(() => expect(guide).toHaveAttribute('data-tour-target', 'map'))
-  expect(within(guide).getByText('Watch the work move along')).toBeVisible()
-  fireEvent.click(within(guide).getByRole('button', { name: 'Finish' }))
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  expect(localStorage.getItem(key)).toBe('1')
-  view.unmount()
+it('la primera visita no abre ningún recorrido de bienvenida ni lo ofrece la paleta', async () => {
   mount()
+  const from = screen.getByRole('button', { name: 'Volver aquí' })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-})
-
-it('Esc descarta la guía desde el primer paso y recuerda la visita', async () => {
-  mount()
-  const guide = await screen.findByRole('dialog', { name: 'Nomos tour' })
-  fireEvent.keyDown(guide, { key: 'Escape' })
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  expect(localStorage.getItem(key)).toBe('1')
+  from.focus()
+  fireEvent.keyDown(from, { key: 'k', ctrlKey: true })
+  await screen.findByText('Leyenda', { selector: '[cmdk-item]' })
+  expect(screen.queryByText('Ver la guía', { selector: '[cmdk-item]' })).toBeNull()
 })
 
 it('? abre las 41 entradas de la leyenda y Esc restaura el foco', async () => {
-  localStorage.setItem(key, '1')
   mount()
   const before = screen.getByRole('button', { name: 'Volver aquí' })
   before.focus()
@@ -66,7 +47,6 @@ it('? abre las 41 entradas de la leyenda y Esc restaura el foco', async () => {
 })
 
 it.each(['Petición', 'Mensaje', 'Área', 'Editor'])('? permite escribir en %s sin abrir la leyenda', async (label) => {
-  localStorage.setItem(key, '1')
   mount()
   const input = screen.getByLabelText(label)
   input.focus()
@@ -74,28 +54,23 @@ it.each(['Petición', 'Mensaje', 'Área', 'Editor'])('? permite escribir en %s s
   expect(screen.queryByRole('dialog', { name: 'Legend' })).not.toBeInTheDocument()
 })
 
-it('la paleta permite abrir Leyenda y repetir Ver guía después de la primera visita', async () => {
-  localStorage.setItem(key, '1')
+it('la paleta permite abrir Leyenda y devuelve el foco', async () => {
   mount()
   const from = screen.getByRole('button', { name: 'Volver aquí' })
   from.focus()
   fireEvent.keyDown(from, { key: 'k', ctrlKey: true })
-  fireEvent.click(await screen.findByText('Legend', { selector: '[cmdk-item]' }))
+  fireEvent.click(await screen.findByText('Leyenda', { selector: '[cmdk-item]' }))
   const legend = await screen.findByRole('dialog', { name: 'Legend' })
   fireEvent.keyDown(legend, { key: 'Escape' })
   await waitFor(() => expect(from).toHaveFocus())
-  fireEvent.keyDown(from, { key: 'k', ctrlKey: true })
-  fireEvent.click(await screen.findByText('Show tour', { selector: '[cmdk-item]' }))
-  expect(await screen.findByRole('dialog', { name: 'Nomos tour' })).toBeVisible()
 })
 
 it('Leyenda desde Buscar devuelve el foco a Buscar al cerrar', async () => {
-  localStorage.setItem(key, '1')
   mount()
-  const search = screen.getByRole('button', { name: /Search/ })
+  const search = screen.getByRole('button', { name: 'Buscar tareas y tableros' })
   search.focus()
   fireEvent.click(search)
-  fireEvent.click(await screen.findByText('Legend', { selector: '[cmdk-item]' }))
+  fireEvent.click(await screen.findByText('Leyenda', { selector: '[cmdk-item]' }))
   const legend = await screen.findByRole('dialog', { name: 'Legend' })
   fireEvent.keyDown(legend, { key: 'Escape' })
   await waitFor(() => expect(search).toHaveFocus())

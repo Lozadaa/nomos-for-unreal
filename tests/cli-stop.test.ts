@@ -66,3 +66,19 @@ test('CLI no borra service.json ni anuncia detenido cuando health cae antes de b
     assert.equal(await cli.done,0,cli.output().stderr);assert.equal(cli.output().stdout.trim(),'DETENIDO');
   } finally {retire();await retiring;await cli.done;server.close();removeDir(dir);}
 });
+
+test('siempre levantado: start deja un guardián y stop no deja ninguno vivo con esa carpeta', {timeout: 90_000}, async t => {
+  const {cli: run, cliFixture} = await import('./cli-helpers.ts');
+  const {listGuardians} = await import('../service/src/orphans.ts');
+  const {guardianPid} = await import('../service/src/guardian.ts');
+  const {dataDir, port} = await cliFixture(t);
+  const mine = () => listGuardians().filter(g => g.data.toLowerCase() === dataDir.toLowerCase());
+  assert.equal(run(dataDir, 'start', '--port', String(port), '--no-open', '--guardian').status, 0);
+  await until(async () => !!guardianPid(dataDir), 30_000);
+  assert.equal(mine().length, 1);
+  assert.match(run(dataDir, 'status').stdout, /"guardian":"vigilando"/);
+  const stopped = run(dataDir, 'stop');
+  assert.equal(stopped.status, 0, stopped.stderr);
+  await until(async () => mine().length === 0, 20_000);
+  assert.ok(existsSync(join(dataDir, 'guardian.stop')), 'queda la orden de parar para cualquier guardián rezagado');
+});

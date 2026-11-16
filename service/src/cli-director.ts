@@ -6,6 +6,7 @@ import { parseTaskSpec } from './task-spec.ts';
 import { areas } from './routes/context.ts';
 import { buildSummary } from './build-info.ts';
 import { findUproject, pedirTurno, stopWarm } from './editor/caliente.ts';
+import { operacionCli, preguntarOperacion } from './operacion.ts';
 
 const groups=['task','worker','run','decision','approval'];
 function commandIndex(argv: string[]): number {
@@ -75,8 +76,12 @@ export async function directorCli(argv: string[]): Promise<boolean> {
     writeFileSync(config,JSON.stringify({...current,jam:{enabled:true,days,start},
       // hito 27: en jam el director es por evento (sesiones cortas al pasar algo)
       director:{...current.director,mode:'evento'}},null,2)+'\n');
+    // máquina y reglas: al empezar la jam se preguntan las reglas de operación (solo en una terminal)
+    await preguntarOperacion(dataDir).catch(()=>null);
     console.log(file);return true;
   }
+  // máquina y reglas: las reglas de operación en frases, o cambiarlas
+  if (group==='operacion') return operacionCli(argv);
   if (group==='rapido') {
     // modo rápido: lo lee el servicio en cada decisión (sin reiniciar); el director por evento, sin nadie que esperar
     const {values,positionals}=parseArgs({args:argv,allowPositionals:true,options:{data:{type:'string'}}});
@@ -114,8 +119,8 @@ export async function directorCli(argv: string[]): Promise<boolean> {
     await pedirTurno(info,positionals[2]);console.log(JSON.stringify({granted:true}));return true;
   }
   const flags: Record<string,string[]>={
-    'task.create':['title','area','spec-file','leases','depends','role','provider','message','priority'],'task.priority':[],'task.spec':['spec-file'],'task.show':[],'task.review':[],'task.check':['run','acepta-nueva-base'],
-    'task.integrate':[],'task.hold':['motivo','hasta'],'task.finalize':[],'task.reconcile':[],'task.continue':['file','text'],
+    'task.create':['title','area','spec-file','leases','depends','role','provider','message','priority','minutes'],'task.priority':[],'task.spec':['spec-file'],'task.show':[],'task.review':[],'task.check':['run','acepta-nueva-base'],
+    'task.integrate':[],'task.integrar-a-mano':[],'task.hold':['motivo','hasta'],'task.finalize':[],'task.reconcile':[],'task.continue':['file','text'],
     'worker.start':['provider','role','skills','attempt'],'worker.send':['file','text','idempotency-key','message'],'worker.stop':[],
     'run.diff':[],'run.output':['since'],'decision.open':['file','message'],'decision.list':['state'],'decision.resolve':['option','by']};
   const allowed=flags[group+'.'+action];if (!allowed) throw new Error('Uso: subcomando desconocido');
@@ -146,7 +151,7 @@ export async function directorCli(argv: string[]): Promise<boolean> {
     // hito 21: --hasta N (minutos) o un tipo de evento (integration.completed); pedir la integración la levanta
     else if(action==='hold') result=await call('/tasks/'+id+'/hold',{reason:required(values.motivo,'--motivo'),
       ...(values.hasta===undefined ? {} : {until:/^\d+$/.test(values.hasta) ? integer(values.hasta) : values.hasta})});
-    else if(action==='integrate' || action==='finalize' || action==='reconcile') result=await call('/tasks/'+id+'/'+action,{});
+    else if(action==='integrate' || action==='finalize' || action==='reconcile' || action==='integrar-a-mano') result=await call('/tasks/'+id+'/'+action,{});
     else if(action==='continue') {
       if ((values.file===undefined)===(values.text===undefined)) throw new Error('Uso: elige --file o --text');
       result=await call('/tasks/'+id+'/continue',{text:required(values.file===undefined ? values.text : readFileSync(values.file,'utf8'),'texto')});
@@ -164,6 +169,8 @@ export async function directorCli(argv: string[]): Promise<boolean> {
         for(const dep of list(values.depends) ?? []) await call('/tasks/'+encodeURIComponent(dep));
         const task=await call('/tasks',{title,area,...(parsed ?? {spec:'',acceptance:[]}),leases:list(values.leases),
           ...(values.priority===undefined ? {} : {priority:priorityValue(values.priority)}),
+          // panel de product owner: cuánto está previsto que dure (minutos enteros, mayor que cero)
+          ...(values.minutes===undefined ? {} : {plannedMinutes:integer(values.minutes)}),
           assigneeRole:values.role,assigneeProvider:values.provider,...message});
         if(values.depends!==undefined) await call('/tasks/'+encodeURIComponent(task.id)+'/depends',{dependsOn:list(values.depends)});
         result=parsed ? await call('/tasks/'+encodeURIComponent(task.id)+'/spec',{...parsed,area}) : task;

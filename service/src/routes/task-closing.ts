@@ -11,6 +11,7 @@ import { file } from './artifacts.ts';
 import { createContinuation } from '../handlers/continue.ts';
 import { liftHold } from '../hold.ts';
 import { pendingApproval } from '../approvals.ts';
+import { requestManualIntegration } from '../integration/manual.ts';
 
 type Db = Context['db'];
 /** Orden viva de ese tipo para la tarea, o una nueva con clave numerada (reintegrar tras resolver un conflicto). */
@@ -69,7 +70,7 @@ export async function taskClosing({db, req, res, url, dataDir}: Context): Promis
       files: Object.entries(manifest.files).map(([name, entry]) => ({name, ...entry}))});
     return true;
   }
-  const match = /^\/tasks\/([^/]+)\/(integrate|finalize|continue)$/.exec(url.pathname);
+  const match = /^\/tasks\/([^/]+)\/(integrate|finalize|continue|integrar-a-mano)$/.exec(url.pathname);
   if (req.method !== 'POST' || !match) return false;
   const taskId = id(match[1]);
   const data = await body(req).catch(() => ({} as Record<string, unknown>));
@@ -79,6 +80,11 @@ export async function taskClosing({db, req, res, url, dataDir}: Context): Promis
     const child = createContinuation(db, taskId, data.text);
     const command = enqueue(db, 'task.continue', {taskId, text: data.text, childId: child.id}, `continue:${child.id}`);
     json(res, 202, {taskId: child.id, commandId: command.id, state: command.state});
+    return true;
+  }
+  if (match[2] === 'integrar-a-mano') {
+    // menos vueltas: el camino oficial a mano (integration/manual.ts); se niega con run u orden viva, diciendo cuál
+    json(res, 202, requestManualIntegration(db, taskId));
     return true;
   }
   if (match[2] === 'finalize') {

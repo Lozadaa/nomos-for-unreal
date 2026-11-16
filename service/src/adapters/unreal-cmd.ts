@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { quote, runLogged } from './process.ts';
 import { editorCmdIn } from '../engine-path.ts';
 
@@ -14,6 +14,10 @@ export type VerifyReport = {
   ok: boolean; root: string; engine: string | null; assets: Record<string, unknown>[];
   missing_dependencies: {from: string; to: string}[]; external_dependencies: {from: string; to: string}[]; errors: string[];
 };
+/** Máquina y reglas: todo `-game` que lanza Nomos escribe su propio log (dos juegos a la vez se pisaban `Saved/Logs/<Juego>.log`)
+ *  y no se frena en segundo plano (el que no tiene el foco iba a ~1 fps y la captura salía de otro momento). */
+export const noFrenarCpu = '-ini:EditorSettings:[/Script/UnrealEd.EditorPerformanceSettings]:bThrottleCPUWhenNotForeground=False';
+export const juegoAparte = (log: string) => [`-abslog=${quote(log)}`, noFrenarCpu];
 export type RunResult = {exitCode: number | null; log: string; reportJson?: Record<string, unknown>};
 /** `offscreen` (FASTVFX): editor sin ventana pero con RHI real (`-RenderOffscreen`); con -NullRHI no se compilan shaders
  *  y MaterialEditingLibrary.get_statistics devuelve 0 instrucciones. */
@@ -34,7 +38,7 @@ export function createUnrealCmd(opts: {bin?: string | null; baseArgs?: string[];
     const report = env.NOMOS_REPORT ?? join(dir, 'report.json');
     // con render se lanza el juego (`-game <mapa>`) en ventana a resolución fija: la captura es el viewport del juego
     const view = run.render ? [...(run.render.map ? [run.render.map] : []), '-game', `-ResX=${run.render.width}`, `-ResY=${run.render.height}`,
-      '-windowed', '-ForceRes'] : [run.offscreen ? '-RenderOffscreen' : '-NullRHI'];
+      '-windowed', '-ForceRes', ...juegoAparte(join(dirname(report), `juego-${basename(dir)}.log`))] : [run.offscreen ? '-RenderOffscreen' : '-NullRHI'];
     // -ExecutePythonScript cierra el editor al volver el script; con render (PIE) el script se lanza con «py» y cierra él mismo
     // la ruta va por NOMOS_SCRIPT: «py» corta en el primer espacio y ExecCmds en cada coma
     const exec = run.render ? `-ExecCmds="${[...opts.captureCvars ?? [], "py import os;exec(open(os.environ['NOMOS_SCRIPT']).read())"].join(',')}"`

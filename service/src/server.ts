@@ -26,22 +26,41 @@ import { workerProcesses } from './sweep.ts';
 import { activeHolds } from './hold.ts';
 import { capacityNote } from './scheduler-state.ts';
 import { machineWaits } from './scheduler.ts';
-import { directorConfig, rapido, readConfig } from './config.ts';
+import { directorConfig, diskConfig, rapido, readConfig } from './config.ts';
 import { createWorkerHandlers } from './handlers/worker.ts';
 import { createAssetHandlers } from './handlers/asset.ts';
 import { createCheckHandlers } from './handlers/checks.ts';
 import { createClosingHandlers } from './handlers/closing.ts';
+import { createTallerHandlers } from './talleres/ejecutar.ts';
 import { recoverMeshy } from './handlers/asset-meshy.ts';
 import { meshyAccounts } from './adapters/meshy-accounts.ts';
-import { diskOf } from './retention.ts';
+import { diskOf, estadoDisco } from './retention.ts';
+import { guardianPid } from './guardian.ts';
+import { repararAlArrancar } from './recovery.ts';
 import { writeAtomic } from './atomic.ts';
 import { pendingCount } from './approvals.ts';
 import { listPeers, syncTeam } from './team.ts';
+import { syncGithub } from './github-sync.ts';
 import { listarPedidos } from './pedidos.ts';
 export { readServiceInfo, isAlive } from "./service-info.ts";
 
 /** Hito 17: «cupo lleno: J1.10 corrigiendo» si un worker terminado sigue ocupando hueco; config ilegible = sin nota. */
 const capacity = (db: DatabaseSync, dataDir?: string) => { try { return dataDir ? capacityNote(db, readConfig(dataDir)) : null; } catch { return null; } };
+
+/** Siempre levantado: GB libres, el mínimo y si frena los arranques (el panel lo dice); null sin carpeta de datos. */
+const disco = (dataDir?: string) => { if (!dataDir) return null; let c = {}; try { c = readConfig(dataDir); } catch { /* por defecto */ }
+  return estadoDisco(dataDir, diskConfig(c).minFreeGb); };
+
+/** Siempre levantado: fallos que escaparon a todo `try` (Elsefall murió seis veces así). Se anotan y el servicio sigue. */
+let errores = 0;
+export function survive(dataDir: string): void {
+  const note = (kind: string) => (error: unknown) => {
+    errores++;
+    try { writeLog(dataDir, { event: kind, reason: error instanceof Error ? error.stack ?? error.message : String(error) }); } catch { /* disco lleno: solo cuenta */ }
+  };
+  process.on("unhandledRejection", note("unhandledRejection"));
+  process.on("uncaughtException", note("uncaughtException"));
+}
 
 export function createServer(db: DatabaseSync, token: string, webDir: string, dataDir?: string,
   onStopping?: () => void | Promise<void>): http.Server {
@@ -62,7 +81,7 @@ export function createServer(db: DatabaseSync, token: string, webDir: string, da
         return json(res, 403, { error: "forbidden_origin" });
       }
       // hito 18: sin base ni Git; si tarda, es que el bucle de eventos está parado (ver docs/aceptacion-hito18.md)
-      if (method === "GET" && path === "/health") return json(res, 200, { ok: true, pid: process.pid, uptime: Math.round(process.uptime()) });
+      if (method === "GET" && path === "/health") return json(res, 200, { ok: true, pid: process.pid, uptime: Math.round(process.uptime()), errores });
       // hito 10: el panel de otro proyecto se abre en http://127.0.0.1:<puerto>/ y pide aquí su token. Solo el propio origen
       // (Host 127.0.0.1:<puerto>, sin Origin ajeno, y fetch del mismo sitio): otra web ni un rebinding de DNS lo leen
       if (method === "GET" && path === "/session") {
@@ -85,7 +104,7 @@ export function createServer(db: DatabaseSync, token: string, webDir: string, da
         res.writeHead(200, { "Content-Type": /\.jpe?g$/i.test(file) ? "image/jpeg" : "image/png", "Cache-Control": "no-store" });
         return res.end(await readFile(file));
       }
-      if (method === "GET" && path === "/status") return json(res, 200, { ...status(db), project: projectInfo(dataDir), workers: workerProcesses(db), holds: activeHolds(db), capacity: capacity(db, dataDir), unreal: machineWaits(db), approvals: pendingCount(db), pedidos: dataDir ? listarPedidos(dirname(resolve(dataDir))).filter(p => p.estado === 'pendiente') : [], team: listPeers(db).map(p => ({ name: p.name, frente: p.frente, present: p.present, tasks: p.tasks.length, leases: p.leases.map(l => l.path), build: p.build?.commit ?? null })), disk: diskOf(dataDir), tokens: tokensByRole(db),
+      if (method === "GET" && path === "/status") return json(res, 200, { ...status(db), project: projectInfo(dataDir), workers: workerProcesses(db), holds: activeHolds(db), capacity: capacity(db, dataDir), unreal: machineWaits(db), approvals: pendingCount(db), pedidos: dataDir ? listarPedidos(dirname(resolve(dataDir))).filter(p => p.estado === 'pendiente') : [], team: listPeers(db).map(p => ({ name: p.name, frente: p.frente, present: p.present, tasks: p.tasks.length, leases: p.leases.map(l => l.path), build: p.build?.commit ?? null })), disk: diskOf(dataDir), disco: disco(dataDir), guardian: dataDir ? guardianPid(dataDir) !== null : null, tokens: tokensByRole(db),
         modo: (() => { let c = {}; try { c = readConfig(dataDir); } catch { /* config ilegible: valores por defecto */ } return {rapido: rapido(c), director: directorConfig(c).mode}; })(),
         // jam 2026-11-10: workers vivos sin señal de vida pasado el aviso
         silent: db.prepare("select id, task_id, json_extract(metadata,'$.silentMinutes') m from runs where state='running' and json_extract(metadata,'$.silentMinutes')>0").all()
@@ -180,8 +199,10 @@ export async function start(opts: { dataDir: string; port?: number; webDir?: str
   // jobs de Meshy cobrados cuya respuesta se perdió: se reconcilian antes de que nadie cree otro
   if(!opts.runner?.handlers && meshyAccounts().length) void recoverMeshy(db).catch(error=>
     appendEvent(db,'meshy.recover_failed',null,{reason:error instanceof Error ? error.message : String(error)}));
-  runner=startRunner(db,opts.runner?.handlers ?? {...createWorkerHandlers(),...createAssetHandlers(),...createCheckHandlers(),...createClosingHandlers()},
+  runner=startRunner(db,opts.runner?.handlers ?? {...createWorkerHandlers(),...createAssetHandlers(),...createCheckHandlers(),...createClosingHandlers(),...createTallerHandlers()},
     {...opts.runner,context:{dataDir:opts.dataDir,...opts.runner?.context}});
+  // siempre levantado: startRunner ya pasó recoverCommands; ahora lo que dejó la caída (runs, bloqueos, reservas)
+  try { repararAlArrancar(db); } catch (error) { writeLog(opts.dataDir, {event: 'repair.error', reason: error instanceof Error ? error.message : String(error)}); }
   // hito 23: un juego sin grafo lo crea en segundo plano (comando graph.update)
   if(!opts.runner?.handlers && !existsSync(join(dirname(opts.dataDir),"graphify-out"))) try { queueGraph(db,opts.dataDir); } catch { /* sin grafo el servicio sigue */ }
   // chat en vivo: leído y sin respuesta en 3 min → director.typing_timeout (el panel dice «sigue trabajando»)
@@ -191,8 +212,11 @@ export async function start(opts: { dataDir: string; port?: number; webDir?: str
   const projectDir = resolve(opts.runner?.context?.projectDir ?? dirname(opts.dataDir));
   const team = setInterval(() => { void syncTeam(db, opts.dataDir, projectDir).catch(() => { /* config ilegible o base ocupada: el siguiente pase */ }); }, 10_000);
   team.unref();
+  // fase 1 post-jam: tareas ↔ issues de GitHub; el pase decide si toca (github.enabled, pollSeconds, espera tras un fallo)
+  const github = setInterval(() => { void syncGithub(db, opts.dataDir, projectDir).catch(() => { /* el siguiente pase */ }); }, 5_000);
+  github.unref();
   server.once("close", async () => {
-    clearInterval(typing); clearInterval(team);
+    clearInterval(typing); clearInterval(team); clearInterval(github);
     try { unregister(opts.dataDir); } catch { /* registro ilegible: caduca solo por pid */ }
     runner!();await runner!.drained;
     try { writeResume(db, opts.dataDir, 'parado'); } catch { /* sin reanudación la parada sigue */ }
@@ -208,6 +232,7 @@ if (process.argv.includes("--serve")) {
     data: { type: "string", default: ".nomos" }, port: { type: "string", default: "8780" }, "new-token": { type: "boolean", default: false } } });
   const old = legacyEnv();
   if (old.length) writeLog(values.data!, { event: "legacy_env", names: old });
+  survive(values.data!);
   await start({ dataDir: values.data!, port: Number(values.port), newToken: values["new-token"] }).catch(error => {
     console.error("No se pudo arrancar Nomos:", error.message); process.exitCode = 2;
   });

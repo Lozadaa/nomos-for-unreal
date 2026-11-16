@@ -50,16 +50,34 @@ const extraSkills = (task: Task, run: Run, rules: BriefRules) => {
 
 ` : '';
 };
+/** Menos vueltas: el revisor recibe las reglas del proyecto (`CLAUDE.md` del juego) y cita el criterio de cada hallazgo. */
+export function reviewerBriefRules(projectDir: string): string {
+  const file = join(projectDir, 'CLAUDE.md'), max = 12_000;
+  const rules = existsSync(file) ? readFileSync(file, 'utf8').trim() : '';
+  return (rules ? `## Reglas del proyecto (CLAUDE.md del juego)\n\n${rules.length > max ? `${rules.slice(0, max)}\n… (sigue en ${file})` : rules}\n\n` : '')
+    + `## Cada hallazgo cita lo que incumple\n\nCada finding lleva "criterio": el criterio de aceptación, la línea de la especificación o la regla `
+    + `del proyecto que incumple, citada (p. ej. "criterio":"Criterio 2: el rival cae al tercer golpe"). Un hallazgo sin "criterio" se `
+    + `registra como observación y no devuelve la tarea; uno que contradice la especificación o las reglas tampoco.\n\n`;
+}
+type Hallazgo = {file: string; line: number; severity: string; note: string; criterio?: unknown};
+/** El hallazgo cita un criterio: campo `criterio` con texto, o la nota empieza por «Criterio …:». */
+export const citaCriterio = (f: Hallazgo) => typeof f.criterio === 'string' && !!f.criterio.trim() || /^\s*criterio\b[^:]{0,60}:/i.test(f.note);
+export function splitFindings<T extends Hallazgo>(findings: T[]): {bloquean: T[]; observaciones: T[]} {
+  return {bloquean: findings.filter(citaCriterio), observaciones: findings.filter(f => !citaCriterio(f))};
+}
 /** Jam vista: Candela B salió ilegible y nadie miró la imagen; el revisor recibe las tres capturas del modo demo. */
-export function capturasBrief(tree: string): string {
-  const shots = ['inicio', 'mitad', 'final'].map(n => join(tree, 'docs', 'capturas', `${n}.png`)).filter(p => existsSync(p));
+/** Menos vueltas y máquina y reglas (`capturar.ps1 -Demo -Tarea <id>`): primero las de la carpeta de la tarea (`docs/capturas/<id>/`); si no hay, las sueltas de antes. */
+export function capturasBrief(tree: string, taskId?: string): string {
+  const of = (dir: string) => ['inicio', 'mitad', 'final'].map(n => join(dir, `${n}.png`)).filter(p => existsSync(p));
+  const own = taskId ? of(join(tree, 'docs', 'capturas', taskId)) : [];
+  const shots = own.length ? own : of(join(tree, 'docs', 'capturas'));
   return shots.length ? `\n## Capturas del modo demo\n\nÁbrelas con la herramienta de leer imágenes:\n${shots.map(p => `- ${p}`).join('\n')}\n`
     +`Rechaza si no se lee: el protagonista no se distingue, el escenario se sale del cuadro o la pantalla es casi toda negra. `
     +`No rechaces por gusto.\n` : '';
 }
 export function renderBrief(task: Task, run: Run, rules: BriefRules = {}): string {
   const template=readFileSync(join(nomosSkills,'nomos','references','brief-worker.md'),'utf8');
-  const values: Record<string,string>={title:task.title,spec:task.spec,
+  const values: Record<string,string>={title:task.title,taskId:task.id,spec:task.spec,
     acceptance:task.acceptance.map((item,index)=>`${index+1}. ${item}`).join('\n'),
     scope:task.scope.map(path=>`- ${path}`).join('\n') || '(vacío: no autoriza archivos)',
     provider:run.provider,role:run.role,skills:run.skills.join(', '),providerInstructions:workerSkillsBrief(run)+extraSkills(task,run,rules),camino:camino(run.role)+arsenal(run.role,rules.capacidades),

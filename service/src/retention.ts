@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { rm } from 'node:fs/promises';
 import { existsSync, lstatSync, readdirSync, renameSync, rmSync, statfsSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { readBuildInfo } from './build-info.ts';
@@ -71,4 +73,48 @@ export function retainCheck(outcome: Outcome, out: string, dir: string, projectD
   remove(out);
   const summary = outcome.summary.map(line => [...moved].reduce((text, [from, to]) => text.split(from).join(to), line));
   return {...outcome, summary, artifacts};
+}
+
+/** Lo que Git ve como cambio sin registrar en una copia, sin lo que genera Unreal ni lo de Nomos (como en la revisión). */
+function pendientes(path: string): string[] {
+  return execFileSync('git', ['-C', path, 'status', '--porcelain', '--untracked-files=all'], {encoding: 'utf8', windowsHide: true})
+    .split('\n').filter(Boolean).map(l => l.slice(3)).filter(f => !/^"?(Build|Saved|Intermediate|DerivedDataCache|Binaries)\/|^"?\.nomos/.test(f));
+}
+/**
+ * Siempre levantado: retira una copia de trabajo (worktree) con `git worktree remove` sin `--force` y luego `prune`.
+ * Nunca borra trabajo: con cambios sin registrar se queda. La rama no se toca. Una copia ya borrada solo se poda.
+ */
+export function retirarCopia(projectDir: string, path: string): {retirada: boolean; motivo?: 'cambios sin registrar' | 'no existe' | 'en uso'} {
+  const git = (...args: string[]) => execFileSync('git', ['-C', projectDir, ...args], {encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']});
+  if (!existsSync(path)) { try { git('worktree', 'prune'); } catch { /* sin git: nada que podar */ } return {retirada: false, motivo: 'no existe'}; }
+  try { if (pendientes(path).length) return {retirada: false, motivo: 'cambios sin registrar'}; }
+  catch { return {retirada: false, motivo: 'cambios sin registrar'}; } // sin poder mirarlo, se trata como trabajo
+  try { git('worktree', 'remove', path); }
+  catch (error) {
+    const text = String((error as {stderr?: unknown}).stderr ?? (error as Error).message);
+    // lo generado sin ignorar (Saved/, Binaries/) también lo frena: se borra solo eso y se repite, nunca con --force
+    if (/modified or untracked files/i.test(text)) {
+      for (const dir of ['Build', 'Saved', 'Intermediate', 'DerivedDataCache', 'Binaries']) try { remove(join(path, dir)); } catch { /* en uso */ }
+      try { git('worktree', 'remove', path); } catch { return {retirada: false, motivo: 'cambios sin registrar'}; }
+    } else return {retirada: false, motivo: 'en uso'};
+  }
+  try { git('worktree', 'prune'); } catch { /* la copia ya no está; podar es solo orden */ }
+  return {retirada: true};
+}
+
+/** Al pasar a revisión (`disk.trimOnReview`): fuera `Intermediate` y `Binaries` de la copia; nada más. Sin bloquear el bucle. */
+export async function recortarCopia(path: string): Promise<void> {
+  await Promise.all(['Intermediate', 'Binaries'].map(dir => rm(join(path, dir), {recursive: true, force: true, maxRetries: 3}).catch(() => {})));
+}
+
+/** Siempre levantado: con menos de `disk.minFreeGb` libres no arrancan tareas nuevas; sin medida, no se frena. */
+export function estadoDisco(path: string, minimoGb: number, medir: (path: string) => number | null = espacioLibreGb):
+  {libreGb: number | null; minimoGb: number; frena: boolean} {
+  const libreGb = medir(path);
+  return {libreGb: libreGb === null ? null : Math.round(libreGb * 10) / 10, minimoGb, frena: libreGb !== null && libreGb < minimoGb};
+}
+
+/** GB libres de la unidad de `path`; `null` si no se puede medir. */
+export function espacioLibreGb(path: string): number | null {
+  try { return freeBytes(path) / GB; } catch { return null; }
 }

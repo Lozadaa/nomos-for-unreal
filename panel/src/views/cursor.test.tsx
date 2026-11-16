@@ -58,7 +58,7 @@ describe('cursor pointer en todo lo pulsable', () => {
     ['Inicio', <Inicio />],
     ['Producción', <Produccion />],
     ['Estilo', <Estilo />],
-    ['Cabecera', <Header project="Trompo" status={null} onCommand={() => undefined} />],
+    ['Cabecera', <Header juego="Trompo" status={null} onCommand={() => undefined} />],
   ])('%s', async (_, ui) => {
     const { container } = render(<TooltipProvider><RouterProvider router={createMemoryRouter([{ path: '/', element: ui }])} /></TooltipProvider>)
     await act(async () => { await refresh() })

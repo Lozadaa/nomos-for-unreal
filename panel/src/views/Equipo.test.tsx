@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider } from 'react-router'
 import userEvent from '@testing-library/user-event'
 import type { Team } from './Equipo'
 
 vi.mock('@/api', () => ({ token: 'tok', api: vi.fn(), ApiError: class extends Error {}, markUnauthorized: vi.fn() }))
 import { api } from '@/api'
-import { resetStore } from '@/store'
-import { EquipoStrip } from './Equipo'
+import { refresh, resetStore } from '@/store'
+import { Equipo, EquipoStrip } from './Equipo'
 
 // Hito 29: «cada nomos de la red se concentre en trabajar en una funcionalidad y en local debe saberlo»
 const team = (): Team => ({ me: { id: 'r1', name: 'Richard', frente: 'combate' }, peers: [
@@ -54,5 +55,72 @@ describe('Franja Equipo', () => {
     const { container } = render(<EquipoStrip />)
     await vi.waitFor(() => expect(api).toHaveBeenCalledWith('/team'))
     expect(container).toBeEmptyDOMElement()
+  })
+})
+
+describe('Equipo (vista)', () => {
+  const hace = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+  const tarea = (id: string, over: Record<string, unknown> = {}) => ({ id, createdAt: hace(600), updatedAt: hace(5), title: id, spec: '', acceptance: [], state: 'implementando',
+    blockedReason: null, decisionId: null, area: 'gameplay', assigneeRole: null, assigneeProvider: null, parentTaskId: null, dependsOn: [], worktreeId: null, budgetId: null, ...over })
+  const montar = async (equipo: unknown) => {
+    vi.mocked(api).mockImplementation(async (path: string) => (path === '/team' ? equipo
+      : path === '/tasks' ? [tarea('Botín en cofres', { startedAt: hace(40), plannedMinutes: 90 }), tarea('Escaleras', { state: 'done', updatedAt: hace(1) }), tarea('En cola', { state: 'preparada' })]
+      : path === '/approvals' ? { pending: 0, items: [], general: [] } : []) as never)
+    render(<RouterProvider router={createMemoryRouter([{ path: '/equipo', element: <Equipo /> }, { path: '/chat', element: <p>chat</p> }], { initialEntries: ['/equipo'] })} />)
+    await act(async () => { await refresh() })
+  }
+
+  it('una tarjeta por persona (la propia primero) con avatar, frente, presencia, cerradas en 7 días con su línea, sus tareas y cómo pedirle algo', async () => {
+    await montar({ me: { id: 'r', name: 'Richard', frente: 'Interfaz y mapa', github: 'richard' }, peers: [
+      { id: 'g', name: 'German', frente: 'Personajes', present: true, updatedAt: hace(1), github: null, leases: [], build: null,
+        tasks: [{ id: 'x', title: 'Caída de Heavy', state: 'revisando', area: 'animacion' }, { id: 'y', title: 'Luces', state: 'preparada', area: 'escenarios' }],
+        done: [{ id: 'd1', title: 'A', summary: '', at: hace(30) }, { id: 'd2', title: 'B', summary: '', at: hace(60 * 30) }] },
+      { id: 'a', name: 'Ana', frente: 'Sonido', present: false, updatedAt: hace(4), leases: [], build: null, tasks: [] }] })
+    await waitFor(() => expect(screen.getAllByRole('region')).toHaveLength(3))
+    const tarjetas = screen.getAllByRole('region')
+    expect(tarjetas.map((t) => t.getAttribute('aria-label'))).toEqual(['Richard', 'German', 'Ana'])
+    const [yo, german, ana] = tarjetas
+    expect(within(yo).getAllByRole('img', { name: 'Richard' })[0]).toHaveAttribute('src', 'https://github.com/richard.png?size=64')
+    expect(yo).toHaveTextContent('Interfaz y mapa'); expect(yo).toHaveTextContent('Trabajando')
+    expect(yo).toHaveTextContent('Esta semana ha cerrado 1 tarea.')
+    expect(within(yo).getByText('Botín en cofres')).toBeInTheDocument()
+    expect(within(yo).queryByText('En cola')).toBeNull()
+    expect(german).toHaveTextContent('Trabajando'); expect(german).toHaveTextContent('Esta semana ha cerrado 2 tareas.')
+    expect(within(german).getByRole('img', { name: /Tareas cerradas por German cada día/ })).toBeInTheDocument()
+    expect(within(german).getByText('Caída de Heavy')).toBeInTheDocument()
+    expect(within(german).queryByText('Luces')).toBeNull()
+    expect(ana).toHaveTextContent('Ausente'); expect(ana).toHaveTextContent('Último movimiento hace 4 minutos.')
+    await userEvent.click(within(german).getByRole('button', { name: 'Dejarle un recado' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Dejarle un recado a German' })
+    fireEvent.change(within(dlg).getByRole('textbox'), { target: { value: 'Mira la caída' } })
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Enviar' }))
+    expect(api).toHaveBeenCalledWith('/team/ask', { method: 'POST', body: { to: 'German', text: 'Mira la caída' } })
+    await userEvent.click(within(german).getByRole('button', { name: 'Crearle una tarea' }))
+    const tareaDlg = await screen.findByRole('dialog', { name: 'Crearle una tarea a German' })
+    fireEvent.change(within(tareaDlg).getByRole('textbox'), { target: { value: 'Animar la escalera' } })
+    await userEvent.click(within(tareaDlg).getByRole('button', { name: 'Enviar' }))
+    expect(api).toHaveBeenCalledWith('/team/ask', { method: 'POST', body: { to: 'German', title: 'Tarea nueva: Animar la escalera', text: 'Animar la escalera' } })
+  })
+
+  it('la presencia y lo que hace cada persona salen de /team (estado y haciendo), no de cuándo se movió su ficha', async () => {
+    await montar({ me: { id: 'r', name: 'Richard', frente: 'Interfaz', estado: 'conectado', haciendo: [] }, peers: [
+      { id: 'g', name: 'German', frente: 'Personajes', present: true, updatedAt: hace(1), leases: [], build: null, tasks: [],
+        estado: 'conectado', haciendo: [] },
+      { id: 'a', name: 'Ana', frente: 'Sonido', present: true, updatedAt: hace(40), leases: [], build: null, tasks: [],
+        estado: 'trabajando', haciendo: [{ taskId: 't9', titulo: 'Pasos en piedra', ahora: 'mezclando variantes' }] }] })
+    await waitFor(() => expect(screen.getAllByRole('region')).toHaveLength(3))
+    const [yo, german, ana] = screen.getAllByRole('region')
+    expect(yo).toHaveTextContent('Conectado')
+    expect(german).toHaveTextContent('Conectado'); expect(german).not.toHaveTextContent('Trabajando')
+    expect(ana).toHaveTextContent('Trabajando')
+    expect(within(ana).getByRole('list', { name: 'Qué hace Ana' })).toHaveTextContent('Pasos en piedra · mezclando variantes')
+  })
+
+  it('sin equipo configurado: una sola tarjeta y una frase que dice cómo invitar a alguien', async () => {
+    await montar({ me: null, peers: [] })
+    const tarjetas = await screen.findAllByRole('region')
+    expect(tarjetas).toHaveLength(1)
+    expect(tarjetas[0]).toHaveTextContent('Tú')
+    expect(screen.getByText(/Para sumar a alguien/)).toBeInTheDocument()
   })
 })

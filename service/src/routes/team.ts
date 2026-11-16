@@ -3,6 +3,8 @@ import { appendEvent } from '../store.ts';
 import { dirname } from 'node:path';
 import { behindCounts, listPeers, teamConfig, identity } from '../team.ts';
 import { text, type Context } from './context.ts';
+import { estado, haciendo, presenciaDe } from '../presencia.ts';
+import { githubDe, personas, recadoPara, resolverPersona, tareaPara } from '../cli-equipo.ts';
 
 /** Hito 29: `GET /team` (yo y los peers) y `POST /team/ask` (petición a otra persona; viaja en mi tarjeta). */
 export async function team({db, req, res, url, dataDir}: Context): Promise<boolean> {
@@ -10,8 +12,35 @@ export async function team({db, req, res, url, dataDir}: Context): Promise<boole
     const config = dataDir ? teamConfig(dataDir) : null;
     // jam: cuántos commits va cada uno por detrás de origin/main (lo último traído), para «N atrás» junto a su commit
     const peers = listPeers(db), behind = config ? await behindCounts(dataDir!, dirname(dataDir!), peers) : {};
-    json(res, 200, {me: config ? {id: identity(dataDir!).id, name: config.name, frente: config.frente} : null,
-      peers: peers.map(p => ({...p, behind: behind[p.id] ?? null}))});
+    // fase 1 post-jam: `estado` (trabajando, conectado, ausente) y `haciendo` por persona
+    const now = new Date(), mine = haciendo(db);
+    json(res, 200, {me: config ? {id: identity(dataDir!).id, name: config.name, frente: config.frente, ...(config.github ? {github: config.github} : {}),
+      estado: estado(now.toISOString(), now, mine.length > 0), haciendo: mine} : null,
+      peers: peers.map(p => ({...p, behind: behind[p.id] ?? null, ...presenciaDe(p, now)}))});
+    return true;
+  }
+  // fase 1 post-jam: tarea para otra persona (issue asignado) y recado (comentario que la menciona)
+  if ((url.pathname === '/team/tareas' || url.pathname === '/team/recados') && req.method === 'POST') {
+    const data = await body(req), config = dataDir ? teamConfig(dataDir) : null;
+    if (!config) throw new Error('invalid_team_disabled');
+    if (!text(data.para)) throw new Error('invalid_team_person');
+    let persona;
+    try { persona = resolverPersona(personas(db, dataDir!), data.para); } catch (error) { throw new Error(`invalid_team_person: ${(error as Error).message}`); }
+    if (url.pathname === '/team/tareas' && (!text(data.title) || !text(data.que))) throw new Error('invalid_team_task');
+    if (url.pathname === '/team/recados' && !text(data.texto)) throw new Error('invalid_team_message');
+    try {
+      const github = await githubDe(dirname(dataDir!));
+      if (url.pathname === '/team/recados') json(res, 201, {url: await recadoPara(github, persona, data.texto, config.name)});
+      else {
+        const issue = await tareaPara(github, persona, {title: data.title, que: data.que, ...(data.prioridad !== undefined ? {prioridad: data.prioridad as number} : {}),
+          ...(data.area !== undefined ? {area: data.area as string} : {}), ...(data.minutes !== undefined ? {minutes: data.minutes as number} : {})});
+        json(res, 201, {url: issue.url, number: issue.number});
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.startsWith('invalid_')) throw error;
+      json(res, 502, {error: 'github_unavailable', detalle: message});
+    }
     return true;
   }
   if (url.pathname !== '/team/ask' || req.method !== 'POST') return false;

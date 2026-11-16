@@ -5,6 +5,8 @@ import { buildCookRun, errorLines } from '../adapters/unreal-build.ts';
 import { quote } from '../adapters/process.ts';
 import { readConfig, captureCvars } from '../config.ts';
 import { writeBuildInfo } from '../build-info.ts';
+import { conTurnoMaquina } from '../machine.ts';
+import { appendEvent } from '../store.ts';
 import { diskText, freeBytes, packBytes, remove, retainCheck } from '../retention.ts';
 import { capture, defaultMap, gameMap } from './map.ts';
 import { contactSheet, viewCount, viewsEnv, viewShots } from './views.ts';
@@ -76,7 +78,10 @@ const packageCheck: Executor = async (ctx, {project, files, dir, worktree, task,
   const out = join(dir, 'build');
   const config = readConfig(ctx.dataDir) as {walkthrough?: {map?: unknown; commands?: unknown}};
   const map = typeof config.walkthrough?.map === 'string' ? config.walkthrough.map : gameMap(files);
-  const result = await buildCookRun(project.uproject, out, buildOf(ctx, deps), map ? [map] : []);
+  // máquina y reglas: UAT es uno por PC («ConflictingInstance»); el turno `uat` se espera con su motivo y se suelta al acabar
+  const result = await conTurnoMaquina('uat', {id: task.id, titulo: task.title},
+    () => buildCookRun(project.uproject, out, buildOf(ctx, deps), map ? [map] : []),
+    {espera: motivo => appendEvent(ctx.db, 'machine.waiting', null, {taskId: task.id, recurso: 'uat', motivo})});
   if (!result.ok || !result.exePath) return {result: 'failed', log: result.log, config: 'Development Win64',
     summary: result.errors.length ? result.errors : ['El empaquetado no produjo un ejecutable']};
   await stamp(ctx, dirname(result.exePath), worktree, task.id, run.id);

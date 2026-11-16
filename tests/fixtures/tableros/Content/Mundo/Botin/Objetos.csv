@@ -1,0 +1,15 @@
+Nombre,Categoria,Tema,Profundidad,RarezaMin,RarezaMax,Peso,Manos,Acciones,Icono
+Rusty Shortsword,Arma,Skeleton,"Upper, Depths",Común,Poco común,3,mano derecha,LMB:Slash|RMB:Heavy Slash|Q:Blade Wave,Arte/Iconos/rusty_shortsword.png
+Ancient Greatsword,Arma,Skeleton,"Depths, Abyss",Rara,Legendaria,11,a dos manos,LMB:Slash|RMB:Heavy Slash|Q:Blade Wave,
+
+Ember Blade,Arma,Golem,"Upper, Depths, Abyss",Poco común,Épica,"2,5",mano derecha,LMB:Slash|RMB:Heavy Slash|Q:Blade Wave,
+Chrono Halberd,Arma,Temporal,"Depths, Abyss",Rara,Legendaria,"4,5",a dos manos,LMB:Slash|RMB:Heavy Slash|Q:Blade Wave,
+Spark Dagger,Arma,Robot,"Upper, Depths, Abyss",Común,Legendaria,2,mano derecha,LMB:Shock Jab|Q:Chain Lightning,
+Storm Gauntlet,Habilidad,Robot,"Depths, Abyss",Poco común,Legendaria,3,mano derecha,LMB:Shock Jab|Q:Chain Lightning,
+Bone Bow,Arma,Skeleton,"Upper, Depths, Abyss",Común,Poco común,,a dos manos,LMB:Draw Shot,
+Old Shield,Arma,Skeleton,"Upper, Depths",Común,Poco común,4,mano izquierda,RMB:Shield Bash,
+
+Infernal Staff,Habilidad,Golem,"Depths, Abyss",Rara,Legendaria,5,a dos manos,LMB:Fireball|RMB:Flame Burst|Q:Fire Wall,
+Temporal Codex,Habilidad,Temporal,"Depths, Abyss",Rara,Legendaria,"1,5",mano izquierda,RMB:Time Bolt,
+"Tomo del paso, rápido",Movilidad,Temporal,Abyss,Rara,Épica,1,mano izquierda,,
+Poción de vida,Consumible,Golem,"Upper, Depths, Abyss",Común,Común,"0,5",,,

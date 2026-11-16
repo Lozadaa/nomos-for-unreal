@@ -17,6 +17,16 @@ export interface Status {
   project?: { name: string; uproject: string } | null
   /** Hito 24: tokens de entrada medidos en las runs del proyecto, total y por rol. */
   tokens?: { total: number; porRol: Record<string, number> }
+  /** Terminales de workers vivos (sweep.ts); `warning` si falta alguno. */
+  workers?: { alive: number; expected: number; text: string; warning?: string } | null
+  /** Disco de la carpeta de datos, en bytes libres; `low` por debajo del aviso. */
+  disk?: { free: number; low: boolean; text: string } | null
+  /** Siempre levantado: GB libres, mínimo de la configuración y si por eso no arranca tareas nuevas. */
+  disco?: { libreGb: number | null; minimoGb: number; frena: boolean } | null
+  /** Siempre levantado: hay un guardián vivo que relanza el servicio si cae. */
+  guardian?: boolean | null
+  /** Aprobaciones pendientes. */
+  approvals?: number
 }
 
 export class ApiError extends Error {

@@ -68,19 +68,22 @@ async function juez(t: any, verdict: string, previas = 0) {
   writeFileSync(f.file, JSON.stringify(state));
   await f.invoke('review.start', {taskId: f.task.id, implementerRunId: f.implementer.id, provider: 'claude', arte: {testRunId: row.id}});
   const brief = readFileSync(join(f.reviewTree().path, '.nomos-brief.md'), 'utf8');
+  // siempre levantado: al terminar la revisión su copia se retira; las capturas se miran antes
+  const copiadas = existsSync(join(f.reviewTree().path, '.nomos-review', 'inicio.png'));
   f.output(verdict); await f.poll();
-  return {f, row, brief};
+  return {f, row, brief, copiadas};
 }
 const veredicto = (notas: object, findings: object[] = []) => `NOMOS_REVIEW ${JSON.stringify({approved: true, notas, findings})}`;
 
 test('juez de arte: brief con las capturas, las frases del usuario y la dirección, sin el código; todo ≥ 2 → passed', async t => {
-  const {f, row, brief} = await juez(t, veredicto(bien));
+  const {f, row, brief, copiadas} = await juez(t, veredicto(bien));
   assert.match(brief, /Juez de arte/);
   assert.match(brief, /\.nomos-review\/detalle-protagonista\.png/);
   assert.match(brief, /Que Trompo se vea increíble/);
   assert.match(brief, /## Plan de arte/);
   assert.doesNotMatch(brief, /diff\.patch/);
-  assert.ok(existsSync(join(f.reviewTree().path, '.nomos-review', 'inicio.png')));
+  assert.ok(copiadas);
+  assert.equal(existsSync(f.reviewTree().path), false, 'la copia del juez se retira al acabar');
   assert.deepEqual(f.reviewer().metadata.arte, {testRunId: row.id});
   assert.equal(filtered<TestRun>(f.db, 'test_runs', {id: row.id})[0].result, 'passed');
 });

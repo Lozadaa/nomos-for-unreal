@@ -10,6 +10,7 @@ import { createUnrealCmd, defaultUnrealCmd } from './adapters/unreal-cmd.ts';
 import { detectCapabilities } from './repo/capabilities.ts';
 import { ffmpegVersion, findFfmpeg, type Ffmpeg } from './adapters/ffmpeg.ts';
 import { defaultMemoryCommand, pythonBin, readConfig } from './config.ts';
+import { frasesOperacion } from './operacion.ts';
 import { assetConfig } from './catalog/paths.ts';
 import { gameEngine } from './engine-path.ts';
 import { launcherMode } from './adapters/process-terminal.ts';
@@ -19,6 +20,7 @@ import type { Lane } from './commands.ts';
 import { stalledTasks } from './stall.ts';
 import { findGraphify, hasCode, ponytailEnabled } from './graph.ts';
 import { sesionGuardada, sonidoCfg } from './sonido.ts';
+import { autostartInstalled } from './autostart.ts';
 
 type Probe = {isRunning?(): Promise<boolean>; open?(): Promise<void>};
 export type CheckDeps = {orca?: Probe; meshy?: {balance(): Promise<number>}; env?: NodeJS.ProcessEnv;
@@ -143,6 +145,9 @@ export async function doctor(dataDir: string, db: DatabaseSync, deps: CheckDeps 
   try { mode = launcherMode(readConfig(dataDir)); } catch { /* config inválida: la fila de configuración lo dice */ }
   rows.push({id: 'workers', label: 'Lanzador de workers', state: 'ok',
     detail: mode === 'orca' || mode === 'auto' && orcaUp ? 'Orca' : 'proceso (`claude` en PATH)'});
+  // máquina y reglas: las reglas de operación en frases; un config.json con una clave mala dice cuál
+  try { rows.push({id: 'operacion', label: 'Reglas de operación', state: 'ok', detail: frasesOperacion(readConfig(dataDir) as Record<string, unknown>).join(' ')}); }
+  catch (error) { rows.push({id: 'operacion', label: 'Reglas de operación', state: 'falla', detail: error instanceof Error ? error.message : String(error)}); }
   // hito 23: el grafo de cada juego es imprescindible; ponytail (plugin de Claude Code) solo avisa
   const env = deps.env ?? process.env, graphify = findGraphify(env);
   rows.push({id: 'graphify', label: 'graphify', ...!hasCode(dirname(dataDir)) ? {state: 'ok' as const, detail: 'sin código C++, apagado (solo indexa código; no ve Blueprints ni mapas)'}
@@ -154,6 +159,10 @@ export async function doctor(dataDir: string, db: DatabaseSync, deps: CheckDeps 
   rows.push({id: 'service', label: 'Servicio', ...(info && await isAlive(info)
     ? {state: 'ok' as const, detail: `http://127.0.0.1:${info.port} · token en service.json`}
     : {state: 'aviso' as const, detail: 'Servicio detenido'})});
+  // siempre levantado: con el arranque instalado, Nomos (y su guardián) vuelve solo tras reiniciar el PC; doctor no lo instala
+  rows.push({id: 'autostart', label: 'Arranque con Windows', ...(deps.autostart ?? autostartInstalled)()
+    ? {state: 'ok' as const, detail: 'Instalado: Nomos vuelve solo al reiniciar el PC'}
+    : {state: 'aviso' as const, detail: 'Sin instalar: nomos autostart on'}});
   for (const lane of ['normal', 'long'] as Lane[]) {
     const active = db.prepare("select type,heartbeat_at from commands where state='running' and lane=? order by rowid limit 1").get(lane);
     const age = active?.heartbeat_at ? Math.max(0, Math.round((now - Date.parse(active.heartbeat_at as string)) / 1000)) : null;
