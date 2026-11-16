@@ -32,6 +32,18 @@ test('proveedores: Meshy sale del saldo de sus cuentas; uno con total declarado 
   } finally { await f.close(); }
 });
 
+test('proveedores: sin saldo consultado de verdad ni total declarado, queda y total van null (nunca una cifra por defecto)', async () => {
+  const f = await fixture();
+  try {
+    writeFileSync(join(f.dir, 'config.json'), JSON.stringify({providers: {meshy: {queda: 100}, elevenlabs: {queda: 100}}}));
+    insert(f.db, 'budgets', {scope: 'workspace', scopeId: 'workspace', meshyCredits: 100, elevenlabsCredits: null, tokens: null, buildMinutes: null});
+    const [meshy, eleven] = listarProveedores(f.db, f.dir, [{nombre: 'a', creditos: null}]);
+    assert.deepEqual([meshy.queda, meshy.total, meshy.apagado], [null, null, undefined], 'la cuenta no respondió: sin dato, no apagado');
+    assert.deepEqual([eleven.queda, eleven.total], [null, null]);
+    assert.equal(listarProveedores(f.db, f.dir, [{nombre: 'a', creditos: 100}])[0].queda, 100, 'el saldo que sí respondió cuenta');
+  } finally { await f.close(); }
+});
+
 test('proveedores: GET /proveedores responde la lista y guarda el saldo de Meshy 5 minutos', async () => {
   const f = await fixture(true);
   try {

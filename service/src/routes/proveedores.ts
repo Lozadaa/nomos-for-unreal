@@ -42,7 +42,9 @@ export function listarProveedores(db: DatabaseSync, dataDir: string | undefined,
   return ids.map(id => {
     const d = config[id] ?? {}, base = conocidos[id] ?? {nombre: id, para: '', unidad: ''};
     const total = numero(d.total);
-    let queda = numero(d.queda);
+    // una cifra solo si es de verdad: el saldo que respondió la cuenta, o lo declarado junto con su total; un `queda`
+    // suelto sin total parece un saldo y no lo es
+    let queda = total !== null ? numero(d.queda) : null;
     if (id === 'meshy' && meshy.some(c => c.creditos !== null)) queda = meshy.reduce((n, c) => n + (c.creditos ?? 0), 0);
     else if (queda === null && total !== null && metrica[id]) queda = Math.max(0, total - gastado(db, metrica[id]));
     const apagado = d.apagado === true || (id === 'meshy' && !meshy.length && d.queda === undefined);
