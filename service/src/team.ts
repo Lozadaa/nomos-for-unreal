@@ -11,21 +11,28 @@ import { createGit, type Git } from './adapters/git.ts';
 import { targetBranch } from './integration/workspace.ts';
 import { advanceLocal } from './handlers/integrate.ts';
 import type { WorkerContext } from './runner.ts';
+import { haciendo, intervaloLatido, type Haciendo } from './presencia.ts';
 
 /**
  * Hito 29: varios Nomos sobre el mismo juego. El estado compartido vive en la rama `nomos/equipo` del remoto `origin`:
  * un archivo `equipo/<id>.json` por persona, escrito solo por su dueño (nunca hay conflicto de fusión en la rama).
  * Todo por Git de línea de órdenes y por fontanería (índice temporal, commit-tree, push): ningún checkout se toca.
  */
-export type TeamConfig = {enabled: boolean; name: string; frente: string; branch: string; pullSeconds: number};
-export type Card = {id: string; name: string; frente: string; updatedAt: string;
+export type TeamConfig = {enabled: boolean; name: string; frente: string; branch: string; pullSeconds: number;
+  /** Fase 1 post-jam: mi usuario de GitHub, a quién invité y a quién saqué (órdenes de cli-equipo.ts). */
+  github?: string; invitados?: {github: string; nombre?: string; frente?: string; at?: string}[]; fuera?: string[]};
+export type Card = {id: string; name: string; frente: string; updatedAt: string; github?: string;
   tasks: {id: string; title: string; state: string; area: string}[];
   leases: {path: string; taskId: string; until: string; at: string}[];
   decisions: {id: string; title: string}[];
   build: {commit: string; at: string} | null;
   requests: {to: string; title: string; text: string; at: string; taskId?: string; reopen?: boolean}[];
   /** Jam: las 5 últimas tareas hechas (la más reciente primero) y mi cabeza local de la rama compartida. Opcionales al leer. */
-  done?: {id: string; title: string; summary: string; at: string}[]; main?: {commit: string; at: string} | null};
+  done?: {id: string; title: string; summary: string; at: string}[]; main?: {commit: string; at: string} | null;
+  /** Fase 1 post-jam: presencia (presencia.ts). Opcionales al leer fichas de versiones anteriores. */
+  latido?: string; haciendo?: Haciendo[];
+  /** Fase 1 post-jam: a quién invité (aún sin ficha) y a quién saqué; los demás Nomos los ven. */
+  invitados?: {github: string; nombre?: string; frente?: string}[]; fuera?: string[]};
 export type Peer = Card & {present: boolean};
 
 export const HEARTBEAT_MS = 5 * 60_000, ABSENT_MS = 30 * 60_000;
@@ -35,7 +42,8 @@ export function teamConfig(dataDir: string): TeamConfig | null {
   let team: Partial<TeamConfig> | undefined;
   try { team = (readConfig(dataDir) as {team?: Partial<TeamConfig>}).team; } catch { return null; }
   if (!team?.enabled) return null;
-  return {enabled: true, name: team.name ?? 'Yo', frente: team.frente ?? '', branch: team.branch ?? 'nomos/equipo', pullSeconds: team.pullSeconds ?? 60};
+  return {enabled: true, name: team.name ?? 'Yo', frente: team.frente ?? '', branch: team.branch ?? 'nomos/equipo', pullSeconds: team.pullSeconds ?? 60,
+    ...(team.github ? {github: team.github} : {}), ...(team.invitados ? {invitados: team.invitados} : {}), ...(team.fuera ? {fuera: team.fuera} : {})};
 }
 /** Identidad por persona y clon (no por máquina). */
 export function identity(dataDir: string): {id: string} {
@@ -122,7 +130,7 @@ export const isAncestor = (dir: string, a: string, b: string) => teamGit(dir, ['
 /** Mi tarjeta, sacada de la base: tareas abiertas, reservas vivas, decisiones abiertas, build aprobada y peticiones. */
 export function myCard(db: DatabaseSync, dataDir: string, now = new Date(), main: Card['main'] = null): Card {
   const team = teamConfig(dataDir), id = identity(dataDir).id;
-  const tasks = db.prepare("select id,title,state,area from tasks where state!='done' order by rowid").all() as Card['tasks'];
+  const tasks = db.prepare("select id,title,state,area from tasks where state!='done' and (owner is null or owner not like 'github:%') order by rowid").all() as Card['tasks'];
   const leases = db.prepare(`select l.path,l.task_id taskId,l.acquired_at at,json_extract(r.metadata,'$.deadlineAt') deadline
     from leases l left join runs r on r.id=l.run_id where l.path not like 'integration/%' order by l.rowid`).all()
     .map(r => ({path: r.path as string, taskId: r.taskId as string, at: r.at as string,
@@ -134,9 +142,10 @@ export function myCard(db: DatabaseSync, dataDir: string, now = new Date(), main
   // el resumen es el del NOMOS_DONE del implementador (la última run hecha que no es revisión ni prueba)
   const done = db.prepare(`select t.id,t.title,t.updated_at at,coalesce((select r.summary from runs r where r.task_id=t.id and r.state='done'
     and r.role not in ('revisor','qa') and r.provider not in ('unreal','nomos') order by r.rowid desc limit 1),'') summary
-    from tasks t where t.state='done' order by t.updated_at desc limit 5`).all() as NonNullable<Card['done']>;
-  return {id, name: team?.name ?? 'Yo', frente: team?.frente ?? '', updatedAt: now.toISOString(), tasks, leases, decisions, build: approvedBuild(db, dataDir), requests,
-    done: done.map(d => ({id: d.id, title: d.title, summary: d.summary, at: d.at})), main};
+    from tasks t where t.state='done' and (t.owner is null or t.owner not like 'github:%') order by t.updated_at desc limit 5`).all() as NonNullable<Card['done']>;
+  return {id, name: team?.name ?? 'Yo', frente: team?.frente ?? '', ...(team?.github ? {github: team.github} : {}), updatedAt: now.toISOString(), tasks, leases, decisions, build: approvedBuild(db, dataDir), requests,
+    done: done.map(d => ({id: d.id, title: d.title, summary: d.summary, at: d.at})), main, latido: now.toISOString(), haciendo: haciendo(db),
+    ...(team?.invitados?.length ? {invitados: team.invitados.map(({github, nombre, frente}) => ({github, nombre, frente}))} : {}), ...(team?.fuera?.length ? {fuera: team.fuera} : {})};
 }
 /** Hito 29 T2: la última build estampada con un «Aprobar» del usuario posterior. */
 function approvedBuild(db: DatabaseSync, dataDir: string): Card['build'] {
@@ -194,7 +203,7 @@ export function recordPeers(db: DatabaseSync, dataDir: string, cards: Card[]): v
 
 /** Estado del bucle de sincronización de un servicio. */
 export type TeamTick = {hash?: string; pushedAt: number; fetchedAt: number; warned: boolean};
-const content = (card: Card) => createHash('sha256').update(JSON.stringify({...card, updatedAt: ''})).digest('hex');
+const content = (card: Card) => createHash('sha256').update(JSON.stringify({...card, updatedAt: '', latido: ''})).digest('hex');
 const unavailable = (db: DatabaseSync, s: TeamTick, reason: string) => {
   if (!s.warned) appendEvent(db, 'team.unavailable', null, {reason});
   s.warned = true;
@@ -232,7 +241,8 @@ export async function teamTick(db: DatabaseSync, dataDir: string, projectDir: st
   if (!team) return;
   const {git, branch, main} = await localMain(dataDir, projectDir);
   const card = myCard(db, dataDir, new Date(now), main), hash = content(card);
-  if (force || hash !== s.hash || now - s.pushedAt >= HEARTBEAT_MS) {
+  // latido: cada 30 s con algo en marcha, cada 5 min (HEARTBEAT_MS) en reposo
+  if (force || hash !== s.hash || now - s.pushedAt >= intervaloLatido(card.haciendo ?? [])) {
     const ok = await publishCard(projectDir, dataDir, card.id, card, team.branch);
     if (ok === null) return unavailable(db, s, 'Sin remoto origin o sin red');
     if (ok) { s.hash = hash; s.pushedAt = now; }
@@ -311,7 +321,7 @@ export function similarPeerTask(db: DatabaseSync, title: string): {name: string;
   return null;
 }
 
-const usage = 'Uso: nomos team init --name N --frente F|status [--texto]|frente F|leave|ask --to PERSONA TEXTO; nomos equipo';
+const usage = 'Uso: nomos team init --name N --frente F [--github USUARIO]|status [--texto]|frente F|leave|ask --to PERSONA TEXTO; nomos equipo';
 /** `nomos team …`: init, status, frente, leave sin servicio; ask lo deja en el servicio (va en mi tarjeta). */
 export async function teamCli(argv: string[], open: (dataDir: string) => DatabaseSync): Promise<boolean> {
   const first = argv.find((a, i) => !a.startsWith('--') && !['--data', '--port', '--session'].includes(argv[i - 1]));
@@ -320,7 +330,7 @@ export async function teamCli(argv: string[], open: (dataDir: string) => Databas
   const at = argv.indexOf(first), args = first === 'equipo' ? [...argv.slice(0, at), 'team', 'status', ...argv.slice(at + 1), '--texto'] : argv;
   const {parseArgs} = await import('node:util');
   const {values, positionals} = parseArgs({args, allowPositionals: true,
-    options: {data: {type: 'string', default: '.nomos'}, name: {type: 'string'}, frente: {type: 'string'}, to: {type: 'string'}, title: {type: 'string'}, texto: {type: 'boolean'}}});
+    options: {data: {type: 'string', default: '.nomos'}, name: {type: 'string'}, frente: {type: 'string'}, github: {type: 'string'}, to: {type: 'string'}, title: {type: 'string'}, texto: {type: 'boolean'}}});
   if (positionals[0] !== 'team') return false;
   const [, action, ...rest] = positionals, dataDir = values.data!, projectDir = dirname(dataDir), file = join(dataDir, 'config.json');
   const config = () => existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
@@ -336,7 +346,7 @@ export async function teamCli(argv: string[], open: (dataDir: string) => Databas
   if (action === 'init' || action === 'frente') {
     const frente = (action === 'frente' ? rest.join(' ') : values.frente)?.trim();
     if (!frente || action === 'init' && !values.name?.trim()) throw new Error(usage);
-    save(action === 'init' ? {enabled: true, name: values.name!.trim(), frente} : {frente});
+    save(action === 'init' ? {enabled: true, name: values.name!.trim(), frente, ...(values.github?.trim() ? {github: values.github.trim()} : {})} : {frente});
   } else if (action === 'leave') {
     const team = teamConfig(dataDir);
     if (team) await publishCard(projectDir, dataDir, identity(dataDir).id, null, team.branch);

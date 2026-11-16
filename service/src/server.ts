@@ -38,6 +38,7 @@ import { repararAlArrancar } from './recovery.ts';
 import { writeAtomic } from './atomic.ts';
 import { pendingCount } from './approvals.ts';
 import { listPeers, syncTeam } from './team.ts';
+import { syncGithub } from './github-sync.ts';
 import { listarPedidos } from './pedidos.ts';
 export { readServiceInfo, isAlive } from "./service-info.ts";
 
@@ -209,8 +210,11 @@ export async function start(opts: { dataDir: string; port?: number; webDir?: str
   const projectDir = resolve(opts.runner?.context?.projectDir ?? dirname(opts.dataDir));
   const team = setInterval(() => { void syncTeam(db, opts.dataDir, projectDir).catch(() => { /* config ilegible o base ocupada: el siguiente pase */ }); }, 10_000);
   team.unref();
+  // fase 1 post-jam: tareas ↔ issues de GitHub; el pase decide si toca (github.enabled, pollSeconds, espera tras un fallo)
+  const github = setInterval(() => { void syncGithub(db, opts.dataDir, projectDir).catch(() => { /* el siguiente pase */ }); }, 5_000);
+  github.unref();
   server.once("close", async () => {
-    clearInterval(typing); clearInterval(team);
+    clearInterval(typing); clearInterval(team); clearInterval(github);
     try { unregister(opts.dataDir); } catch { /* registro ilegible: caduca solo por pid */ }
     runner!();await runner!.drained;
     try { writeResume(db, opts.dataDir, 'parado'); } catch { /* sin reanudación la parada sigue */ }

@@ -7,7 +7,7 @@ import { gameSkills, nomosSkills } from './skills-install.ts';
 /** Hito 30: Nomos viaja dentro del repo del juego (`Tools/Nomos`, `.claude/skills`, envoltorios y sección en CLAUDE.md). */
 const own = resolve(import.meta.dirname, '..', '..');
 // jam 2026-11-10: con la semilla, un Nomos embebido también puede hacer `nomos nuevo`
-const parts = ['service', 'panel/dist', 'plantillas', 'scripts/instalar-arranque.ps1', 'package.json', 'LICENSE'];
+const parts = ['service', 'panel/dist', 'plantillas', 'scripts/instalar-arranque.ps1', 'scripts/unirse.ps1', 'scripts/unirse.sh', 'package.json', 'LICENSE'];
 export const embeddedSkills = ['nomos', ...gameSkills];
 export const claudeSection = `## Nomos
 

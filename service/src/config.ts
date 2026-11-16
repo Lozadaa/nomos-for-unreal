@@ -133,8 +133,14 @@ export function readConfig(dataDir:string): SchedulerConfig & {criticalSystems?:
       : k!=='command' || !Array.isArray(v) || !v.length || v.some((c:unknown)=>typeof c!=='string' || !c)))) throw new Error();
     if(config.launcher!==undefined && !['auto','orca','process'].includes(config.launcher)) throw new Error();
     // hito 29: equipo (rama nomos/equipo del remoto origin); name y frente los pone `nomos team init`
+    // fase 1 post-jam: `github` (mi usuario), `invitados` ({github,nombre,frente,at}) y `fuera` (usuarios o nombres) los ponen las órdenes de equipo
     if(config.team!==undefined && (!object(config.team) || Object.entries(config.team).some(([k,v])=>k==='enabled' ? typeof v!=='boolean'
-      : ['name','frente','branch'].includes(k) ? typeof v!=='string' || !v.trim() : k!=='pullSeconds' || typeof v!=='number' || !(v>=10 && v<=3600)))) throw new Error();
+      : ['name','frente','branch','github'].includes(k) ? typeof v!=='string' || !v.trim()
+      : k==='invitados' ? !Array.isArray(v) || v.some((i:unknown)=>!object(i) || typeof (i as {github?:unknown}).github!=='string')
+      : k==='fuera' ? !Array.isArray(v) || v.some((i:unknown)=>typeof i!=='string')
+      : k!=='pullSeconds' || typeof v!=='number' || !(v>=10 && v<=3600)))) throw new Error();
+    if(config.github!==undefined && (!object(config.github) || Object.entries(config.github).some(([k,v])=>k==='enabled' ? typeof v!=='boolean'
+      : k!=='pollSeconds' || typeof v!=='number' || !(v>=5 && v<=3600)))) throw new Error();
     if(config.director!==undefined && (!object(config.director) || Object.entries(config.director).some(([k,v])=>k==='mode' ? !['sesion','evento'].includes(v as string)
       : k!=='debounceSeconds' || typeof v!=='number' || !(v>=0 && v<=3600)))) throw new Error();
     if(config.rapido!==undefined && typeof config.rapido!=='boolean') throw new Error();
