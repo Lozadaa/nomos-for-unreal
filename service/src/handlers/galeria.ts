@@ -9,8 +9,11 @@ import { readConfig } from '../config.ts';
 import { calienteActivo, ensureWarm, findUproject, runWarm, warmBeat } from '../editor/caliente.ts';
 import { acquire, release } from '../leases.ts';
 import { probeMachine, type MachineProbe } from '../machine.ts';
+import type { DatabaseSync } from 'node:sqlite';
 import { appendEvent } from '../store.ts';
-import { buscarAssets, contenidoAsset, escribirDatos, escribirTablero, leer, pendientes, previas, resolver,
+import { readJson, writeAtomic } from '../atomic.ts';
+import { enqueue } from '../commands.ts';
+import { assetsDe, buscarAssets, contenidoAsset, escribirDatos, escribirTablero, leer, listar, pendientes, previas, resolver,
   defectos, type Casilla, type Definicion, type Hecha } from '../galeria.ts';
 
 const scripts = join(import.meta.dirname, '..', '..', 'unreal');
@@ -143,3 +146,60 @@ export function datosTrabajo(def: Definicion, casillas: Record<string, unknown>[
 
 export const createGaleriaHandlers = (deps: GaleriaDeps = {}): Record<string, Handler> => ({'galeria.grabar': createGaleriaGrabar(deps)});
 
+/** Ruta de paquete `/Game/A/B` → `Content/A/B.uasset`, como sale en el diff de una integración. */
+const enContent = (ruta: string) => /^\/Game\/(.+)$/.exec(ruta.split('.')[0])?.[1];
+/** `…/Content/A/B.uasset` (o .uexp) → `A/B`; null si no es un asset. */
+const deDiff = (archivo: string) => /(?:^|\/)Content\/(.+)\.(uasset|uexp)$/i.exec(archivo.replace(/\\/g, '/'))?.[1] ?? null;
+/** Comodín de un patrón de la galería sobre la ruta `A/B` de Content. */
+function cubre(patron: string, ruta: string): boolean {
+  const p = enContent(patron);
+  if (!p) return false;
+  const partes = p.split('/'), nombre = partes.pop()!, recursivo = partes.at(-1) === '**';
+  if (recursivo) partes.pop();
+  const esc = (s: string) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+  const carpeta = partes.map(esc).join('/'), archivo = nombre.split('*').map(esc).join('[^/]*');
+  return new RegExp(`^${carpeta ? carpeta + '/' : ''}${recursivo ? '(?:.+/)?' : ''}${archivo}$`, 'i').test(ruta);
+}
+
+/** Galerías a las que les afecta un diff: tocan su malla, un clip, un material o el Anim Blueprint, o añaden un clip
+ *  que cae en uno de sus patrones. */
+export function galeriasAfectadas(projectDir: string, archivos: string[]): string[] {
+  const tocados = archivos.map(deDiff).filter((r): r is string => !!r).map(r => r.toLowerCase());
+  if (!tocados.length) return [];
+  const out: string[] = [];
+  for (const id of listar(projectDir)) {
+    let def: Definicion;
+    try { def = leer(projectDir, id); } catch { continue; }  // una definición rota no frena a las demás; `galeria crear` la valida
+    const fijos = new Set(assetsDe(def, resolver(def, () => [])).map(a => enContent(a)?.toLowerCase()).filter(Boolean));
+    const patrones = def.filas.flatMap(f => f.clips.flatMap(c => 'patron' in c ? [c.patron] : []));
+    if (tocados.some(t => fijos.has(t) || patrones.some(p => cubre(p, t)))) out.push(id);
+  }
+  return out;
+}
+
+const cursorDe = (dataDir: string) => join(dataDir, 'galeria-cursor.json');
+/**
+ * Tras `integration.completed`: si el diff toca algo de una galería, se encola `galeria.grabar` con `soloPendientes`
+ * (una orden por galería, nunca dos esperando a la vez). Lo llama el runner en cada pasada del planificador; el cursor
+ * (último evento visto) vive en la carpeta de datos. La primera vez arranca en el presente: no regraba la historia.
+ */
+export function regrabarTrasIntegrar(db: DatabaseSync, dataDir: string, projectDir: string): string[] {
+  if (!listar(projectDir).length) return [];
+  const file = cursorDe(dataDir), cursor = readJson<{seq?: number}>(file, {}).seq;
+  const ultimo = Number(db.prepare('select coalesce(max(seq),0) seq from events').get()!.seq);
+  if (cursor === undefined) { writeAtomic(file, JSON.stringify({seq: ultimo})); return []; }
+  const eventos = db.prepare(`select seq, payload from events where seq>? and type='integration.completed' order by seq`).all(cursor) as {seq: number; payload: string}[];
+  const encoladas: string[] = [];
+  for (const e of eventos) {
+    const archivos = (JSON.parse(e.payload) as {files?: unknown}).files;
+    if (!Array.isArray(archivos)) continue;
+    for (const id of galeriasAfectadas(projectDir, archivos.filter((a): a is string => typeof a === 'string'))) {
+      const espera = db.prepare(`select 1 from commands where type='galeria.grabar' and state='pending' and json_extract(payload,'$.id')=?`).get(id);
+      if (espera || encoladas.includes(id)) continue;
+      enqueue(db, 'galeria.grabar', {projectDir, id, soloPendientes: true}, `galeria.regrabar:${id}:${e.seq}`);
+      encoladas.push(id);
+    }
+  }
+  if (ultimo !== cursor) writeAtomic(file, JSON.stringify({seq: Math.max(ultimo, cursor)}));
+  return encoladas;
+}

@@ -7,7 +7,8 @@ import { createGit, type Git } from './adapters/git.ts';
 import { beat, claim, complete, defer, fail, type Lane } from './commands.ts';
 import { appendEvent } from './store.ts';
 import { databaseDirectory } from './routes/index.ts';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { closeRuns, recoverCommands } from './recovery.ts';
 import { recoverDeadRuns } from './handlers/worker-recover.ts';
 import { cancelDecisionZombies } from './zombies.ts';
@@ -30,7 +31,7 @@ export function startRunner(db: DatabaseSync, handlers: Record<string, Handler>,
   intervalMs?: number; schedulerIntervalMs?: number; heartbeatMs?: number;
   context?: Partial<WorkerContext>; orcaOptions?: Parameters<typeof createOrca>[0];
 } = {}): RunnerStop {
-  // galería: graba en Unreal lo que declara docs/galerias
+  // galería: graba en Unreal lo que declara docs/galerias (y lo regraba al integrar, ver más abajo)
   // (import perezoso: el runner no carga el editor caliente ni ffmpeg si el juego no tiene galerías)
   handlers={'galeria.grabar':async(command,context)=>(await import('./handlers/galeria.ts')).createGaleriaGrabar()(command,context),...handlers};
   const dataDir=resolve(opts.context?.dataDir ?? databaseDirectory(db) ?? '.nomos');
@@ -115,6 +116,10 @@ export function startRunner(db: DatabaseSync, handlers: Record<string, Handler>,
         }
         if(handlers['worker.start']) try {schedule(db,readConfig(dataDir),context);} catch(error) {
           appendEvent(db,'scheduler.error',null,{reason:error instanceof Error ? error.message : String(error)});
+        }
+        // galería: una integración que toca una malla, un clip o un material de una galería encola su regrabado
+        if(existsSync(join(projectDir,'docs','galerias'))) try {(await import('./handlers/galeria.ts')).regrabarTrasIntegrar(db,dataDir,projectDir);} catch(error) {
+          appendEvent(db,'galeria.error',null,{reason:error instanceof Error ? error.message : String(error)});
         }
         // hito 27: con director.mode «evento», los eventos agrupados lanzan una sesión corta de director
         if(handlers['director.wake']) try {directorTick(context);} catch(error) {
