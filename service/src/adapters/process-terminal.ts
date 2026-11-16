@@ -1,5 +1,5 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readSync, statSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -39,10 +39,18 @@ export function createProcessTerminal(dataDir: string, projectDir: string, bin =
     closeSync(fd);
     t.child = child;
     child.stdin!.on('error', () => {}); child.stdin!.end(input);
+    // sin oyente, un spawn fallido (la copia de trabajo ya no existe: cwd inválido) tumbaba el servicio entero.
+    // La terminal queda cerrada: worker-poll y recoverDeadRuns la tratan como un terminal muerto
+    child.on('error', error => {
+      try { appendFileSync(log(handle), `\nNomos: no se pudo lanzar en ${t.path}: ${error.message}\n`); } catch { /* sin log */ }
+      if (t.child === child) t.child = undefined;
+      t.closed = true; t.queue = [];
+    });
     child.on('close', () => {
       if (t.child === child) t.child = undefined;
       const next = t.queue.shift();
-      if (next !== undefined && !t.closed) send(handle, t, next);
+      // fuera de cualquier try del runner: un log que no se abre cierra la terminal, no el servicio
+      if (next !== undefined && !t.closed) try { send(handle, t, next); } catch { t.closed = true; t.queue = []; }
     });
   }
   function send(handle: string, t: Term, text: string) {

@@ -24,7 +24,7 @@ test('/health contesta en < 200 ms con el servicio ocupado sirviendo SSE desde 0
   const info = readServiceInfo(dataDir)!, base = `http://127.0.0.1:${info.port}`, auth = { Authorization: `Bearer ${info.token}` };
   const health = await (await fetch(base + '/health')).json();
   assert.equal(health.ok, true); assert.equal(health.pid, info.pid); assert.equal(typeof health.uptime, 'number');
-  assert.deepEqual(Object.keys(health).sort(), ['ok', 'pid', 'uptime'], 'solo eso: sin base ni Git');
+  assert.deepEqual(Object.keys(health).sort(), ['errores', 'ok', 'pid', 'uptime'], 'solo eso: sin base ni Git');
   const streams: AbortController[] = [];
   const load = (async () => {
     for (let i = 0; i < 4; i++) {

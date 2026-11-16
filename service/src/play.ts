@@ -130,6 +130,7 @@ export function play(db: DatabaseSync, dataDir: string): {running: Running} {
   if (!build) throw Object.assign(new Error('no_build'), {reason});
   const args = playArgs(readConfig(dataDir) as Parameters<typeof playArgs>[0]);
   const child = spawn(build.path, args, {cwd: dirname(build.path), detached: true, stdio: 'ignore'});
+  child.on('error', () => {}); // sin oyente, un ejecutable borrado tumbaba el servicio; sin pid sale con play_failed
   if (!child.pid) throw new Error('play_failed');
   child.unref();
   const now: Running = {pid: child.pid, since: new Date().toISOString(), path: build.path, builtAt: build.builtAt};

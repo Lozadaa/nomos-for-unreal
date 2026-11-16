@@ -107,13 +107,17 @@ async function served(t: TestContext, db: Db) {
   t.after(async () => { server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); removeDir(web); });
   return async () => (await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/health`)).status;
 }
-const state = (db: Db, id: string) => db.prepare("select state,failure_kind kind from commands where id=?").get(id) as { state: string; kind: string | null };
+const state = (db: Db, id: string) => ({ ...db.prepare("select state,failure_kind kind from commands where id=?").get(id) }) as { state: string; kind: string | null };
+/** Con plazo: un bucle sin él seguía vivo tras el tiempo de la prueba y colgaba el archivo entero en la suite. */
+async function waitFor(check: () => boolean, ms = 30_000) {
+  for (const end = Date.now() + ms; !check();) { if (Date.now() > end) throw new Error("No se cumplió a tiempo"); await delay(20); }
+}
 async function settled(db: Db, id: string, ms = 10_000) {
   for (const end = Date.now() + ms; Date.now() < end && ["pending", "running"].includes(state(db, id).state);) await delay(20);
   return state(db, id);
 }
 
-test("el servicio sigue vivo si desaparece el worktree de un run en marcha", { timeout: 30_000, todo: "tarea 2" }, async t => {
+test("el servicio sigue vivo si desaparece el worktree de un run en marcha", { timeout: 30_000 }, async t => {
   const root = mkdtempSync(join(tmpdir(), "nomos-sin-arbol-")), project = join(root, "Mi Juego"), data = join(project, ".nomos");
   mkdirSync(data, { recursive: true });
   const git = (...args: string[]) => spawnSync("git", ["-C", project, ...args], { windowsHide: true });
@@ -141,7 +145,7 @@ test("el servicio sigue vivo si desaparece el worktree de un run en marcha", { t
   assert.equal((db.prepare("select state from runs where id=?").get(run.id) as { state: string }).state, "failed");
 });
 
-test("el servicio sigue vivo si la tarea pasa a done por fuera", { timeout: 30_000, todo: "tarea 2" }, async t => {
+test("el servicio sigue vivo si la tarea pasa a done por fuera", { timeout: 90_000 }, async t => {
   // la integración a mano de Elsefall (cadena.sh) marcaba `done` en nomos.db con su propio sqlite mientras el servicio comprobaba
   const dir = mkdtempSync(join(tmpdir(), "nomos-por-fuera-"));
   const db = openDb(join(dir, "nomos.db"));
@@ -152,18 +156,19 @@ test("el servicio sigue vivo si la tarea pasa a done por fuera", { timeout: 30_0
   const stop = startRunner(db, { "checks.run": async () => { await gate; return { passed: true }; } },
     { intervalMs: 5, heartbeatMs: 50, context: { dataDir: dir } });
   t.after(async () => { release(); stop(); await stop.drained; db.close(); removeDir(dir); });
-  while (state(db, command.id).state !== "running") await delay(10);
+  await waitFor(() => state(db, command.id).state === "running");
   const other = new DatabaseSync(join(dir, "nomos.db"));
   other.exec("pragma busy_timeout=5000; begin immediate");
   other.prepare("update tasks set state='done',blocked_reason=null where id=?").run(task.id);
   release();                                              // la comprobación termina mientras la base está tomada por fuera
-  setTimeout(() => { other.exec("commit"); other.close(); }, 6_000);
-  await delay(7_000);
+  let freed = false;
+  setTimeout(() => { other.exec("commit"); other.close(); freed = true; }, 5_500);
+  await waitFor(() => freed);
   assert.equal(await health(), 200);
   assert.notEqual((await settled(db, command.id)).state, "running");
 });
 
-test("el servicio sigue vivo si un adaptador lanza ENOSPC", { timeout: 30_000, todo: "tarea 2" }, async t => {
+test("el servicio sigue vivo si un adaptador lanza ENOSPC", { timeout: 30_000 }, async t => {
   const db = openDb(":memory:");
   const health = await served(t, db);
   const command = enqueue(db, "integrate.run", {}, "integrate.run");
@@ -174,8 +179,23 @@ test("el servicio sigue vivo si un adaptador lanza ENOSPC", { timeout: 30_000, t
     throw Object.assign(new Error("write"), { code: "ENOSPC" });
   } }, { intervalMs: 5, context: { dataDir: tmpdir() } });
   t.after(async () => { stop(); await stop.drained; db.close(); });
-  while (full) await delay(20);
+  await waitFor(() => !full);
   await delay(300);
   assert.equal(await health(), 200);
   assert.deepEqual(await settled(db, command.id), { state: "failed", kind: "environment" });
+});
+
+test("un fallo que escapa a todo try se anota en el log del día y cuenta en /health; el proceso sigue", { timeout: 30_000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), "nomos-sobrevive-")); t.after(() => removeDir(dir));
+  const server = join(import.meta.dirname, "..", "service", "src", "server.ts").replaceAll("\\", "/");
+  const script = `import { survive, createServer } from "file:///${server}"; import { openDb } from "file:///${server.replace(/server\.ts$/, "db.ts")}";
+    survive(${JSON.stringify(dir)}); const db = openDb(":memory:"); const s = createServer(db, "${token}", ${JSON.stringify(dir)});
+    s.listen(0, "127.0.0.1", async () => { Promise.reject(new Error("rechazo suelto")); setTimeout(() => { throw new Error("excepción suelta"); }, 10);
+      setTimeout(async () => { const h = await (await fetch("http://127.0.0.1:" + s.address().port + "/health")).json(); console.log(JSON.stringify(h)); process.exit(0); }, 300); });`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", windowsHide: true, timeout: 20_000 });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(JSON.parse(run.stdout.trim()).errores, 2);
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const log = readdirSync(join(dir, "logs")).map(f => readFileSync(join(dir, "logs", f), "utf8")).join("");
+  assert.match(log, /unhandledRejection.*rechazo suelto/); assert.match(log, /uncaughtException.*excepción suelta/);
 });

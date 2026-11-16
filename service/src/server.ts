@@ -43,6 +43,17 @@ export { readServiceInfo, isAlive } from "./service-info.ts";
 /** Hito 17: «cupo lleno: J1.10 corrigiendo» si un worker terminado sigue ocupando hueco; config ilegible = sin nota. */
 const capacity = (db: DatabaseSync, dataDir?: string) => { try { return dataDir ? capacityNote(db, readConfig(dataDir)) : null; } catch { return null; } };
 
+/** Siempre levantado: fallos que escaparon a todo `try` (Elsefall murió seis veces así). Se anotan y el servicio sigue. */
+let errores = 0;
+export function survive(dataDir: string): void {
+  const note = (kind: string) => (error: unknown) => {
+    errores++;
+    try { writeLog(dataDir, { event: kind, reason: error instanceof Error ? error.stack ?? error.message : String(error) }); } catch { /* disco lleno: solo cuenta */ }
+  };
+  process.on("unhandledRejection", note("unhandledRejection"));
+  process.on("uncaughtException", note("uncaughtException"));
+}
+
 export function createServer(db: DatabaseSync, token: string, webDir: string, dataDir?: string,
   onStopping?: () => void | Promise<void>): http.Server {
   dataDir ??= databaseDirectory(db);
@@ -62,7 +73,7 @@ export function createServer(db: DatabaseSync, token: string, webDir: string, da
         return json(res, 403, { error: "forbidden_origin" });
       }
       // hito 18: sin base ni Git; si tarda, es que el bucle de eventos está parado (ver docs/aceptacion-hito18.md)
-      if (method === "GET" && path === "/health") return json(res, 200, { ok: true, pid: process.pid, uptime: Math.round(process.uptime()) });
+      if (method === "GET" && path === "/health") return json(res, 200, { ok: true, pid: process.pid, uptime: Math.round(process.uptime()), errores });
       // hito 10: el panel de otro proyecto se abre en http://127.0.0.1:<puerto>/ y pide aquí su token. Solo el propio origen
       // (Host 127.0.0.1:<puerto>, sin Origin ajeno, y fetch del mismo sitio): otra web ni un rebinding de DNS lo leen
       if (method === "GET" && path === "/session") {
@@ -208,6 +219,7 @@ if (process.argv.includes("--serve")) {
     data: { type: "string", default: ".nomos" }, port: { type: "string", default: "8780" }, "new-token": { type: "boolean", default: false } } });
   const old = legacyEnv();
   if (old.length) writeLog(values.data!, { event: "legacy_env", names: old });
+  survive(values.data!);
   await start({ dataDir: values.data!, port: Number(values.port), newToken: values["new-token"] }).catch(error => {
     console.error("No se pudo arrancar Nomos:", error.message); process.exitCode = 2;
   });
