@@ -87,7 +87,7 @@ export function filas(tasks: Task[], team: Team | null | undefined, esperan: Rea
   })
   const ajenas = (team?.peers ?? []).flatMap((p) => p.tasks.map((t): Fila => ({
     id: `${p.id}:${t.id}`, titulo: t.title, ahora: t.ahora ?? '', categoria: categoria[t.area as Area] ?? t.area, estado: estadoDe(t, false),
-    prioridad: null, dueno: gente.find((g) => g.id === p.id)!, minutos: null, previstos: null, creada: '', abierta: t.state !== 'done', que: '', ajena: t,
+    prioridad: null, dueno: { ...gente.find((g) => g.id === p.id)!, github: t.ownerGithub ?? p.github }, minutos: null, previstos: null, creada: '', abierta: t.state !== 'done', que: '', ajena: t,
   })))
   return [...propias, ...ajenas]
 }

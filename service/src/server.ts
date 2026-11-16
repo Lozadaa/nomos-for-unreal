@@ -4,7 +4,7 @@ import { createMessage, getMessage, ackEvent, publishReply, heartbeat, status, a
 import { checkTyping, listMessages, startTyping } from "./chat.ts";
 import { latestCapture, listProjects, projectCapture, register, unregister } from "./projects.ts";
 import { readFile } from "node:fs/promises";
-import { authorized, body, json, staticFile } from "./http.ts";
+import { authorized, body, CSP, json, staticFile } from "./http.ts";
 import { streamEvents } from "./sse.ts";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -71,7 +71,7 @@ export function createServer(db: DatabaseSync, token: string, webDir: string, da
     if (stopping) res.setHeader('Connection','close');
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
-    res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
+    res.setHeader("Content-Security-Policy", CSP);
     try {
       const url = new URL(req.url || "/", "http://127.0.0.1");
       const path = url.pathname; const parts = path.split("/");

@@ -3,6 +3,12 @@ import { readFile, realpath } from "node:fs/promises";
 import { resolve, relative, isAbsolute, extname, sep } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+/**
+ * Política de contenido del servicio. img-src: las fotos de GitHub del equipo (github.com/<usuario>.png redirige a
+ * avatars.githubusercontent.com); sin ellas el panel solo enseñaba iniciales (Elsefall, 2026-11-16).
+ */
+export const CSP = "default-src 'self'; img-src 'self' https://github.com https://avatars.githubusercontent.com; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'";
+
 export function json(res: ServerResponse, code: number, value: unknown): void {
   res.writeHead(code, { "Content-Type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(value));

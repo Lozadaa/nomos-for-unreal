@@ -10,7 +10,7 @@ import type { WorkerContext } from '../runner.ts';
 import { taskFailures } from '../failure-kind.ts';
 import { linkedMessage } from '../chat.ts';
 import { holdTask, withHold } from '../hold.ts';
-import { identity, teamConfig } from '../team.ts';
+import { identity, teamConfig, usuarioGithub } from '../team.ts';
 import { cierres, comienzos, conAhora, ultimasOrdenes } from '../ahora.ts';
 
 export async function tasks({db, req, res, url, dataDir}: Context): Promise<boolean> {
@@ -61,10 +61,13 @@ export async function tasks({db, req, res, url, dataDir}: Context): Promise<bool
     // hito 7: el estado de fallo (conexión, ejecución, cancelación, capacidad) viaja con la tarea
     // panel de product owner: cuándo empezó su implementación y qué hace ahora, en una frase
     const failures = taskFailures(db), ordenes = ultimasOrdenes(db), inicios = comienzos(db), cerradas = cierres(db);
+    // la foto de quien la lleva: yo, o el dueño de un issue ajeno (`owner = github:<usuario>`)
+    const team = dataDir ? teamConfig(dataDir) : null, mio = team ? usuarioGithub(team, team.name, team.github) : null;
+    const ownerGithub = (t: {owner?: string | null}) => t.owner?.startsWith('github:') ? t.owner.slice(7) : mio;
     json(res, 200, listTasks(db, {
       area: choice(url.searchParams.get('area'), areas),
       state: choice(url.searchParams.get('state'), states)
-    }).map(task => conAhora(withHold(db, failures.has(task.id) ? {...task, failure: failures.get(task.id)} : task), ordenes, inicios, cerradas)));
+    }).map(task => conAhora(withHold(db, failures.has(task.id) ? {...task, failure: failures.get(task.id)} : task), ordenes, inicios, cerradas)).map(t => ({...t, ownerGithub: ownerGithub(t)})));
     return true;
   }
   if (req.method !== 'POST') return false;

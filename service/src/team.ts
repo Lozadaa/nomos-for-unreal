@@ -20,7 +20,9 @@ import { haciendo, intervaloLatido, type Haciendo } from './presencia.ts';
  */
 export type TeamConfig = {enabled: boolean; name: string; frente: string; branch: string; pullSeconds: number;
   /** Fase 1 post-jam: mi usuario de GitHub, a quién invité y a quién saqué (órdenes de cli-equipo.ts). */
-  github?: string; invitados?: {github: string; nombre?: string; frente?: string; at?: string}[]; fuera?: string[]};
+  github?: string; invitados?: {github: string; nombre?: string; frente?: string; at?: string}[]; fuera?: string[];
+  /** Nombre → usuario de GitHub, para compañeros cuya ficha no lo trae (Nomos antiguo). */
+  personas?: Record<string, string>};
 export type Card = {id: string; name: string; frente: string; updatedAt: string;
   /** Usuario de GitHub: el panel pone su foto junto a sus tareas. Opcional al leer. */
   github?: string;
@@ -45,7 +47,14 @@ export function teamConfig(dataDir: string): TeamConfig | null {
   try { team = (readConfig(dataDir) as {team?: Partial<TeamConfig>}).team; } catch { return null; }
   if (!team?.enabled) return null;
   return {enabled: true, name: team.name ?? 'Yo', frente: team.frente ?? '', branch: team.branch ?? 'nomos/equipo', pullSeconds: team.pullSeconds ?? 60,
-    ...(team.github ? {github: team.github} : {}), ...(team.invitados ? {invitados: team.invitados} : {}), ...(team.fuera ? {fuera: team.fuera} : {})};
+    ...(team.github ? {github: team.github} : {}), ...(team.invitados ? {invitados: team.invitados} : {}), ...(team.fuera ? {fuera: team.fuera} : {}),
+    ...(team.personas ? {personas: team.personas} : {})};
+}
+/** Usuario de GitHub de una persona: el de su ficha; si no, el de `team.personas` (por nombre, sin mayúsculas); si no, null. */
+export function usuarioGithub(team: Pick<TeamConfig, 'personas'> | null, nombre: string, ficha?: string | null): string | null {
+  if (ficha) return ficha;
+  const key = nombre.trim().toLowerCase();
+  return Object.entries(team?.personas ?? {}).find(([n]) => n.trim().toLowerCase() === key)?.[1] ?? null;
 }
 /** Identidad por persona y clon (no por máquina). */
 export function identity(dataDir: string): {id: string} {

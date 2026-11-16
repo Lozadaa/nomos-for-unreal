@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from '../service/src/db.ts';
@@ -9,6 +9,7 @@ import { createServer } from '../service/src/server.ts';
 import { requestJson, token } from './helpers.ts';
 import { removeDir } from './remove-dir.ts';
 import { equipoFixture } from './equipo-helpers.ts';
+import { recordPeers } from '../service/src/team.ts';
 
 test('team tarea: persona desconocida dice a quién conoce y no llama a GitHub', () => {
   const f = equipoFixture();
@@ -72,4 +73,36 @@ test('POST /team/tareas y /team/recados hacen lo mismo por HTTP; persona descono
   const issues = f.gh().issues;
   assert.deepEqual(issues.map(i => [i.title, i.assignees, i.labels]), [['Sonido de pasos', ['german'], ['nomos', 'P3', 'area:audio']], ['Recados del equipo', [], ['nomos']]]);
   assert.equal(issues[1].comments[0].texto, '@german Ya está\n\n— Richard');
+});
+
+test('team github: guarda el usuario de quien no lo trae en su ficha y sin argumentos lista quién tiene y quién no', () => {
+  const f = equipoFixture({invitados: []}), db = openDb(join(f.dataDir, 'nomos.db'));
+  try {
+    recordPeers(db, f.dataDir, [{id: 'g1', name: 'German', frente: 'personajes', updatedAt: new Date().toISOString(), tasks: [], leases: [], decisions: [], build: null, requests: []}]);
+    db.close();
+    assert.deepEqual(f.run('team', 'github').stdout.trim().split('\n'), ['Richard: @richard', 'German: sin usuario (nomos team github German <usuario>)']);
+    const r = f.run('team', 'github', 'German', 'gerillanes7');
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(join(f.dataDir, 'config.json'), 'utf8')).team.personas, {German: 'gerillanes7'});
+    assert.deepEqual(f.run('team', 'github').stdout.trim().split('\n'), ['Richard: @richard', 'German: @gerillanes7']);
+    assert.equal(f.run('team', 'github', 'German', 'no vale').status, 1);
+    // on|off sigue siendo encender o apagar la sincronización con GitHub
+    assert.equal(f.run('team', 'github', 'on').status, 0);
+  } finally { f.close(); }
+});
+
+test('GET /team: el compañero sin github en su ficha sale con el de team.personas, también en cada tarea', async t => {
+  const f = equipoFixture({invitados: [], personas: {german: 'gerillanes7'}}), db = openDb(join(f.dataDir, 'nomos.db')), web = mkdtempSync(join(tmpdir(), 'nomos-web-'));
+  recordPeers(db, f.dataDir, [{id: 'g1', name: 'German', frente: 'personajes', updatedAt: new Date().toISOString(), leases: [], decisions: [], build: null, requests: [],
+    tasks: [{id: 'R111', title: 'Drones', state: 'implementando', area: 'ia'}]}, {id: 'a1', name: 'Ana', frente: 'audio', updatedAt: new Date().toISOString(),
+    tasks: [], leases: [], decisions: [], build: null, requests: []}]);
+  const server = createServer(db, token, web, f.dataDir);
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  t.after(async () => { server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); db.close(); removeDir(web); f.close(); });
+  const team = await (await requestJson(server, 'GET', '/team')).json();
+  assert.equal(team.me.github, 'richard');
+  const german = team.peers.find((p: {name: string}) => p.name === 'German'), ana = team.peers.find((p: {name: string}) => p.name === 'Ana');
+  assert.equal(german.github, 'gerillanes7');
+  assert.equal(german.tasks[0].ownerGithub, 'gerillanes7');
+  assert.equal(ana.github, null);
 });

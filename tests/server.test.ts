@@ -94,3 +94,11 @@ test("página y health públicos; rutas web fuera del directorio y orígenes aje
   const traversal = await fetch(baseUrl(server) + "/web/%2e%2e%2fpackage.json");
   assert.equal(traversal.status, 404);
 });
+
+test("la política de contenido deja cargar las fotos de GitHub del equipo y nada más de fuera", async t => {
+  const { server } = await fixture(t);
+  const csp = (await fetch(baseUrl(server) + "/health")).headers.get("content-security-policy")!;
+  const img = /(?:^|;)\s*img-src ([^;]+)/.exec(csp)?.[1].trim().split(/\s+/);
+  assert.deepEqual(img, ["'self'", "https://github.com", "https://avatars.githubusercontent.com"]);
+  assert.match(csp, /default-src 'self'/);
+});
