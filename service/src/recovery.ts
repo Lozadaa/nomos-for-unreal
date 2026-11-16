@@ -76,8 +76,7 @@ export const restartCause = 'El servicio se reinició';
  * órdenes que ya no corren, bloqueos «Terminal proc … cerrado» sin worker vivo, bloqueos en tareas ya hechas (frenaban a sus
  * dependientes con «Depende de … (bloqueada)») y reservas de runs que ya no corren. Un solo `service.repaired` si hubo algo.
  */
-export function repararAlArrancar(db: DatabaseSync, opts: {now?: Date} = {}): {runs: number; bloqueos: number; reservas: number} {
-  const now = (opts.now ?? new Date()).toISOString();
+export function repararAlArrancar(db: DatabaseSync): {runs: number; bloqueos: number; reservas: number} {
   return transaction(db, () => {
     const orphanRuns = db.prepare(`select r.id from runs r left join commands c on c.id=json_extract(r.metadata,'$.commandId')
       where r.state='running' and json_extract(r.metadata,'$.commandId') is not null and (c.id is null or c.state='failed')`).all();
@@ -85,9 +84,10 @@ export function repararAlArrancar(db: DatabaseSync, opts: {now?: Date} = {}): {r
       for (const t of filtered<TestRun>(db, 'test_runs', {runId: row.id as string, result: 'running'})) updateTestRun(db, t.id, {result: 'failed'});
       finishRun(db, row.id as string, 'failed', restartCause);
     }
-    const bloqueos = db.prepare(`update tasks set blocked_reason=null,updated_at=? where blocked_reason is not null and (state='done'
+    // sin tocar updated_at: en Elsefall movía la fecha de siete tareas cerradas y el panel las contaba «cerradas hoy»
+    const bloqueos = db.prepare(`update tasks set blocked_reason=null where blocked_reason is not null and (state='done'
       or blocked_reason like 'orca: cli_error: Terminal proc%' and not exists(select 1 from runs where runs.task_id=tasks.id and runs.state='running'))`)
-      .run(now).changes;
+      .run().changes;
     // solo las de una run que ya terminó: un lote de FASTVFX reserva con su propio id desde otro proceso
     const reservas = db.prepare(`delete from leases where exists(select 1 from runs where runs.id=leases.run_id and runs.state!='running')`).run().changes;
     const result = {runs: orphanRuns.length, bloqueos: Number(bloqueos), reservas: Number(reservas)};

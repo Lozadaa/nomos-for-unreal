@@ -78,7 +78,7 @@ export function filas(tasks: Task[], team: Team | null | undefined, esperan: Rea
   const gente = personas(team)
   const yo = gente[0]
   const propias = tasks.filter((t) => !t.id.startsWith('tmp-')).map((t): Fila => {
-    const minutos = t.startedAt ? minutosEntre(t.startedAt, t.state === 'done' ? Date.parse(t.updatedAt) : now) : null
+    const minutos = t.startedAt ? minutosEntre(t.startedAt, t.state === 'done' ? Date.parse(t.closedAt ?? t.updatedAt) : now) : null
     return {
       id: t.id, titulo: t.title, ahora: t.ahora ?? '', categoria: categoria[t.area] ?? t.area, estado: estadoDe(t, esperan.has(t.id)),
       prioridad: t.priority ? t.priority : null, dueno: yo, minutos, previstos: t.plannedMinutes ?? null,

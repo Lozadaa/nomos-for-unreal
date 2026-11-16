@@ -64,7 +64,7 @@ describe('Equipo (vista)', () => {
     blockedReason: null, decisionId: null, area: 'gameplay', assigneeRole: null, assigneeProvider: null, parentTaskId: null, dependsOn: [], worktreeId: null, budgetId: null, ...over })
   const montar = async (equipo: unknown) => {
     vi.mocked(api).mockImplementation(async (path: string) => (path === '/team' ? equipo
-      : path === '/tasks' ? [tarea('Botín en cofres', { startedAt: hace(40), plannedMinutes: 90 }), tarea('Escaleras', { state: 'done', updatedAt: hace(1) }), tarea('En cola', { state: 'preparada' })]
+      : path === '/tasks' ? [tarea('Botín en cofres', { startedAt: hace(40), plannedMinutes: 90 }), tarea('Escaleras', { state: 'done', updatedAt: hace(1), closedAt: hace(1) }), tarea('En cola', { state: 'preparada' })]
       : path === '/approvals' ? { pending: 0, items: [], general: [] } : []) as never)
     render(<RouterProvider router={createMemoryRouter([{ path: '/equipo', element: <Equipo /> }, { path: '/chat', element: <p>chat</p> }], { initialEntries: ['/equipo'] })} />)
     await act(async () => { await refresh() })

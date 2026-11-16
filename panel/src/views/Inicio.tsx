@@ -51,7 +51,7 @@ function LineaProveedor({ p }: { p: Proveedor }) {
 function Hecho({ t, quien, captura }: { t: Task; quien: Persona; captura?: string }) {
   const src = useAuthedSrc(captura ?? null)
   const [rota, setRota] = useState(false)
-  const cuando = new Date(t.updatedAt)
+  const cuando = new Date(t.closedAt ?? '')
   const con = !!src && !rota
   return <div className="hecho">
     {con && <img className="th" src={src} alt="" loading="lazy" onError={() => setRota(true)} />}
@@ -85,16 +85,17 @@ function InicioVista() {
   const cifras: TareaCifra[] = useMemo(() => [
     ...propias.map((t) => ({ ...t, persona: yo.id })),
     ...(team?.peers ?? []).flatMap((p) => [
-      ...(p.done ?? []).map((d) => ({ state: 'done' as const, updatedAt: d.at, persona: p.id })),
-      ...p.tasks.map((t) => ({ state: t.state as Task['state'], updatedAt: '', persona: p.id })),
+      ...(p.done ?? []).map((d) => ({ state: 'done' as const, closedAt: d.at, persona: p.id })),
+      ...p.tasks.map((t) => ({ state: t.state as Task['state'], persona: p.id })),
     ]),
   ], [propias, team, yo.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const marcha = lista.filter((f) => f.abierta && enMarcha.includes(f.task?.state ?? f.ajena?.state ?? ''))
   const cola = propias.filter((t) => t.state === 'pendiente' || t.state === 'preparada').length
-  const hoy = propias.filter((t) => t.state === 'done' && mismoDia(new Date(t.updatedAt), now)).length
+  const cierre = (t: Task) => t.closedAt ?? ''
+  const hoy = propias.filter((t) => t.state === 'done' && !!t.closedAt && mismoDia(new Date(cierre(t)), now)).length
     + (team?.peers ?? []).reduce((n, p) => n + (p.done ?? []).filter((d) => mismoDia(new Date(d.at), now)).length, 0)
   const fin = horaDeFin(propias, now)
-  const hechas = propias.filter((t) => t.state === 'done').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3)
+  const hechas = propias.filter((t) => t.state === 'done').sort((a, b) => cierre(b).localeCompare(cierre(a))).slice(0, 3)
   const semana = cerradasPorDia(cifras, 7, now)
   const porPersona = enMarchaPorPersona(cifras).map((f) => ({ ...f, ...(gente.find((g) => g.id === f.persona) ?? { nombre: f.persona }), id: f.persona }))
   const antigua = marcha.filter((f) => f.minutos !== null).sort((a, b) => (b.minutos ?? 0) - (a.minutos ?? 0))[0]

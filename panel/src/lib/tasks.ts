@@ -53,6 +53,8 @@ export interface Task {
   startedAt?: string | null
   /** Qué hace ahora, en una frase de persona (lo calcula el servicio). */
   ahora?: string
+  /** Fecha del cierre (el `task.moved` a `done`); solo en las hechas. Las cifras por día salen de aquí, no de `updatedAt`. */
+  closedAt?: string | null
 }
 
 export interface Decision {

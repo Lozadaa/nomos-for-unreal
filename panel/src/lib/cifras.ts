@@ -1,7 +1,8 @@
 import type { Task } from '@/lib/tasks'
 
 /** Lo mínimo de una tarea para las cifras de Inicio; `owner` es la persona (en equipo) y `persona` la sustituye si viene. */
-export type TareaCifra = Pick<Task, 'state' | 'updatedAt'> & Partial<Pick<Task, 'owner' | 'decisionId' | 'plannedMinutes' | 'startedAt' | 'createdAt'>> & { persona?: string }
+/** Las hechas cuentan por `closedAt` (fecha del cierre), nunca por `updatedAt`: cualquier cambio posterior lo mueve. */
+export type TareaCifra = Pick<Task, 'state'> & Partial<Pick<Task, 'owner' | 'decisionId' | 'plannedMinutes' | 'startedAt' | 'createdAt' | 'updatedAt' | 'closedAt'>> & { persona?: string }
 
 const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb']
 const inicioDia = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x }
@@ -21,8 +22,8 @@ export function cerradasPorDia(tareas: TareaCifra[], dias: number, hoy: Date): {
     return { desde: d.getTime(), dia: rotuloDia(d, hoy), porPersona: {} as Record<string, number> }
   })
   for (const t of tareas) {
-    if (t.state !== 'done') continue
-    const cuando = new Date(t.updatedAt), dia = inicioDia(cuando).getTime()
+    if (t.state !== 'done' || !t.closedAt) continue
+    const cuando = new Date(t.closedAt), dia = inicioDia(cuando).getTime()
     const cubo = cubos.find((c) => c.desde === dia)
     if (cubo) cubo.porPersona[quien(t)] = (cubo.porPersona[quien(t)] ?? 0) + 1
   }

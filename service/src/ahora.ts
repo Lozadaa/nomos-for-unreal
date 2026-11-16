@@ -47,7 +47,16 @@ export function comienzos(db: DatabaseSync): Map<string, string> {
   return new Map(rows.map(r => [r.task as string, r.at as string]));
 }
 
-/** Los tres datos que el panel de product owner añade a cada tarea. */
-export function conAhora<T extends {id: string; state: string; waitReason?: string | null}>(task: T, ordenes: Map<string, {type: string; state: string}>, inicios: Map<string, string>) {
-  return {...task, startedAt: inicios.get(task.id) ?? null, ahora: ahora(task, ordenes.get(task.id))};
+/** Cuándo se cerró cada tarea: el último `task.moved` a `done` (el `updated_at` lo mueve cualquier cambio posterior). */
+export function cierres(db: DatabaseSync): Map<string, string> {
+  const rows = db.prepare(`select json_extract(payload,'$.taskId') task, max(created_at) at from events
+    where type='task.moved' and json_extract(payload,'$.state')='done' group by task`).all();
+  return new Map(rows.map(r => [r.task as string, r.at as string]));
+}
+
+/** Lo que el panel de product owner añade a cada tarea; `closedAt` solo en las hechas (sin evento, su `updatedAt`). */
+export function conAhora<T extends {id: string; state: string; updatedAt?: string; waitReason?: string | null}>(task: T, ordenes: Map<string, {type: string; state: string}>,
+  inicios: Map<string, string>, cerradas: Map<string, string> = new Map()) {
+  return {...task, startedAt: inicios.get(task.id) ?? null, ahora: ahora(task, ordenes.get(task.id)),
+    closedAt: task.state === 'done' ? cerradas.get(task.id) ?? task.updatedAt ?? null : null};
 }

@@ -21,7 +21,7 @@ const base = (path: string): unknown => {
   if (path === '/tasks') return [
     task('Salto', { startedAt: hace(40), plannedMinutes: 90, ahora: 'Compilando y comprobando' }),
     task('HUD', { state: 'preparada' }),
-    task('Estatua', { state: 'done', updatedAt: hace(1) }),
+    task('Estatua', { state: 'done', updatedAt: hace(1), closedAt: hace(1) }),
     task('Puerta', { state: 'revisando', startedAt: hace(130), plannedMinutes: 90 }),
     task('Personaje', { state: 'probando', decisionId: 'd1' }),
   ]
@@ -79,6 +79,14 @@ describe('Inicio', () => {
     render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <Inicio /> }])} />)
     await act(async () => { await refresh() })
     expect(screen.getByLabelText('Resumen')).not.toHaveTextContent('hora a la que termina')
+  })
+
+  it('«cerradas hoy» cuenta por la fecha de cierre: una cerrada hace tres días y tocada hoy no suma', async () => {
+    vi.mocked(api).mockImplementation(async (path: string) => (path === '/tasks'
+      ? [task('Salto'), task('Vieja', { state: 'done', updatedAt: hace(1), closedAt: hace(3 * 24 * 60) })] : base(path)) as never)
+    await mount()
+    // la de German (publicada hoy) sí; la vieja, no
+    expect(screen.getByLabelText('Resumen')).toHaveTextContent('1cerradas hoy')
   })
 
   it('«Te toca a ti», tabla «En marcha», «Lo último hecho» y los dos gráficos con su conclusión', async () => {

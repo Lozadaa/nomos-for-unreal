@@ -54,7 +54,8 @@ import { startRun, finishRun } from "../service/src/repo/runs.ts";
 import { acquire, listLeases } from "../service/src/leases.ts";
 import { dependencyReason } from "../service/src/scheduler-state.ts";
 import { repararAlArrancar } from "../service/src/recovery.ts";
-import { listEvents } from "../service/src/store.ts";
+import { appendEvent, listEvents } from "../service/src/store.ts";
+import { cierres, conAhora } from "../service/src/ahora.ts";
 
 test("reparar al arrancar: runs de órdenes muertas, bloqueos de terminal caída y de tareas hechas, reservas sueltas; un solo evento", () => {
   const db = openDb(":memory:");
@@ -92,6 +93,23 @@ test("reparar al arrancar: runs de órdenes muertas, bloqueos de terminal caída
     assert.equal(listEvents(db, 0).filter(e => e.type === "service.repaired").length, 1);
     assert.deepEqual(repararAlArrancar(db), { runs: 0, bloqueos: 0, reservas: 0 });
     assert.equal(listEvents(db, 0).filter(e => e.type === "service.repaired").length, 1, "sin nada que reparar no hay evento");
+  } finally { db.close(); }
+});
+
+test("reparar al arrancar no mueve la fecha de una tarea hecha (Elsefall: «7 cerradas hoy» falso) y closedAt sale del cierre", () => {
+  const db = openDb(":memory:");
+  try {
+    const hace3 = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    const done = createTask(db, { title: "Vieja", area: "ui", state: "done" });
+    db.prepare("update tasks set blocked_reason='Algo viejo',updated_at=? where id=?").run(hace3, done.id);
+    appendEvent(db, "task.moved", null, { taskId: done.id, from: "cerrando", state: "done", reason: null });
+    db.prepare("update events set created_at=? where type='task.moved'").run(hace3);
+    assert.equal(repararAlArrancar(db).bloqueos, 1);
+    assert.equal(getTask(db, done.id)!.updatedAt, hace3, "la reparación limpia el bloqueo sin tocar updated_at");
+    // aunque otra escritura la mueva, la fecha de cierre es la del task.moved a done
+    db.prepare("update tasks set updated_at=? where id=?").run(new Date().toISOString(), done.id);
+    assert.equal(conAhora(getTask(db, done.id)!, new Map(), new Map(), cierres(db)).closedAt, hace3);
+    assert.equal(conAhora(createTask(db, { title: "Abierta", area: "ui" }), new Map(), new Map(), cierres(db)).closedAt, null);
   } finally { db.close(); }
 });
 

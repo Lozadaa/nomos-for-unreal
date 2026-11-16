@@ -133,7 +133,7 @@ export function Equipo() {
   const [pidiendo, setPidiendo] = useState<{ persona: Persona; tarea: boolean } | null>(null)
   const cifras: TareaCifra[] = [
     ...tasks.filter((t) => !t.id.startsWith('tmp-')).map((t) => ({ ...t, persona: gente[0].id })),
-    ...(team?.peers ?? []).flatMap((p) => (p.done ?? []).map((d) => ({ state: 'done' as const, updatedAt: d.at, persona: p.id }))),
+    ...(team?.peers ?? []).flatMap((p) => (p.done ?? []).map((d) => ({ state: 'done' as const, closedAt: d.at, persona: p.id }))),
   ]
   const semana = cerradasPorDia(cifras, 7, new Date(now))
   return <>
