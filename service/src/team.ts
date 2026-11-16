@@ -17,8 +17,10 @@ import type { WorkerContext } from './runner.ts';
  * un archivo `equipo/<id>.json` por persona, escrito solo por su dueño (nunca hay conflicto de fusión en la rama).
  * Todo por Git de línea de órdenes y por fontanería (índice temporal, commit-tree, push): ningún checkout se toca.
  */
-export type TeamConfig = {enabled: boolean; name: string; frente: string; branch: string; pullSeconds: number};
+export type TeamConfig = {enabled: boolean; name: string; frente: string; branch: string; pullSeconds: number; github?: string};
 export type Card = {id: string; name: string; frente: string; updatedAt: string;
+  /** Usuario de GitHub: el panel pone su foto junto a sus tareas. Opcional al leer. */
+  github?: string;
   tasks: {id: string; title: string; state: string; area: string}[];
   leases: {path: string; taskId: string; until: string; at: string}[];
   decisions: {id: string; title: string}[];
@@ -35,7 +37,8 @@ export function teamConfig(dataDir: string): TeamConfig | null {
   let team: Partial<TeamConfig> | undefined;
   try { team = (readConfig(dataDir) as {team?: Partial<TeamConfig>}).team; } catch { return null; }
   if (!team?.enabled) return null;
-  return {enabled: true, name: team.name ?? 'Yo', frente: team.frente ?? '', branch: team.branch ?? 'nomos/equipo', pullSeconds: team.pullSeconds ?? 60};
+  return {enabled: true, name: team.name ?? 'Yo', frente: team.frente ?? '', branch: team.branch ?? 'nomos/equipo', pullSeconds: team.pullSeconds ?? 60,
+    ...(team.github ? {github: team.github} : {})};
 }
 /** Identidad por persona y clon (no por máquina). */
 export function identity(dataDir: string): {id: string} {
@@ -135,7 +138,7 @@ export function myCard(db: DatabaseSync, dataDir: string, now = new Date(), main
   const done = db.prepare(`select t.id,t.title,t.updated_at at,coalesce((select r.summary from runs r where r.task_id=t.id and r.state='done'
     and r.role not in ('revisor','qa') and r.provider not in ('unreal','nomos') order by r.rowid desc limit 1),'') summary
     from tasks t where t.state='done' order by t.updated_at desc limit 5`).all() as NonNullable<Card['done']>;
-  return {id, name: team?.name ?? 'Yo', frente: team?.frente ?? '', updatedAt: now.toISOString(), tasks, leases, decisions, build: approvedBuild(db, dataDir), requests,
+  return {id, name: team?.name ?? 'Yo', frente: team?.frente ?? '', ...(team?.github ? {github: team.github} : {}), updatedAt: now.toISOString(), tasks, leases, decisions, build: approvedBuild(db, dataDir), requests,
     done: done.map(d => ({id: d.id, title: d.title, summary: d.summary, at: d.at})), main};
 }
 /** Hito 29 T2: la última build estampada con un «Aprobar» del usuario posterior. */
@@ -311,7 +314,7 @@ export function similarPeerTask(db: DatabaseSync, title: string): {name: string;
   return null;
 }
 
-const usage = 'Uso: nomos team init --name N --frente F|status [--texto]|frente F|leave|ask --to PERSONA TEXTO; nomos equipo';
+const usage = 'Uso: nomos team init --name N --frente F [--github USUARIO]|status [--texto]|frente F|leave|ask --to PERSONA TEXTO; nomos equipo';
 /** `nomos team …`: init, status, frente, leave sin servicio; ask lo deja en el servicio (va en mi tarjeta). */
 export async function teamCli(argv: string[], open: (dataDir: string) => DatabaseSync): Promise<boolean> {
   const first = argv.find((a, i) => !a.startsWith('--') && !['--data', '--port', '--session'].includes(argv[i - 1]));
@@ -320,7 +323,7 @@ export async function teamCli(argv: string[], open: (dataDir: string) => Databas
   const at = argv.indexOf(first), args = first === 'equipo' ? [...argv.slice(0, at), 'team', 'status', ...argv.slice(at + 1), '--texto'] : argv;
   const {parseArgs} = await import('node:util');
   const {values, positionals} = parseArgs({args, allowPositionals: true,
-    options: {data: {type: 'string', default: '.nomos'}, name: {type: 'string'}, frente: {type: 'string'}, to: {type: 'string'}, title: {type: 'string'}, texto: {type: 'boolean'}}});
+    options: {data: {type: 'string', default: '.nomos'}, name: {type: 'string'}, frente: {type: 'string'}, to: {type: 'string'}, title: {type: 'string'}, texto: {type: 'boolean'}, github: {type: 'string'}}});
   if (positionals[0] !== 'team') return false;
   const [, action, ...rest] = positionals, dataDir = values.data!, projectDir = dirname(dataDir), file = join(dataDir, 'config.json');
   const config = () => existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
@@ -336,7 +339,10 @@ export async function teamCli(argv: string[], open: (dataDir: string) => Databas
   if (action === 'init' || action === 'frente') {
     const frente = (action === 'frente' ? rest.join(' ') : values.frente)?.trim();
     if (!frente || action === 'init' && !values.name?.trim()) throw new Error(usage);
-    save(action === 'init' ? {enabled: true, name: values.name!.trim(), frente} : {frente});
+    // el usuario de GitHub solo da la foto del panel: letras, números y guiones
+    const github = values.github?.trim();
+    if (github !== undefined && !/^[a-z\d](?:[a-z\d-]{0,38})$/i.test(github)) throw new Error(usage);
+    save(action === 'init' ? {enabled: true, name: values.name!.trim(), frente, ...(github ? {github} : {})} : {frente});
   } else if (action === 'leave') {
     const team = teamConfig(dataDir);
     if (team) await publishCard(projectDir, dataDir, identity(dataDir).id, null, team.branch);
@@ -364,7 +370,7 @@ export async function teamCli(argv: string[], open: (dataDir: string) => Databas
     }
     const shared = (others.length > 0) || !!team;
     const taken = team ? others.filter(p => p.frente.toLowerCase() === team.frente.toLowerCase()).map(p => p.name) : [];
-    print({enabled: !!team, remote: cards !== null, shared, me: team ? {id: me, name: team.name, frente: team.frente} : null,
+    print({enabled: !!team, remote: cards !== null, shared, me: team ? {id: me, name: team.name, frente: team.frente, ...(team.github ? {github: team.github} : {})} : null,
       peers: others.map(p => ({name: p.name, frente: p.frente, present: p.present, tasks: p.tasks.length, leases: p.leases.map(l => l.path), build: p.build?.commit ?? null})),
       ...(taken.length ? {aviso: `El frente «${team!.frente}» ya lo tiene ${taken.join(' y ')}; lo compartís.`} : {})});
   } finally { db.close(); }

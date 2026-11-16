@@ -10,7 +10,7 @@ export async function team({db, req, res, url, dataDir}: Context): Promise<boole
     const config = dataDir ? teamConfig(dataDir) : null;
     // jam: cuántos commits va cada uno por detrás de origin/main (lo último traído), para «N atrás» junto a su commit
     const peers = listPeers(db), behind = config ? await behindCounts(dataDir!, dirname(dataDir!), peers) : {};
-    json(res, 200, {me: config ? {id: identity(dataDir!).id, name: config.name, frente: config.frente} : null,
+    json(res, 200, {me: config ? {id: identity(dataDir!).id, name: config.name, frente: config.frente, ...(config.github ? {github: config.github} : {})} : null,
       peers: peers.map(p => ({...p, behind: behind[p.id] ?? null}))});
     return true;
   }

@@ -11,6 +11,7 @@ import { taskFailures } from '../failure-kind.ts';
 import { linkedMessage } from '../chat.ts';
 import { holdTask, withHold } from '../hold.ts';
 import { identity, teamConfig } from '../team.ts';
+import { comienzos, conAhora, ultimasOrdenes } from '../ahora.ts';
 
 export async function tasks({db, req, res, url, dataDir}: Context): Promise<boolean> {
   const checks = /^\/tasks\/([^/]+)\/checks$/.exec(url.pathname);
@@ -29,7 +30,7 @@ export async function tasks({db, req, res, url, dataDir}: Context): Promise<bool
   if (req.method === 'GET' && match) {
     const task = requireTask(db, id(match[1])), failure = taskFailures(db).get(task.id);
     json(res, 200, {
-      task: withHold(db, failure ? {...task, failure} : task),
+      task: conAhora(withHold(db, failure ? {...task, failure} : task), ultimasOrdenes(db), comienzos(db)),
       runs: filtered(db, 'runs', {taskId: task.id}),
       events: eventsOf(db, 'taskId', task.id),
       artifacts: filtered(db, 'artifacts', {taskId: task.id}),
@@ -58,11 +59,12 @@ export async function tasks({db, req, res, url, dataDir}: Context): Promise<bool
   if (url.pathname !== '/tasks') return false;
   if (req.method === 'GET') {
     // hito 7: el estado de fallo (conexión, ejecución, cancelación, capacidad) viaja con la tarea
-    const failures = taskFailures(db);
+    // panel de product owner: cuándo empezó su implementación y qué hace ahora, en una frase
+    const failures = taskFailures(db), ordenes = ultimasOrdenes(db), inicios = comienzos(db);
     json(res, 200, listTasks(db, {
       area: choice(url.searchParams.get('area'), areas),
       state: choice(url.searchParams.get('state'), states)
-    }).map(task => withHold(db, failures.has(task.id) ? {...task, failure: failures.get(task.id)} : task)));
+    }).map(task => conAhora(withHold(db, failures.has(task.id) ? {...task, failure: failures.get(task.id)} : task), ordenes, inicios)));
     return true;
   }
   if (req.method !== 'POST') return false;
@@ -76,6 +78,7 @@ export async function tasks({db, req, res, url, dataDir}: Context): Promise<bool
     || data.assigneeProvider!==undefined && !['codex','claude','opencode'].includes(data.assigneeProvider as string))
     throw new Error('invalid_worker_payload');
   if (data.priority !== undefined && !Number.isSafeInteger(data.priority)) throw new Error('invalid_priority');
+  if (data.plannedMinutes !== undefined && !(Number.isSafeInteger(data.plannedMinutes) && (data.plannedMinutes as number) > 0)) throw new Error('invalid_planned_minutes');
   // hito 29: en equipo la tarea lleva su dueño (el título parecido a uno de un peer se pregunta al prepararla, en /spec)
   const team = dataDir ? teamConfig(dataDir) : null;
   const task = createTask(db, {
@@ -85,6 +88,7 @@ export async function tasks({db, req, res, url, dataDir}: Context): Promise<bool
     scope: data.scope === undefined ? [] : normalizedPaths(data.scope),
     leases: data.leases === undefined ? [] : normalizedPaths(data.leases),
     ...(data.priority === undefined ? {} : {priority: data.priority as number}),
+    ...(data.plannedMinutes === undefined ? {} : {plannedMinutes: data.plannedMinutes as number}),
     ...(team ? {owner: identity(dataDir!).id} : {})
   }, linkedMessage(db, data.messageId));
   json(res, 201, task);

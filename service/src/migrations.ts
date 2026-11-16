@@ -124,6 +124,13 @@ export function migratePriority(db: DatabaseSync): void {
     if (!db.prepare('pragma table_info(tasks)').all().some(row => row.name === 'priority'))
       db.exec('alter table tasks add column priority integer not null default 0');
   });
+  migratePlannedMinutes(db);
+}
+
+/** Panel de product owner: minutos previstos al crear la tarea (nula = sin previsión). Va con la prioridad: los dos planifican. */
+export function migratePlannedMinutes(db: DatabaseSync): void {
+  if (!db.prepare('pragma table_info(tasks)').all().some(row => row.name === 'planned_minutes'))
+    db.exec('alter table tasks add column planned_minutes integer');
 }
 
 /** Hito 21: espera deliberada del director sobre una tarea (JSON, ver hold.ts). */
