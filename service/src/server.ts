@@ -34,6 +34,7 @@ import { createClosingHandlers } from './handlers/closing.ts';
 import { recoverMeshy } from './handlers/asset-meshy.ts';
 import { meshyAccounts } from './adapters/meshy-accounts.ts';
 import { diskOf } from './retention.ts';
+import { repararAlArrancar } from './recovery.ts';
 import { writeAtomic } from './atomic.ts';
 import { pendingCount } from './approvals.ts';
 import { listPeers, syncTeam } from './team.ts';
@@ -193,6 +194,8 @@ export async function start(opts: { dataDir: string; port?: number; webDir?: str
     appendEvent(db,'meshy.recover_failed',null,{reason:error instanceof Error ? error.message : String(error)}));
   runner=startRunner(db,opts.runner?.handlers ?? {...createWorkerHandlers(),...createAssetHandlers(),...createCheckHandlers(),...createClosingHandlers()},
     {...opts.runner,context:{dataDir:opts.dataDir,...opts.runner?.context}});
+  // siempre levantado: startRunner ya pasó recoverCommands; ahora lo que dejó la caída (runs, bloqueos, reservas)
+  try { repararAlArrancar(db); } catch (error) { writeLog(opts.dataDir, {event: 'repair.error', reason: error instanceof Error ? error.message : String(error)}); }
   // hito 23: un juego sin grafo lo crea en segundo plano (comando graph.update)
   if(!opts.runner?.handlers && !existsSync(join(dirname(opts.dataDir),"graphify-out"))) try { queueGraph(db,opts.dataDir); } catch { /* sin grafo el servicio sigue */ }
   // chat en vivo: leído y sin respuesta en 3 min → director.typing_timeout (el panel dice «sigue trabajando»)

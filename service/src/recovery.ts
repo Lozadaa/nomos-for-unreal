@@ -69,3 +69,29 @@ export function recoverCommands(db: DatabaseSync, opts: {owner?: string; now?: D
     }
   });
 }
+
+export const restartCause = 'El servicio se reinició';
+/**
+ * Siempre levantado: al arrancar, tras `recoverCommands`, se limpia lo que dejó la caída (Elsefall, nov 2026): runs de
+ * órdenes que ya no corren, bloqueos «Terminal proc … cerrado» sin worker vivo, bloqueos en tareas ya hechas (frenaban a sus
+ * dependientes con «Depende de … (bloqueada)») y reservas de runs que ya no corren. Un solo `service.repaired` si hubo algo.
+ */
+export function repararAlArrancar(db: DatabaseSync, opts: {now?: Date} = {}): {runs: number; bloqueos: number; reservas: number} {
+  const now = (opts.now ?? new Date()).toISOString();
+  return transaction(db, () => {
+    const orphanRuns = db.prepare(`select r.id from runs r left join commands c on c.id=json_extract(r.metadata,'$.commandId')
+      where r.state='running' and json_extract(r.metadata,'$.commandId') is not null and (c.id is null or c.state='failed')`).all();
+    for (const row of orphanRuns) {
+      for (const t of filtered<TestRun>(db, 'test_runs', {runId: row.id as string, result: 'running'})) updateTestRun(db, t.id, {result: 'failed'});
+      finishRun(db, row.id as string, 'failed', restartCause);
+    }
+    const bloqueos = db.prepare(`update tasks set blocked_reason=null,updated_at=? where blocked_reason is not null and (state='done'
+      or blocked_reason like 'orca: cli_error: Terminal proc%' and not exists(select 1 from runs where runs.task_id=tasks.id and runs.state='running'))`)
+      .run(now).changes;
+    // solo las de una run que ya terminó: un lote de FASTVFX reserva con su propio id desde otro proceso
+    const reservas = db.prepare(`delete from leases where exists(select 1 from runs where runs.id=leases.run_id and runs.state!='running')`).run().changes;
+    const result = {runs: orphanRuns.length, bloqueos: Number(bloqueos), reservas: Number(reservas)};
+    if (result.runs || result.bloqueos || result.reservas) appendEvent(db, 'service.repaired', null, result);
+    return result;
+  });
+}

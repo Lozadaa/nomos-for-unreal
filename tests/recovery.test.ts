@@ -45,3 +45,63 @@ test("stop cierra SSE y dos arranques simultáneos comparten servicio", { timeou
   while (!(await reader.read()).done) { /* consumir director.stopped antes del EOF */ }
   assert.equal(readServiceInfo(dataDir), null);
 });
+
+// ── siempre levantado: reparación al arrancar ─────────────────────────────────────────────────────────────────────────
+import { openDb } from "../service/src/db.ts";
+import { enqueue, claim, fail } from "../service/src/commands.ts";
+import { createTask, getTask } from "../service/src/repo/tasks.ts";
+import { startRun, finishRun } from "../service/src/repo/runs.ts";
+import { acquire, listLeases } from "../service/src/leases.ts";
+import { dependencyReason } from "../service/src/scheduler-state.ts";
+import { repararAlArrancar } from "../service/src/recovery.ts";
+import { listEvents } from "../service/src/store.ts";
+
+test("reparar al arrancar: runs de órdenes muertas, bloqueos de terminal caída y de tareas hechas, reservas sueltas; un solo evento", () => {
+  const db = openDb(":memory:");
+  try {
+    const task = createTask(db, { title: "R87", area: "ui", state: "probando" });
+    // run de una orden que ya no existe y otra de una orden fallida
+    const lost = startRun(db, { taskId: task.id, role: "qa", provider: "unreal", metadata: { commandId: "no-existe" } });
+    const command = enqueue(db, "checks.run", { taskId: task.id }, "c1"); claim(db, "runner:1:x"); fail(db, command.id, "x", { retry: false });
+    const failed = startRun(db, { taskId: task.id, role: "qa", provider: "unreal", metadata: { commandId: command.id } });
+    const live = enqueue(db, "integrate.run", { taskId: task.id }, "c2");
+    const kept = startRun(db, { taskId: task.id, role: "integrador", provider: "nomos", metadata: { commandId: live.id } });
+    // tarea con «Terminal proc … cerrado» y sin runs vivas de esa tarea
+    const orphan = createTask(db, { title: "R92", area: "ui", state: "implementando" });
+    db.prepare("update tasks set blocked_reason=? where id=?").run("orca: cli_error: Terminal proc:abc cerrado o desconocido", orphan.id);
+    // tarea hecha con bloqueo y una dependiente
+    const done = createTask(db, { title: "R98", area: "ui", state: "done" });
+    db.prepare("update tasks set blocked_reason='Algo viejo' where id=?").run(done.id);
+    const child = createTask(db, { title: "R99", area: "ui", dependsOn: [done.id] });
+    assert.equal(dependencyReason(db, getTask(db, child.id)!), "Depende de R98 (bloqueada)");
+    // reserva de una run terminada (finishRun suelta; se simula la que dejó la caída)
+    const old = startRun(db, { taskId: orphan.id, role: "implementacion", provider: "claude" });
+    finishRun(db, old.id, "failed", "caída");
+    acquire(db, old.id, orphan.id, ["Content/HUD"]);
+    acquire(db, kept.id, task.id, ["integration/Juego"]);
+
+    assert.deepEqual(repararAlArrancar(db), { runs: 2, bloqueos: 2, reservas: 1 });
+    const state = (id: string) => (db.prepare("select state,summary from runs where id=?").get(id) as { state: string; summary: string });
+    assert.deepEqual({ ...state(lost.id) }, { state: "failed", summary: "El servicio se reinició" });
+    assert.equal(state(failed.id).state, "failed");
+    assert.equal(state(kept.id).state, "running", "la orden sigue pendiente: su run no se toca");
+    assert.equal(getTask(db, orphan.id)!.blockedReason, null, "vuelve a ser elegible para worker.recover");
+    assert.equal(getTask(db, done.id)!.blockedReason, null);
+    assert.equal(dependencyReason(db, getTask(db, child.id)!), null);
+    assert.deepEqual(listLeases(db).map(l => l.path), ["integration/Juego"]);
+    assert.equal(listEvents(db, 0).filter(e => e.type === "service.repaired").length, 1);
+    assert.deepEqual(repararAlArrancar(db), { runs: 0, bloqueos: 0, reservas: 0 });
+    assert.equal(listEvents(db, 0).filter(e => e.type === "service.repaired").length, 1, "sin nada que reparar no hay evento");
+  } finally { db.close(); }
+});
+
+test("reparar al arrancar: un bloqueo de terminal con un worker vivo en la tarea se queda", () => {
+  const db = openDb(":memory:");
+  try {
+    const task = createTask(db, { title: "Viva", area: "ui", state: "implementando" });
+    db.prepare("update tasks set blocked_reason=? where id=?").run("orca: cli_error: Terminal proc:abc cerrado", task.id);
+    startRun(db, { taskId: task.id, role: "implementacion", provider: "claude" });
+    assert.equal(repararAlArrancar(db).bloqueos, 0);
+    assert.match(getTask(db, task.id)!.blockedReason!, /Terminal proc/);
+  } finally { db.close(); }
+});
