@@ -19,3 +19,8 @@ process.env.NOMOS_LEAN ??= 'off';
 process.env.NOMOS_RAPIDO_DEFAULT ??= 'off';
 // jam-meshy: ninguna prueba lee ni descifra las cuentas reales de Meshy (%USERPROFILE%\.nomos\meshy-claves.json)
 process.env.NOMOS_MESHY_CLAVES ??= join(tmpdir(), 'nomos-sin-claves-meshy.json');
+// menos vueltas: líneas base apagadas, comprobación visual repetida y hallazgos con cita son los valores nuevos (tienen
+// su prueba, revision-sin-vueltas.test.ts); la suite sigue midiendo lo de antes salvo que la prueba lo pida
+process.env.NOMOS_BASELINE_DEFAULT ??= 'compartida';
+process.env.NOMOS_RETRY_VISUAL_DEFAULT ??= 'off';
+process.env.NOMOS_CITAS_DEFAULT ??= 'off';

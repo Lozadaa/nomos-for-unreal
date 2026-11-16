@@ -50,6 +50,21 @@ const extraSkills = (task: Task, run: Run, rules: BriefRules) => {
 
 ` : '';
 };
+/** Menos vueltas: el revisor recibe las reglas del proyecto (`CLAUDE.md` del juego) y cita el criterio de cada hallazgo. */
+export function reviewerBriefRules(projectDir: string): string {
+  const file = join(projectDir, 'CLAUDE.md'), max = 12_000;
+  const rules = existsSync(file) ? readFileSync(file, 'utf8').trim() : '';
+  return (rules ? `## Reglas del proyecto (CLAUDE.md del juego)\n\n${rules.length > max ? `${rules.slice(0, max)}\n… (sigue en ${file})` : rules}\n\n` : '')
+    + `## Cada hallazgo cita lo que incumple\n\nCada finding lleva "criterio": el criterio de aceptación, la línea de la especificación o la regla `
+    + `del proyecto que incumple, citada (p. ej. "criterio":"Criterio 2: el rival cae al tercer golpe"). Un hallazgo sin "criterio" se `
+    + `registra como observación y no devuelve la tarea; uno que contradice la especificación o las reglas tampoco.\n\n`;
+}
+type Hallazgo = {file: string; line: number; severity: string; note: string; criterio?: unknown};
+/** El hallazgo cita un criterio: campo `criterio` con texto, o la nota empieza por «Criterio …:». */
+export const citaCriterio = (f: Hallazgo) => typeof f.criterio === 'string' && !!f.criterio.trim() || /^\s*criterio\b[^:]{0,60}:/i.test(f.note);
+export function splitFindings<T extends Hallazgo>(findings: T[]): {bloquean: T[]; observaciones: T[]} {
+  return {bloquean: findings.filter(citaCriterio), observaciones: findings.filter(f => !citaCriterio(f))};
+}
 /** Jam vista: Candela B salió ilegible y nadie miró la imagen; el revisor recibe las tres capturas del modo demo. */
 /** Menos vueltas: primero las de la carpeta de la tarea (`docs/capturas/<id>/`); si no hay, las sueltas de antes. */
 export function capturasBrief(tree: string, taskId?: string): string {

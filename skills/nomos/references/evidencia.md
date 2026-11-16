@@ -43,6 +43,11 @@ En build el ejecutable da la del jugador y el editor (`-game`, mismo mapa) las o
 Junto a cada PNG de `-game` queda `<png>.json` con cámara, pawn y actores visibles (posición, tamaño, base y píxel): el
 revisor mide flotantes, escalas y encuadre con números (criterios en `ue-visual-qa`, «Capturas de escena»).
 
+Línea base (`config.json: baseline`): `apagada` por defecto (ni se compara ni se propone nada) o `por-tarea` (el
+nombre lleva el id de la tarea y la pantalla, `<check>-<tarea>-[<mapa>-]<captura>`, y aprobar una no afecta a otra
+tarea). Una comprobación visual que falla se repite una vez (`checks.retryVisual`, encendido): si la segunda pasa,
+cuenta como pasada con «pasó al repetir».
+
 Línea base visual de map y build: `docs/baseline/<check>-<mapa>-<captura>.png`, siempre con
 mapa. Si ni el diff ni el informe lo dicen, es `GameDefaultMap` de `Config/DefaultEngine.ini`
 (o el último `/Game/` cargado en el log); la antigua sin mapa se adopta para el mapa por

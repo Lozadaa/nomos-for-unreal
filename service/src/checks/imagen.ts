@@ -13,7 +13,7 @@ export const imagenScript = () => join(nomosSkills, 'ue-oficio', 'scripts', 'rev
  * puerta miraba la imagen. Juego en `-game` con el editor (el Shipping no tiene Python para el JSON de escena) y su modo demo,
  * tres capturas y `revisar_imagen.py`. Solo en la tarea que empaqueta, tras compilar.
  */
-export const imagenCheck: Executor = async (ctx, {project, dir}, deps) => {
+export const imagenCheck: Executor = async (ctx, {project, dir, task}, deps) => {
   const script = deps.imagenScript ?? imagenScript();
   if (!existsSync(script)) return {result: 'unavailable', log: '', summary: [`Falta ${script}: reinstala las skills de Nomos`]};
   const demo = demoConfig(readConfig(ctx.dataDir), project.name), out = join(dir, 'capturas');
@@ -24,7 +24,9 @@ export const imagenCheck: Executor = async (ctx, {project, dir}, deps) => {
   const shots = ['inicio', 'mitad', 'final'].map(n => join(out, `${n}.png`));
   const artifacts = shots.filter(p => existsSync(p)).map(path => ({kind: 'screenshot' as const, path, provenance: {demo: true}}));
   const [bin, ...pre] = pythonBin();
-  const {exitCode, log} = await runLogged(bin, [...pre, script, out].map(quote), {timeoutMs: 120_000});
+  // menos vueltas: `## Zonas oscuras` en la spec = la oscuridad es a propósito; el «negro > 35 %» queda como aviso
+  const oscuras = /^##\s*Zonas oscuras\b/im.test(task.spec ?? '');
+  const {exitCode, log} = await runLogged(bin, [...pre, script, out, ...(oscuras ? ['--zonas-oscuras'] : [])].map(quote), {timeoutMs: 120_000});
   const lines = log.split(/\r?\n/).filter(l => /^(FALLO|AVISO) /.test(l));
   if (exitCode === 3) return {result: 'unavailable', log, summary: ['Falta Pillow para medir las capturas: pip install pillow']};
   if (exitCode === 0) return {result: 'passed', log, artifacts, summary: ['Las tres capturas del modo demo se leen', ...lines]};

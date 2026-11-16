@@ -19,7 +19,9 @@ import { attribute } from '../attribution.ts';
 import { relayStep, replaceWorker } from './worker-relay.ts';
 import { workerFailure } from './worker-failure.ts';
 import { processPrefix } from '../adapters/process-terminal.ts';
-import { readConfig, silentMinutes } from '../config.ts';
+import { citasRevisor, readConfig, silentMinutes } from '../config.ts';
+import { splitFindings } from '../brief.ts';
+import type { Marker } from './worker-markers.ts';
 import { probeMachine } from '../machine.ts';
 import { entregaImplicita } from './worker-deliver.ts';
 import { transcriptDir } from '../transcript.ts';
@@ -181,10 +183,21 @@ export const workerPoll: Handler=async (cmd,ctx)=>{
   });
   inbox.consume();
   if(restart) return endedThreeTimes(ctx,run);
-  if(review) await finishReview(ctx,run,review);
+  if(review) await finishReview(ctx,run,citedOnly(ctx,run,review));
   if(!finished) await silenceStep(ctx,requireRun(db,run.id));
   if(finished && doneCommit) await autoReview(ctx,run,doneCommit);
 };
+type Review=Extract<Marker,{kind:'REVIEW'}>;
+/** Menos vueltas: en la revisión de código, un hallazgo sin `criterio` citado es observación: queda registrado
+ *  (`review.observations`) y no devuelve la tarea; si no queda ningún hallazgo con cita, la revisión cuenta como aprobada.
+ *  No aplica al QA visual ni al juez de arte, que ya juzgan contra su propia lista. */
+function citedOnly(ctx:WorkerContext,run:Run,review:Review):Review {
+  if(run.metadata.qa || run.metadata.arte || !citasRevisor(readConfig(ctx.dataDir))) return review;
+  const {bloquean,observaciones}=splitFindings(review.findings);
+  if(!observaciones.length) return review;
+  appendEvent(ctx.db,'review.observations',null,{taskId:run.taskId,runId:run.id,findings:observaciones});
+  return review.approved || !bloquean.length ? {...review,approved:true} : {...review,findings:bloquean};
+}
 /** Menos vueltas: lo commiteado cuenta como entrega sin marcador (la Decisión del plazo, «Aceptar lo que hay»). Como un
  *  NOMOS_DONE: la tarea pasa a revisión (o a su QA de UI) y se pide la revisión sola. */
 export async function deliverImplicitly(ctx:WorkerContext,run:Run,implicit:{commit?:string;asunto?:string}):Promise<void> {

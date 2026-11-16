@@ -16,11 +16,29 @@ import { dependencyReason } from '../scheduler-state.ts';
 import { limits, readConfig } from '../config.ts';
 import { deliver } from './worker-deliver.ts';
 import { reconcileTask } from './reconcile.ts';
+import type { WorkerContext } from '../runner.ts';
+import { listArtifacts } from '../repo/artifacts.ts';
+import { cppEnVerde, createAdjustment } from './continue.ts';
+import { afterApproval } from './review-finish.ts';
 
 export const acceptOption={id:'aceptar',label:'Aceptar y seguir',description:'Dar por buena la implementación con los hallazgos anotados y seguir hacia la integración'};
 /** Cada «Revisar» elegido en una Decisión del máximo permite una corrección más a esa tarea (no toca `limits.corrections`). */
 export const correctionsGranted=(db:DatabaseSync,taskId:string)=>new Set(filtered<Decision>(db,'decisions',{taskId,state:'resolved'})
   .filter(d=>d.chosenOptionId==='review').flatMap(d=>d.evidence.filter(e=>e.kind==='gate:corrections').map(e=>e.ref))).size;
+/** Al tope de vueltas con la compilación en verde: aceptada con lo pendiente anotado y el ajuste creado (sin Decisión). */
+export function acceptAtRounds(ctx:WorkerContext,taskId:string,runId:string,text:string,key:string) {
+  const {db}=ctx,pendientes=text.split(/\r?\n/).filter(l=>l.trim() && !/^Correcciones de revisión:\s*$/.test(l.trim()));
+  const capturas=listArtifacts(db,{taskId,kind:'screenshot'}).map(a=>a.path).slice(-6);
+  const ajuste=transaction(db,()=>{
+    db.prepare('update tasks set review_approved=1,updated_at=? where id=?').run(new Date().toISOString(),taskId);
+    if (requireTask(db,taskId).state==='implementando') moveTask(db,taskId,'revisando','Aceptada al tope de vueltas');
+    appendEvent(db,'review.accepted_with_findings',null,{taskId,runId,findings:text,auto:'rounds'});
+    const child=createAdjustment(db,taskId,pendientes,capturas);
+    afterApproval(ctx,taskId,runId,`checks:tope:${key}`);
+    return child;
+  });
+  return {acceptedAtRounds:true,...(ajuste ? {adjustmentTaskId:ajuste.id} : {})};
+}
 /** La run de responsable que continúa a `run` en su tarea (posterior y viva o entregada), si la hay. */
 function successor(db:DatabaseSync,run:Run):Run|undefined {
   return filtered<Run>(db,'runs',{taskId:run.taskId}).filter(r=>r.role===run.role && r.id!==run.id && r.startedAt>=run.startedAt
@@ -51,8 +69,12 @@ export const workerSend: Handler=async (cmd,ctx)=>{
   // las pasadas del juez de arte (2026-11-11) tampoco: tienen su propio tope, limits.arte
   const correction=run.state==='done',cuenta=correction && payload.cierre!==true && payload.arte!==true,max=limit+correctionsGranted(db,task.id);
   if (cuenta && count>=max) {
-    // experimento metras 2026-11-08: tras hallazgos de la revisión de código se puede aceptar lo hecho (con ellos anotados) y seguir
+    // menos vueltas (128 Decisiones «Máximo de correcciones» en Elsefall): al tope, si compila, se acepta con los hallazgos
+    // anotados, sigue hacia la integración y lo pendiente nace como «Ajuste: <título>»; solo si no compila se pregunta
+    // (solo hallazgos de revisión: un fallo de comprobación no se integra aceptándolo, la puerta de pruebas lo pararía)
     const findings=/^Correcciones de revisión:/.test(payload.text ?? '');
+    if (findings && cppEnVerde(db,task.id)) return acceptAtRounds(ctx,task.id,run.id,payload.text,`${run.id}:${count}`);
+    // experimento metras 2026-11-08: tras hallazgos de la revisión de código se puede aceptar lo hecho (con ellos anotados) y seguir
     decisionGate(ctx,task,'corrections',limit===3 ? 'Máximo de tres correcciones alcanzado' : `Máximo de ${limit} correcciones alcanzado`,
       {runId:run.id,correctionCount:count},[{id:'review',label:'Revisar',description:'Permitir una corrección más y enviarla'},
         ...(findings ? [acceptOption] : []),{id:'cancel',label:'Cancelar',description:'No enviar más correcciones'}],false);

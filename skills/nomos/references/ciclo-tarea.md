@@ -121,8 +121,16 @@ blockedReason; `esperando_worker` es latestStatus/metadata, no un estado Task nu
    Envía `nomos worker send RUN --file .nomos/correcciones/RUN/1.md --idempotency-key correccion-RUN-1`.
    Guarda la clave, commandId y contador. Ante respuesta incierta, consulta el comando
    y repite la misma clave si procede; no fabriques otro envío.
-5. Después de tres correcciones, si sigue sin cumplir, abre Decisión antes de una
-   cuarta. No arranques otro worker ni cambies responsable para eludir el límite.
+5. Tope de vueltas: `limits.rounds` (por defecto el de `limits.corrections`: 1 en modo rápido) cuenta correcciones y
+   QA de UI. Al llegarlo, si la última comprobación `cpp` pasó, Nomos acepta con los hallazgos anotados, integra y crea
+   sola la tarea hija «Ajuste: <título>» (pendiente) con lo que falta y sus capturas; solo si no compila abre la
+   Decisión «Máximo de correcciones». No arranques otro worker ni cambies responsable para eludir el tope.
+6. Lo que Nomos hace solo, sin devolver la tarea: fusiona main en la rama antes de revisar (solo vuelve al worker con
+   la lista si choca código); une `docs/hecho.md` y toma la captura de la tarea en conflicto; repite una vez una
+   comprobación `imagen` o `umg` que falla («pasó al repetir»); un turno que acaba sin NOMOS_DONE con commits nuevos,
+   árbol limpio y (si toca `Source/`) compilado cuenta como entrega; a los `limits.taskMinutes` (90) le pide «entrega
+   ya» y al doble abre Decisión con «Aceptar lo que hay». Cuando nada de eso basta: `nomos task integrar-a-mano TAREA`
+   (fusiona main, compila, integra y cierra por las vías del servicio; se niega con un run u orden viva).
 
 Orca sin responder con la run en marcha (se actualiza, se reinicia): la run sigue y la tarjeta dice
 «Orca no responde desde hace N min»; no la reconcilies ni arranques otro worker. Solo tras

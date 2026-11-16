@@ -9,13 +9,26 @@ import { reviewTarget, reviewSnapshot, reviewCurrent } from '../review.ts';
 import { startWorker } from './worker-start.ts';
 import { appendEvent } from '../store.ts';
 import { updateRun } from '../repo/worker.ts';
-import { capturasBrief, workerSkillsBrief } from '../brief.ts';
+import { capturasBrief, reviewerBriefRules, workerSkillsBrief } from '../brief.ts';
 import { skillsForRole } from '../skills.ts';
 import { qaBrief } from './ui-cycle.ts';
 import { arteBrief } from '../checks/arte.ts';
 import { askMerge } from '../main-base.ts';
 
+/** Menos vueltas (47 `review.start` fallidos en Elsefall): una instantánea o un objetivo de revisión inválidos se reintentan
+ *  una vez, regenerando la instantánea al volver a entrar, antes de fallar. */
 export const reviewStart:Handler=async(cmd,ctx)=>{
+  try { return await startReview(cmd,ctx); }
+  catch(error) {
+    const message=error instanceof Error ? error.message : String(error),payload=cmd.payload as any;
+    if(!/^invalid_review_(snapshot|target)$/.test(message) || payload.snapshotRetry) throw error;
+    payload.snapshotRetry=true;
+    ctx.db.prepare('update commands set payload=?,updated_at=? where id=?').run(JSON.stringify(payload),new Date().toISOString(),cmd.id);
+    appendEvent(ctx.db,'review.snapshot_retry',null,{commandId:cmd.id,taskId:payload.taskId,reason:message});
+    return {deferred:true,reason:`Revisión: ${message}; se reintenta una vez`,delayMs:10_000};
+  }
+};
+const startReview:Handler=async(cmd,ctx)=>{
   const payload=cmd.payload as any;
   // QA visual (hito 5): un run revisor más, con las capturas de ui.cycle y sin aprobar el código
   const qa=payload.qa && typeof payload.qa.testRunId==='string' ? {testRunId:payload.qa.testRunId as string} : undefined;
@@ -53,7 +66,8 @@ export const reviewStart:Handler=async(cmd,ctx)=>{
       if(qa) {updateRun(ctx.db,run.id,{qa});return qaBrief(ctx,task,run,snapshot,qa.testRunId,path);}
       return `# Revisión independiente\n\nSolo inspección: no modificar la implementación, crear commits ni hacer merge.\n\n`
         +workerSkillsBrief(run)
-        +`## Encargo\n${task.spec}\n\n## Criterios de aceptación\n${task.acceptance.map(s=>'- '+s).join('\n')}\n\n`
+        +`## Encargo\n${task.spec}\n\n## Criterios de aceptación\n${task.acceptance.map((s,i)=>`${i+1}. ${s}`).join('\n')}\n\n`
+        +reviewerBriefRules(ctx.projectDir)
         +`Inspecciona .nomos-review/diff.patch (cambios desde la base) y el contexto de este árbol.\n`
         +`Implementación: ${snapshot.commit}. Generación: ${snapshot.generation}.\n`
         +`Termina fuera de bloques de código con una línea: NOMOS_REVIEW {"approved":true,"findings":[]}\n`

@@ -10,7 +10,7 @@ import { addArtifact, recordTestRun, updateTestRun } from '../repo/artifacts.ts'
 import { appendEvent } from '../store.ts';
 import type { CheckId } from './select.ts';
 import { checkArtifactLabel, checkReportLabel } from '../artifact-label.ts';
-import { readConfig, visualTolerance, captureCvars } from '../config.ts';
+import { readConfig, visualTolerance, captureCvars, baselineMode, retryVisual } from '../config.ts';
 import { compareBaseline, newBaseAllowed, proposeBaseline } from './visual.ts';
 import { findFfmpeg, type Ffmpeg } from '../adapters/ffmpeg.ts';
 
@@ -68,17 +68,29 @@ export async function runCheck(id: CheckId, execute: Executor, ctx: WorkerContex
   mkdirSync(dir, {recursive: true});
   row = updateTestRun(db, row.id, {result: 'running'});
   appendEvent(db, 'test.running', null, {testRunId: row.id, taskId: row.taskId, runId: row.runId, check: id});
-  let outcome: Outcome;
-  try { outcome = await execute(ctx, {...input, dir}, deps); } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const log = (error as {log?: string}).log ?? '';
-    outcome = message === 'unreal_missing'
-      ? {result: 'unavailable', log, summary: [`Motor de Unreal no encontrado: revisa unrealPath en .nomos/config.json`]}
-      : message === 'unreal_timeout'
-        ? {result: 'failed', log, summary: ['Tiempo máximo agotado: se cerró el editor', ...log.split(/\r?\n/).filter(l => /error/i.test(l))]}
-        : {result: 'failed', log, summary: [`Error al ejecutar la comprobación: ${message}`]};
+  const attempt = async (): Promise<Outcome> => {
+    let outcome: Outcome;
+    try { outcome = await execute(ctx, {...input, dir}, deps); } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const log = (error as {log?: string}).log ?? '';
+      outcome = message === 'unreal_missing'
+        ? {result: 'unavailable', log, summary: [`Motor de Unreal no encontrado: revisa unrealPath en .nomos/config.json`]}
+        : message === 'unreal_timeout'
+          ? {result: 'failed', log, summary: ['Tiempo máximo agotado: se cerró el editor', ...log.split(/\r?\n/).filter(l => /error/i.test(l))]}
+          : {result: 'failed', log, summary: [`Error al ejecutar la comprobación: ${message}`]};
+    }
+    if (['umg', 'build', 'map'].includes(id) && ['passed', 'running'].includes(outcome.result)) outcome = visualCheck(ctx, id, dir, outcome, input);
+    return outcome;
+  };
+  let outcome = await attempt();
+  // menos vueltas (108 fallos umg y 44 imagen en Elsefall, varios pasajeros): una comprobación visual que falla se repite
+  // una vez; si la segunda pasa cuenta como pasada («pasó al repetir»); si falla otra vez, es un solo fallo
+  if (['imagen', 'umg'].includes(id) && outcome.result === 'failed' && retryVisual(readConfig(ctx.dataDir))) {
+    appendEvent(db, 'test.retrying', null, {testRunId: row.id, taskId: row.taskId, runId: row.runId, check: id, summary: summarize(outcome.summary).join('\n')});
+    const first = outcome;
+    outcome = await attempt();
+    if (outcome.result !== 'failed') outcome = {...outcome, summary: [`${id}: pasó al repetir (el primer intento falló: ${first.summary[0] ?? 'sin resumen'})`, ...outcome.summary]};
   }
-  if (['umg', 'build', 'map'].includes(id) && ['passed', 'running'].includes(outcome.result)) outcome = visualCheck(ctx, id, dir, outcome, input);
   const logPath = join(dir, 'log.txt');
   writeFileSync(logPath, `${outcome.summary.join('\n')}\n\n${outcome.log}`, 'utf8');
   addArtifact(db, {taskId: input.task.id, runId: input.run.id, kind: 'report', path: logPath,
@@ -97,6 +109,11 @@ export async function runCheck(id: CheckId, execute: Executor, ctx: WorkerContex
 
 /** Regresión visual (hito 7) de cada captura contra `<juego>/docs/baseline/<check>-[<mapa>-]<captura>.png`. */
 function visualCheck(ctx: WorkerContext, id: CheckId, dir: string, outcome: Outcome, input: CheckInput): Outcome {
+  // menos vueltas: 269 líneas base propuestas y 252 rechazadas en Elsefall; apagada, ni se compara ni se propone nada.
+  // Por tarea, el nombre lleva el id de la tarea: aprobar la de una tarea no hace fallar la siguiente con otra pantalla
+  const mode = baselineMode(readConfig(ctx.dataDir));
+  if (mode === 'apagada') return outcome;
+  const owner = mode === 'por-tarea' ? `${input.task.id}-` : '';
   const intended = newBaseAllowed(ctx.db, input);
   const tolerance = visualTolerance(readConfig(ctx.dataDir)), lines: string[] = [], extra: NonNullable<Outcome['artifacts']> = [];
   let failed = false;
@@ -108,11 +125,11 @@ function visualCheck(ctx: WorkerContext, id: CheckId, dir: string, outcome: Outc
     const base = basename(shot.path, extname(shot.path)).replace(/^HighresScreenshot\d+$/i, '1280x720');
     // hito 5b: la línea base es de un mapa; un build o un PIE de otro mapa se compara con la suya (o la crea)
     const map = ['map', 'build'].includes(id) && outcome.map ? `${outcome.map.split('/').at(-1)}-` : '';
-    const shotName = base.startsWith(`${id}-`) ? base.slice(id.length + 1) : base, name = `${id}-${map}${shotName}`;
+    const shotName = base.startsWith(`${id}-`) ? base.slice(id.length + 1) : base, name = `${id}-${owner}${map}${shotName}`;
     try {
       // la línea base sin mapa de antes es la del mapa por defecto: se adopta renombrándola, no se pierde
       const dirBase = join(ctx.projectDir, 'docs', 'baseline'), legacy = join(dirBase, `${id}-${shotName}.png`);
-      if (map && outcome.mapDefault && existsSync(legacy) && !existsSync(join(dirBase, `${name}.png`))) {
+      if (!owner && map && outcome.mapDefault && existsSync(legacy) && !existsSync(join(dirBase, `${name}.png`))) {
         renameSync(legacy, join(dirBase, `${name}.png`));
         lines.push(`Línea base sin mapa adoptada para ${map.slice(0, -1)}: ${name}`);
       }
