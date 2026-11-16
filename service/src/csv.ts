@@ -4,8 +4,12 @@
  */
 export function parseCsv(text: string): Record<string, string>[] { return leerCsv(text).filas; }
 
-/** Cabecera y filas (la cabecera sale aunque no haya filas). */
-export function leerCsv(text: string): {cabecera: string[]; filas: Record<string, string>[]} {
+/**
+ * Cabecera y filas (la cabecera sale aunque no haya filas). `cabecera` a mano manda sobre la primera línea. Una línea
+ * con el primer campo vacío justo debajo de la cabecera la completa (nombra columnas) y no es un dato. `campos` es el
+ * mayor número de campos de una fila: si pasa de la cabecera, las columnas sobrantes no tienen nombre.
+ */
+export function leerCsv(text: string, cabeceraManual?: string[]): {cabecera: string[]; filas: Record<string, string>[]; campos: number} {
   const filas: string[][] = [];
   let campo = '', fila: string[] = [], comillas = false;
   const src = text.replace(/^﻿/, '');
@@ -23,7 +27,9 @@ export function leerCsv(text: string): {cabecera: string[]; filas: Record<string
   }
   if (campo !== '' || fila.length) cierraFila();
   const [cabecera, ...resto] = filas;
-  if (!cabecera) return {cabecera: [], filas: []};
-  const nombres = cabecera.map(h => h.trim());
-  return {cabecera: nombres, filas: resto.map(f => Object.fromEntries(nombres.map((h, i) => [h, (f[i] ?? '').trim()])))};
+  if (!cabecera) return {cabecera: cabeceraManual ?? [], filas: [], campos: 0};
+  if (resto[0] && resto[0][0].trim() === '') resto.shift();
+  const nombres = (cabeceraManual ?? cabecera).map(h => h.trim());
+  return {cabecera: nombres, filas: resto.map(f => Object.fromEntries(nombres.map((h, i) => [h, (f[i] ?? '').trim()]))),
+    campos: Math.max(0, ...resto.map(f => f.length))};
 }

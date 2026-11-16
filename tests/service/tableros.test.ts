@@ -52,6 +52,30 @@ test('tableros: la red de armas da sus objetos, sus ataques y un enlace por bot�
   assert.equal(datos.izquierda[1].imagen, undefined);
 });
 
+test('tableros: un CSV con más campos que cabecera avisa y sigue; con "cabecera" a mano, Acciones lee su columna', () => {
+  // recorte de Objetos.csv de Elsefall: 13 nombres, 14 campos por fila (una columna sin nombre entre Variante y Uso)
+  // y una segunda línea que empieza vacía y la nombra
+  const root = mkdtempSync(join(tmpdir(), 'nomos-csv-'));
+  try {
+    const nombres = ['Nombre', 'Categoria', 'Tema', 'Profundidad', 'RarezaMin', 'RarezaMax', 'Peso', 'Variante', 'Uso', 'Icono', 'Fuente', 'Notas', 'Acciones'];
+    writeFileSync(join(root, 'Objetos.csv'), [nombres.join(','), ',,,,,,,,Manos,,,,,',
+      'Rusty Shortsword,Arma,Skeleton,"Upper, Depths",Común,Poco común,3,Oxidada,mano derecha,Equipar,,Cofre,,LMB:Slash|RMB:Heavy Slash|Q:Blade Wave',
+      'Old Shield,Arma,Skeleton,Upper,Común,Rara,4,,mano izquierda,Equipar,,Cofre,,RMB:Shield Bash', ''].join('\n'));
+    const def: Definicion = {id: 'armas', titulo: 'Armas', vista: 'red', fuente: {tipo: 'csv', archivo: 'Objetos.csv', columnas: {titulo: 'Nombre', enlaces: 'Acciones'}}};
+    const sin = resolver(root, def);
+    assert.equal(sin.aviso, 'Las filas tienen 14 campos y la cabecera 13: revisa las columnas');
+    assert.equal((sin.datos as any).izquierda.length, 2, 'la línea de debajo de la cabecera que empieza vacía no es un dato');
+    const cabecera = [...nombres.slice(0, 8), 'Manos', ...nombres.slice(8)];
+    assert.equal(validar({...def, fuente: {...def.fuente, cabecera}}).ok, true);
+    assert.equal(validar({...def, fuente: {...def.fuente, cabecera: 'Nombre'}}).ok, false);
+    const con = resolver(root, {...def, fuente: {...def.fuente, cabecera}});
+    assert.equal(con.aviso, undefined);
+    const datos = con.datos as any;
+    assert.deepEqual(datos.enlaces.filter((e: any) => e.de === 'rusty-shortsword').map((e: any) => `${e.clase}:${datos.derecha.find((d: any) => d.id === e.a).titulo}`).join('|'),
+      'LMB:Slash|RMB:Heavy Slash|Q:Blade Wave');
+  } finally { removeDir(root); }
+});
+
 test('tableros: la tabla de calor de rareza da 14 filas por 5 columnas', () => {
   const rareza = leerDefiniciones(fuente).find(d => d.id === 'rareza')!;
   const datos = resolver(fuente, rareza).datos as any;

@@ -26,7 +26,8 @@ export const VISTAS: {id: Vista; nombre: string; sirvePara: string; datos: strin
 const ids = VISTAS.map(v => v.id);
 
 export type Fuente =
-  | {tipo: 'csv'; archivo: string; filtro?: Record<string, string[]>; columnas: Record<string, string>}
+  /** `cabecera`: nombres de las columnas a mano cuando la primera línea del CSV no los trae todos; manda sobre ella. */
+  | {tipo: 'csv'; archivo: string; filtro?: Record<string, string[]>; columnas: Record<string, string>; cabecera?: string[]}
   | {tipo: 'json'; archivo: string};
 export type Definicion = {id: string; titulo: string; vista: Vista; descripcion?: string; fuente: Fuente};
 export type Tablero = {id: string; titulo: string; vista: Vista; descripcion?: string; datos: unknown; fuente: string; leidoEn: string; aviso?: string};
@@ -53,6 +54,8 @@ export function validar(def: unknown): {ok: true; def: Definicion} | {ok: false;
   if (!f || (f.tipo !== 'csv' && f.tipo !== 'json') || typeof f.archivo !== 'string' || !f.archivo.trim()) return {ok: false, motivo: 'La fuente necesita tipo csv o json y un archivo'};
   if (isAbsolute(f.archivo) || f.archivo.split(/[\\/]/).includes('..')) return {ok: false, motivo: 'El archivo va relativo a la carpeta del juego y sin «..»'};
   if (f.tipo === 'csv' && (!f.columnas || typeof f.columnas !== 'object')) return {ok: false, motivo: 'Una fuente csv dice qué columnas usar'};
+  if (f.tipo === 'csv' && f.cabecera !== undefined && (!Array.isArray(f.cabecera) || !f.cabecera.length || f.cabecera.some(c => typeof c !== 'string')))
+    return {ok: false, motivo: 'La cabecera es una lista de nombres de columna'};
   if (f.tipo === 'csv' && (d.vista === 'galeria' || d.vista === 'lienzo')) return {ok: false, motivo: `La vista ${d.vista} se rellena con un archivo json`};
   return {ok: true, def: d as Definicion};
 }
@@ -124,13 +127,15 @@ export function resolver(projectDir: string, def: Definicion): Tablero {
   try {
     const texto = readFileSync(ruta, 'utf8');
     if (def.fuente.tipo === 'json') return {...base, datos: JSON.parse(texto)};
-    const {columnas, filtro} = def.fuente;
-    const leido = leerCsv(texto);
+    const {columnas, filtro, cabecera} = def.fuente;
+    const leido = leerCsv(texto, cabecera);
     let filas = leido.filas;
     const falta = faltan(def.vista, leido.cabecera, columnas, filtro);
     if (falta.length) return conAviso(`A ${def.fuente.archivo} le faltan las columnas ${falta.join(', ')}`);
     for (const [c, valores] of Object.entries(filtro ?? {})) filas = filas.filter(f => valores.includes(f[c]));
-    return {...base, datos: desdeCsv(def.vista, filas, columnas)};
+    // más campos que nombres: se sigue, pero se dice (una columna sin nombre desplaza las que vienen detrás)
+    const desfase = leido.campos > leido.cabecera.length ? {aviso: `Las filas tienen ${leido.campos} campos y la cabecera ${leido.cabecera.length}: revisa las columnas`} : {};
+    return {...base, datos: desdeCsv(def.vista, filas, columnas), ...desfase};
   } catch (e) {
     return conAviso(`No pude leer ${def.fuente.archivo}: ${e instanceof Error ? e.message : String(e)}`);
   }

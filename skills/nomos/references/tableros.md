@@ -20,7 +20,8 @@ Si el juego cambia, el tablero cambia solo. Nadie lo mantiene a mano.
 
 Elige tú la vista: el usuario dice qué quiere ver («los enemigos con su vida, su daño y lo que sueltan»), no cómo.
 Una fuente `csv` lleva `archivo` (relativo al juego), `columnas` y, si hace falta, `filtro` (`{"Categoria": ["Arma"]}`);
-una `json` trae ya la forma de la vista. Las imágenes y vídeos van relativos a la carpeta del juego.
+si el tablero avisa «Las filas tienen N campos y la cabecera M», nombra todas las columnas en orden con `cabecera`
+(`["Nombre", …]`), que manda sobre la primera línea del archivo. Una `json` trae ya la forma de la vista. Las imágenes y vídeos van relativos a la carpeta del juego.
 
 ## Órdenes
 
