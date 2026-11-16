@@ -153,3 +153,23 @@ test('hito 5b: una run de assets ya terminada (character.setup) no impide arranc
   finishRun(db,startRun(db,{taskId:a.id,role:'animacion',provider:'unreal'}).id,'done','BP_Hudson reproduce AM_ComboAttack');
   assert.deepEqual(plan(db,config),[{taskId:a.id,action:'start',provider:'codex',reason:'Disponible'}]);
 });
+
+const dos={concurrency:{codex:2}};
+test('siempre levantado: con 12 GB libres y mínimo 20 no arranca nada nuevo y lo dice; lo que corre sigue',t=>{
+  const {db,add}=setup(t),a=add('A'),running=add('B',{state:'implementando'});
+  const run=startRun(db,{taskId:running.id,role:'implementacion',provider:'codex'});
+  tick(db,dos,{dataDir:'C:/datos',diskFree:()=>12} as any);
+  assert.equal(requireTask(db,a.id).state,'preparada');
+  assert.equal(requireTask(db,a.id).waitReason,'Disco: quedan 12 GB y hacen falta 20');
+  assert.equal(db.prepare("select count(*) n from commands where type='worker.start'").get()!.n,0);
+  assert.equal(db.prepare('select state from runs where id=?').get(run.id)!.state,'running');
+  tick(db,{...dos,disk:{minFreeGb:10}} as any,{dataDir:'C:/datos',diskFree:()=>12} as any);
+  assert.equal(requireTask(db,a.id).waitReason,null,'con el mínimo por debajo vuelve a arrancar');
+});
+test('siempre levantado: sin poder medir el disco arranca con normalidad y avisa una sola vez',t=>{
+  const {db,add}=setup(t),a=add('A');
+  tick(db,dos,{dataDir:'C:/datos',diskFree:()=>null} as any);tick(db,dos,{dataDir:'C:/datos',diskFree:()=>null} as any);
+  assert.equal(db.prepare("select count(*) n from commands where type='worker.start'").get()!.n,1);
+  assert.doesNotMatch(requireTask(db,a.id).waitReason ?? '',/Disco/);
+  assert.equal(listEvents(db,0).filter(e=>e.type==='disk.unknown').length,1);
+});

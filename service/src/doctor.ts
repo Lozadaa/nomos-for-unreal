@@ -19,6 +19,7 @@ import type { Lane } from './commands.ts';
 import { stalledTasks } from './stall.ts';
 import { findGraphify, hasCode, ponytailEnabled } from './graph.ts';
 import { sesionGuardada, sonidoCfg } from './sonido.ts';
+import { autostartInstalled } from './autostart.ts';
 
 type Probe = {isRunning?(): Promise<boolean>; open?(): Promise<void>};
 export type CheckDeps = {orca?: Probe; meshy?: {balance(): Promise<number>}; env?: NodeJS.ProcessEnv;
@@ -154,6 +155,10 @@ export async function doctor(dataDir: string, db: DatabaseSync, deps: CheckDeps 
   rows.push({id: 'service', label: 'Servicio', ...(info && await isAlive(info)
     ? {state: 'ok' as const, detail: `http://127.0.0.1:${info.port} · token en service.json`}
     : {state: 'aviso' as const, detail: 'Servicio detenido'})});
+  // siempre levantado: con el arranque instalado, Nomos (y su guardián) vuelve solo tras reiniciar el PC; doctor no lo instala
+  rows.push({id: 'autostart', label: 'Arranque con Windows', ...(deps.autostart ?? autostartInstalled)()
+    ? {state: 'ok' as const, detail: 'Instalado: Nomos vuelve solo al reiniciar el PC'}
+    : {state: 'aviso' as const, detail: 'Sin instalar: nomos autostart on'}});
   for (const lane of ['normal', 'long'] as Lane[]) {
     const active = db.prepare("select type,heartbeat_at from commands where state='running' and lane=? order by rowid limit 1").get(lane);
     const age = active?.heartbeat_at ? Math.max(0, Math.round((now - Date.parse(active.heartbeat_at as string)) / 1000)) : null;

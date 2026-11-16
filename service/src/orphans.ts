@@ -26,8 +26,19 @@ export function killTree(pid: number): void {
   }
 }
 
+/** `--data` de una línea de órdenes de `guardian.ts` (siempre levantado); null si no lo es. */
+export function guardianDataOf(command: string): string | null {
+  if (!/guardian\.ts"?\s.*--data\b/.test(command)) return null;
+  const m = /--data\s+(?:"([^"]*)"|(\S+))/.exec(command);
+  return m ? m[1] ?? m[2] : null;
+}
+
 /** Los `server.ts --serve` vivos de la máquina con su `--data` y su hora de arranque. */
-export function listServers(): Server[] {
+export const listServers = (): Server[] => nodeProcesses(dataOf);
+/** Los guardianes vivos de la máquina con su `--data`. */
+export const listGuardians = (): Server[] => nodeProcesses(guardianDataOf);
+
+function nodeProcesses(dataOf: (command: string) => string | null): Server[] {
   let rows: {pid: number; command: string; start: number}[] = [];
   if (process.platform === 'win32') {
     const ps = "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | ForEach-Object { [pscustomobject]@{pid=$_.ProcessId;command=$_.CommandLine;"

@@ -51,6 +51,8 @@ if (process.env.FAKE_ORCA_HANG === '1') {
       execFileSync('git',['-C',state.realRepo,'worktree','add','-b',value('--name'),path,...(state.createBase ? [state.createBase] : [])],{windowsHide:true});
       state.creates=(state.creates ?? 0)+1; save();
     }
+    // el falso reutiliza el mismo handle en cada árbol: uno nuevo nace abierto aunque se cerrara el del árbol anterior
+    if ((state.closed ?? []).includes(state.terminalHandle ?? 'term_fake')) { state.closed = state.closed.filter((h: string) => h !== (state.terminalHandle ?? 'term_fake')); save(); }
     const answer = () => emit({ worktree: { id: `repo-1::${path}`, path,
       branch: value('--name') }, ...(process.env.FAKE_ORCA_NO_STARTUP ? {} :
       { startupTerminal: { spawned: true, handle: state.terminalHandle ?? 'term_fake' } }) });

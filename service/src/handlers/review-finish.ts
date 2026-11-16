@@ -19,6 +19,7 @@ import { limits, readConfig } from '../config.ts';
 import { fallosArte, lineaFallo, pendienteVisual } from '../checks/arte.ts';
 import { filtered, read } from '../repo/rows.ts';
 import type { TestRun, Worktree } from '../model.ts';
+import { retirarCopia } from '../retention.ts';
 import { umgAttempt } from '../checks/umg.ts';
 import { umgStuck } from './ui-cycle.ts';
 import { pideLote } from '../checks/select.ts';
@@ -100,6 +101,29 @@ export async function finishReview(ctx:WorkerContext,run:Run,marker:Extract<Mark
       moveTask(db,run.taskId,'implementando');
     }
   });
+  await retirarRevision(ctx,run.id,snapshot?.implementerRunId);
+}
+
+/**
+ * Siempre levantado (copias de revisión de ~6 GB que se acumulaban): al terminar una revisión, aprobada o no, se cierra el
+ * terminal del revisor y se retira su copia. Nunca la del responsable, ni una con cambios sin registrar (queda `worktree.kept`).
+ * Nunca hace fallar la revisión.
+ */
+export async function retirarRevision(ctx:WorkerContext,runId:string,implementerRunId?:string):Promise<void> {
+  const {db}=ctx;
+  try {
+    const run=requireRun(db,runId),tree=read<Worktree>(db,'worktrees',run.metadata.worktreeId ?? '');
+    const own=implementerRunId ? read<Run>(db,'runs',implementerRunId)?.metadata.worktreeId : undefined;
+    if(run.state==='running' || !tree || tree.state==='closed' || tree.id===own) return;
+    if(filtered<Run>(db,'runs',{state:'running'}).some(r=>r.metadata.worktreeId===tree.id)) return;
+    if(run.sessionRef) await ctx.orca.terminalClose(run.sessionRef).catch(()=>{});
+    const result=retirarCopia(ctx.projectDir,tree.path);
+    if(result.retirada || result.motivo==='no existe')
+      db.prepare("update worktrees set state='closed',closed_reason=?,updated_at=? where id=?").run('Revisión terminada',new Date().toISOString(),tree.id);
+    else appendEvent(db,'worktree.kept',null,{taskId:run.taskId,worktreeId:tree.id,path:tree.path,motivo:result.motivo});
+  } catch(error) {
+    appendEvent(db,'worktree.kept',null,{runId,motivo:error instanceof Error ? error.message : String(error)});
+  }
 }
 
 /** Revisión de código aprobada (o aceptada con hallazgos): aprobación del usuario si toca, comprobaciones o integración. */

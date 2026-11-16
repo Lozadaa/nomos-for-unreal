@@ -117,3 +117,12 @@ test('hito 30: nomos start sin lo necesario no arranca y dice qué falta', () =>
     assert.match(result.stderr, /Falta lo necesario para Nomos: Git .*Claude Code/);
   } finally { removeDir(root); }
 });
+
+test('siempre levantado: doctor dice si el arranque con Windows está instalado y, si no, la orden (no lo instala)', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'nomos-doctor-arranque-')), db = openDb(join(dataDir, 'nomos.db'));
+  try {
+    const row = async (installed: boolean) => (await doctor(dataDir, db, {orca: {isRunning: async () => false}, autostart: () => installed})).find(r => r.id === 'autostart')!;
+    assert.deepEqual(await row(true), {id: 'autostart', label: 'Arranque con Windows', state: 'ok', detail: 'Instalado: Nomos vuelve solo al reiniciar el PC'});
+    assert.deepEqual(await row(false), {id: 'autostart', label: 'Arranque con Windows', state: 'aviso', detail: 'Sin instalar: nomos autostart on'});
+  } finally { db.close(); }
+});

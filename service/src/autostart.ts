@@ -28,6 +28,9 @@ export async function startRegistered(log: (line: string) => void = console.log)
   return result;
 }
 
+/** ¿Está la tarea programada de arranque? Solo consulta (`schtasks /Query`); fuera de Windows, no. */
+export const autostartInstalled = () => process.platform === 'win32' && spawnSync('schtasks', ['/Query', '/TN', taskName], {windowsHide: true}).status === 0;
+
 /** `nomos autostart on|off|status|run`. */
 export async function autostartCli(argv: string[]): Promise<boolean> {
   const words = argv.filter((a, i) => !a.startsWith('--') && argv[i - 1] !== '--data');
@@ -35,9 +38,8 @@ export async function autostartCli(argv: string[]): Promise<boolean> {
   const action = words.length === 2 ? words[1] : undefined;
   if (action === 'run') { console.log(JSON.stringify(await startRegistered())); return true; }
   if (action === 'status') {
-    const query = process.platform === 'win32' ? spawnSync('schtasks', ['/Query', '/TN', taskName], {windowsHide: true}) : {status: 1};
     const services = readJson<Entry[]>(registryFile(), []);
-    console.log(JSON.stringify({installed: query.status === 0, task: taskName,
+    console.log(JSON.stringify({installed: autostartInstalled(), task: taskName,
       services: (Array.isArray(services) ? services : []).map(e => ({name: e.name, port: e.port}))}));
     return true;
   }

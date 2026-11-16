@@ -2,14 +2,11 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import type { Task, Worktree } from './model.ts';
+import type { Run, Task, Worktree } from './model.ts';
 import { filtered, read } from './repo/rows.ts';
-import { mainBranch } from './build-info.ts';
-import { readConfig } from './config.ts';
 import { openDb } from './db.ts';
 import { dbFile } from './legacy.ts';
-import { createOrca } from './adapters/orca.ts';
-import { measure, packagesOf, remove, size, within } from './retention.ts';
+import { measure, packagesOf, remove, retirarCopia, size, within } from './retention.ts';
 import { killTree, listServers, orphans, registeredData } from './orphans.ts';
 import { tmpdir } from 'node:os';
 
@@ -28,7 +25,6 @@ function clean(path: string): boolean {
       .some(f => !/^(Build|Saved|Intermediate|DerivedDataCache|Binaries)\/|^\.nomos/.test(f));
   } catch { return false; }
 }
-const merged = (repo: string, branch: string, main: string) => { try { git(repo, 'merge-base', '--is-ancestor', branch, main); return true; } catch { return false; } };
 
 /** Los paquetes y vídeos de un árbol: los de `packagesOf`, `Build/Windows-*` (salvo `keep`) y `Saved/Video*`. */
 function treeItems(tree: string, keep?: string): string[] {
@@ -50,31 +46,34 @@ export function planClean(opts: {dataDir: string; projectDir: string; db: Databa
   try { registered = git(opts.projectDir, 'worktree', 'list', '--porcelain').split(/\r?\n/).filter(l => l.startsWith('worktree ')).map(l => l.slice(9).trim()); } catch { /* sin git */ }
   for (const dir of children(join(opts.dataDir, 'integration')))
     if (!registered.some(r => within(r, dir) && within(dir, r))) add(dir, 'copia de integración que no es un worktree de Git');
-  const main = mainBranch(opts.projectDir, (readConfig(opts.dataDir) as {targetBranch?: unknown}).targetBranch);
-  // worktrees de Orca de tareas cerradas y sin cambios sin commit; se retiran enteros si su rama ya está en main
+  // siempre levantado: copias de tareas hechas y de revisiones sin revisor vivo, enteras (la rama se queda: no se pierde nada);
+  // de las demás, lo compilado si nadie implementa en ellas. Nunca una con cambios sin registrar ni con un run en marcha
+  const busy = new Set(filtered<Run>(opts.db, 'runs', {state: 'running'}).flatMap(r => [r.metadata.worktreeId, `task:${r.taskId}`]));
   for (const tree of filtered<Worktree>(opts.db, 'worktrees')) {
     const task = read<Task>(opts.db, 'tasks', tree.taskId);
-    if (!existsSync(tree.path) || within(tree.path, opts.projectDir) || task?.state !== 'done' && tree.state !== 'closed' || !clean(tree.path)) continue;
-    const whole = tree.state !== 'closed' && main && merged(opts.projectDir, tree.branch, main) ? quiet(tree.path, 'worktree de una tarea cerrada') : null;
-    if (whole) trees.push({...whole, id: tree.id});
-    else for (const path of treeItems(tree.path)) add(path, 'paquete o vídeo de un worktree cerrado');
+    if (!existsSync(tree.path) || within(tree.path, opts.projectDir) || busy.has(tree.id) || !clean(tree.path)) continue;
+    const review = /-review-/.test(tree.branch) || /-review-/.test(name(tree.path));
+    const whole = task?.state === 'done' || tree.state === 'closed' ? quiet(tree.path, 'copia de una tarea cerrada')
+      : review ? quiet(tree.path, 'copia de una revisión que ya no corre') : null;
+    if (whole) { trees.push({...whole, id: tree.id}); continue; }
+    if (busy.has(`task:${tree.taskId}`) || task?.state === 'implementando') continue;
+    for (const dir of ['Intermediate', 'Binaries']) if (existsSync(join(tree.path, dir))) add(join(tree.path, dir), 'compilado de una copia sin nadie implementando');
   }
   return {items, trees, bytes: [...items, ...trees].reduce((n, i) => n + i.bytes, 0)};
 }
 
-/** Borra lo planeado; los worktrees los retira Orca (y quedan cerrados en la base). Devuelve los bytes liberados. */
-export async function applyClean(plan: Plan, deps: {db: DatabaseSync; orca: {worktreeRemove(id: string, force?: boolean): Promise<void>}},
+/** Borra lo planeado; las copias, con `git worktree remove` sin force (Orca no sabe de las `proc:`). Devuelve los bytes liberados. */
+export async function applyClean(plan: Plan, deps: {db: DatabaseSync; projectDir: string},
   log: (line: string) => void = () => {}): Promise<number> {
   let freed = 0;
   for (const item of plan.items) {
     try { remove(item.path); freed += item.bytes; } catch (error) { log(`No se pudo borrar ${item.path}: ${(error as Error).message}`); }
   }
   for (const tree of plan.trees) {
-    try {
-      await deps.orca.worktreeRemove(tree.id);
-      deps.db.prepare("update worktrees set state='closed',closed_reason=?,updated_at=? where id=?").run('nomos clean', new Date().toISOString(), tree.id);
-      freed += tree.bytes;
-    } catch (error) { log(`Orca no retiró ${tree.path}: ${(error as Error).message}`); }
+    const result = retirarCopia(deps.projectDir, tree.path);
+    if (!result.retirada) { log(`No se retiró ${tree.path}: ${result.motivo}`); continue; }
+    deps.db.prepare("update worktrees set state='closed',closed_reason=?,updated_at=? where id=?").run('nomos clean', new Date().toISOString(), tree.id);
+    freed += tree.bytes;
   }
   return freed;
 }
@@ -102,7 +101,7 @@ export async function cleanCli(argv: string[]): Promise<boolean> {
       return true;
     }
     for (const s of servers) { killTree(s.pid); console.log(`Cerrado el servidor ${s.pid}`); }
-    const freed = await applyClean(plan, {db, orca: createOrca()}, console.log);
+    const freed = await applyClean(plan, {db, projectDir: dirname(dataDir)}, console.log);
     console.log(`Liberados ${size(freed)}`);
   } finally { db.close(); }
   return true;
