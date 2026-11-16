@@ -15,7 +15,11 @@ export function requireKind(kind: unknown): MeshyKind {
   if (!meshyKinds.includes(kind as MeshyKind)) throw new Error('meshy_kind_not_allowed');
   return kind as MeshyKind;
 }
-const mime: Record<string, string> = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp'};
+const mime: Record<string, string> = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+  '.glb': 'model/gltf-binary', '.fbx': 'application/octet-stream'};
+/** Meshy acepta URL pública o data URI: un archivo local viaja como data URI. */
+export const asUrl = (pathOrUrl: string) => /^(https?|data):/i.test(pathOrUrl) ? pathOrUrl
+  : `data:${mime[extname(pathOrUrl).toLowerCase()] ?? 'image/png'};base64,${readFileSync(pathOrUrl).toString('base64')}`;
 
 /** REST de Meshy con `fetch`, sin dependencias. La clave sale de una cuenta (meshy-accounts.ts) y nunca se escribe en eventos ni artefactos. */
 export function createMeshy(opts: {baseUrl?: string; apiKey?: string; fetch?: typeof fetch} = {}) {
@@ -42,13 +46,15 @@ export function createMeshy(opts: {baseUrl?: string; apiKey?: string; fetch?: ty
   }
   return {
     create,
+    /** Talleres (talleres/meshy.ts): rutas fuera de `meshyKinds`, con la misma clave y los mismos errores. */
+    call,
     textTo3d: (p: {prompt: string; mode: 'preview' | 'refine'; previewTaskId?: string} & Record<string, unknown>) => {
       const {previewTaskId, ...rest} = p;
       return create('text', p.mode === 'refine' ? {...rest, preview_task_id: previewTaskId} : rest);
     },
     imageTo3d: (p: {imageUrl?: string; imagePath?: string} & Record<string, unknown>) => {
       const {imageUrl, imagePath, ...rest} = p;
-      const url = imageUrl ?? `data:${mime[extname(imagePath ?? '').toLowerCase()] ?? 'image/png'};base64,${readFileSync(imagePath!).toString('base64')}`;
+      const url = imageUrl ?? asUrl(imagePath!);
       return create('image', {...rest, image_url: url});
     },
     remesh: (p: {inputTaskId?: string; modelUrl?: string; targetPolycount?: number; topology?: 'quad' | 'triangle'}) =>
