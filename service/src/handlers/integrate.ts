@@ -24,10 +24,14 @@ import { fetchMain, identity, isAncestor, leaf, overlaps, peerLeaseWait, teamCon
 import { getApproval, keepVersion, requestConflict, type ConflictSide } from '../approvals.ts';
 import type { Git } from '../adapters/git.ts';
 
-/** El clon de la persona no se toca: su rama avanza a `to` solo si es avance rápido y, si está activa, el árbol está limpio. */
+/** El clon de la persona no se toca: su rama avanza a `to` solo si es avance rápido y, si está activa, sin cambios suyos
+ *  en archivos seguidos. Lo sin seguir no cuenta: el avance (`advanceBranch`, `merge --ff-only`) ya se niega si fuera a
+ *  pisar algo distinto. Antes contaba, y un checkout con capturas o logs sin seguir (lo normal en un juego) dejaba main
+ *  local siempre atrás: el cierre fallaba con «Commits no recuperables en main» (docs/investigacion-commits-no-recuperables.md). */
 export async function advanceLocal(git: Git, projectDir: string, branch: string, to: string): Promise<boolean> {
   const local = await git.tip!(projectDir, branch).catch(() => null), active = await git.currentBranch(projectDir) === branch;
-  if (!local || local === to || !await isAncestor(projectDir, local, to) || active && !(await git.status(projectDir)).clean) return false;
+  if (!local || local === to || !await isAncestor(projectDir, local, to)) return false;
+  if (active && (await teamGit(projectDir, ['status', '--porcelain', '--untracked-files=no'])).trim()) return false;
   return git.advanceBranch(projectDir, branch, to, local).then(() => true, () => false);
 }
 
@@ -261,7 +265,10 @@ export const integrateRun: Handler = async (command, ctx) => {
       finishRun(ctx.db, run.id, 'failed', `No se pudo publicar main: ${cause}`);
       return {integrated: false, pushFailed: true};
     }
-    await advanceLocal(ctx.git, ctx.projectDir, ws.branch, state.commit);
+    // main local que no pudo avanzar (cambios del usuario en lo que llega, o commits suyos sin publicar): queda dicho,
+    // porque el cierre comprueba la rama local y no pasará hasta que el usuario traiga origin
+    if (!await advanceLocal(ctx.git, ctx.projectDir, ws.branch, state.commit) && !await ctx.git.contains(ctx.projectDir, ws.branch, state.commit))
+      appendEvent(ctx.db, 'integration.local_behind', null, {taskId: task.id, runId: run.id, branch: ws.branch, commit: state.commit});
   } else try { await ctx.git.advanceBranch(ctx.projectDir, ws.branch, state.commit, state.base); }
   catch (error) {
     await ctx.git.checkout(ws.dir, ws.branch);
@@ -276,7 +283,7 @@ export const integrateRun: Handler = async (command, ctx) => {
   }
   task = requireTask(ctx.db, task.id);
   appendEvent(ctx.db, 'integration.completed', null, {taskId: task.id, runId: run.id, commit: state.commit, base: state.base,
-    branch: ws.branch, sourceBranch: tree.branch, files: state.files, rechecked: moved});
+    branch: ws.branch, sourceBranch: tree.branch, files: state.files, rechecked: moved, ...(state.remote ? {remote: true} : {})});
   // hito 23: main cambió, el grafo del juego se pone al día (uno a la vez)
   try { queueGraph(ctx.db, ctx.dataDir, ctx.projectDir); } catch { /* sin grafo la integración sigue */ }
   attribute(ctx.db, task.id, 'integro', run);
