@@ -16,6 +16,8 @@ import { Presupuesto } from '@/views/Presupuesto'
 import { Proyectos } from '@/views/Proyectos'
 import { PorAprobar } from '@/views/PorAprobar'
 import { Tareas } from '@/views/Tareas'
+import { Estudio } from '@/views/Estudio'
+import { TableroPagina } from '@/views/TableroPagina'
 
 // Router de datos: <Link viewTransition> y navigate(..., { viewTransition }) lo exigen.
 export const router = createBrowserRouter([
@@ -25,8 +27,8 @@ export const router = createBrowserRouter([
       { index: true, element: <Inicio /> },
       { path: 'tareas', element: <Tareas /> },
       { path: 'equipo', element: <Equipo /> },
-      { path: 'estudio', element: <div className="cab"><div><h1>Estudio</h1></div></div> },
-      { path: 'estudio/:tablero', element: <div className="cab"><div><h1>Estudio</h1></div></div> },
+      { path: 'estudio', element: <Estudio /> },
+      { path: 'estudio/:tablero', element: <TableroPagina /> },
       { path: 'ajustes', element: <Ajustes /> },
       { path: 'produccion', element: <Produccion /> },
       { path: 'aprobar', element: <PorAprobar /> },
