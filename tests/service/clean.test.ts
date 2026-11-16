@@ -80,7 +80,7 @@ test('una carpeta de integration que es un worktree registrado de Git se queda',
   assert.ok(!plan.items.some(i => i.path.startsWith(join(f.data, 'integration'))));
 });
 
-test('worktrees: retira los de tareas cerradas integradas y limpia sus paquetes; no toca los sucios ni los de tareas vivas', async t => {
+test('worktrees: retira los de tareas cerradas; no toca los sucios ni los de tareas vivas', async t => {
   const f = fixture(t);
   const done = f.worker('cerrada', {done: true, merged: true});
   const dirty = f.worker('sucia', {done: true, merged: true, dirty: true});
@@ -90,9 +90,10 @@ test('worktrees: retira los de tareas cerradas integradas y limpia sus paquetes;
   const touched = (path: string) => plan.items.some(i => i.path.startsWith(path)) || plan.trees.some(w => w.path === path);
   assert.equal(touched(dirty.path), false, 'con cambios sin commit no se toca nada');
   assert.equal(touched(live.path), false, 'la tarea sigue viva');
-  const removed: string[] = [];
-  const freed = await applyClean(plan, {db: f.db, orca: {worktreeRemove: async (id: string) => { removed.push(id); removeDir(done.path); }}});
-  assert.deepEqual(removed, [done.id]);
+  const freed = await applyClean(plan, {db: f.db, projectDir: f.game});
+  assert.equal(existsSync(done.path), false);
+  assert.ok(!f.git(f.game, 'worktree', 'list').includes('cerrada'));
+  assert.match(f.git(f.game, 'branch', '--list', 'nomos/cerrada'), /cerrada/, 'la rama se queda');
   assert.equal(read<Worktree>(f.db, 'worktrees', done.id)!.state, 'closed');
   assert.ok(freed >= 2000);
   assert.ok(existsSync(join(dirty.path, 'Saved', 'StagedBuilds')) && existsSync(join(live.path, 'Build', 'Windows-actual')));
@@ -103,7 +104,7 @@ test('applyClean borra lo planeado y conserva el resto de la carpeta de la compr
   const tests = join(f.data, 'artifacts', 'tests', 'viejo');
   put(join(tests, 'build', 'Windows'), 5000); age(join(tests, 'build')); writeFileSync(join(tests, 'log.txt'), 'log'); writeFileSync(join(tests, 'build-hoja.jpg'), 'jpg');
   const plan = planClean({dataDir: f.data, projectDir: f.game, db: f.db});
-  const freed = await applyClean(plan, {db: f.db, orca: {worktreeRemove: async () => {}}});
+  const freed = await applyClean(plan, {db: f.db, projectDir: f.game});
   assert.equal(freed, 5000);
   assert.deepEqual(readdirSync(tests).sort(), ['build-hoja.jpg', 'log.txt']);
   assert.ok(statSync(join(f.game, 'Juego.uproject')));
@@ -116,4 +117,33 @@ test('la orden nomos clean --dry-run imprime el plan y el total sin borrar', t =
   assert.match(out, /3 MB +.*StagedBuilds/);
   assert.match(out, /Se liberarían 3 MB \(1 carpeta\)/);
   assert.ok(existsSync(join(f.game, 'Saved', 'StagedBuilds')));
+});
+
+test('siempre levantado: copia de tarea hecha sin integrar, de revisión sin revisor y compilado de tareas paradas; nada con un run vivo', async t => {
+  const {startRun} = await import('../../service/src/repo/runs.ts');
+  const f = fixture(t);
+  const done = f.worker('hecha', {done: true});                          // sin fusionar: la rama la conserva
+  const review = f.worker('vida-review-12345678', {done: false});
+  const busyReview = f.worker('otra-review-12345678', {done: false});
+  startRun(f.db, {taskId: busyReview.taskId, role: 'revisor', provider: 'claude', metadata: {worktreeId: busyReview.id}});
+  const parada = f.worker('parada', {done: false});
+  const activa = f.worker('activa', {done: false});
+  f.db.prepare("update tasks set state='implementando' where id=?").run(activa.taskId);
+  for (const w of [parada, activa]) { put(join(w.path, 'Intermediate'), 4000); put(join(w.path, 'Binaries'), 3000); }
+  const plan = planClean({dataDir: f.data, projectDir: f.game, db: f.db});
+  assert.deepEqual(plan.trees.map(w => w.id).sort(), [done.id, review.id].sort());
+  assert.deepEqual(plan.items.map(i => i.path).sort(), [join(parada.path, 'Binaries'), join(parada.path, 'Intermediate')].sort());
+  await applyClean(plan, {db: f.db, projectDir: f.game});
+  assert.deepEqual([done, review, busyReview, parada].map(w => existsSync(w.path)), [false, false, true, true]);
+  assert.equal(existsSync(join(activa.path, 'Intermediate')), true, 'quien implementa conserva su compilado');
+});
+
+test('la orden nomos clean retira y dice «Liberados N»', t => {
+  const f = fixture(t);
+  const done = f.worker('cerrada', {done: true});
+  // sin edad mínima alcanzable: la prueba no cierra servicios de otras suites que corran en la máquina
+  const out = execFileSync(process.execPath, [cliPath, 'clean', '--data', f.data], {encoding: 'utf8', windowsHide: true,
+    env: {...process.env, NOMOS_CLEAN_MIN_AGE_MS: String(1e12)}});
+  assert.match(out, /Liberados \d/);
+  assert.equal(existsSync(done.path), false);
 });

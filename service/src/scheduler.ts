@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { WorkerContext } from './runner.ts';
-import type { SchedulerConfig,WorkerProvider } from './config.ts';
+import { diskConfig,type SchedulerConfig,type WorkerProvider } from './config.ts';
+import { estadoDisco } from './retention.ts';
 import { listTasks,requireTask,setTaskWait } from './repo/tasks.ts';
 import { enqueue } from './commands.ts';
 import { automaticReason,busyReason,conflicts,dependencyReason,nextAttempt,reservations } from './scheduler-state.ts';
@@ -56,12 +57,21 @@ function paused(db:DatabaseSync):boolean {
 const waits=new WeakMap<DatabaseSync,string[]>();
 /** Para `nomos status`: «J2.2 espera: 4,1 GB libres, hacen falta 6» por cada pesada que no cabe en el PC. */
 export const machineWaits=(db:DatabaseSync):string[]=>waits.get(db) ?? [];
+const unknownDisk=new WeakSet<DatabaseSync>();
+/** Siempre levantado: el motivo de no arrancar nada nuevo por falta de disco; sin medida, avisa una vez y no frena. */
+function diskReason(db:DatabaseSync,config:SchedulerConfig,ctx:WorkerContext):string|null {
+  if(!ctx.dataDir) return null;
+  const disco=estadoDisco(ctx.dataDir,diskConfig(config).minFreeGb,ctx.diskFree);
+  if(disco.libreGb===null && !unknownDisk.has(db)) {unknownDisk.add(db);appendEvent(db,'disk.unknown',null,{path:ctx.dataDir});}
+  return disco.frena ? `Disco: quedan ${Math.floor(disco.libreGb!)} GB y hacen falta ${disco.minimoGb}` : null;
+}
+
 export function tick(db:DatabaseSync,config:SchedulerConfig,ctx:WorkerContext):void {
   transaction(db,()=>{
-    const pause=paused(db),lines:string[]=[];
+    const pause=paused(db),lines:string[]=[],disk=diskReason(db,config,ctx);
     for(const decision of plan(db,config,ctx.probe)) {
       const task=requireTask(db,decision.taskId);
-      const reason=decision.action==='wait' ? decision.reason : pause ? 'Director en pausa' : null;
+      const reason=decision.action==='wait' ? decision.reason : pause ? 'Director en pausa' : disk;
       if(decision.machine) {
         const code=taskCode(task.title) ?? task.title;
         lines.push(reason!.startsWith('Espera') ? `${code} ${reason!.replace(/^E/,'e')}` : `${code} espera: ${reason}`);
@@ -69,7 +79,7 @@ export function tick(db:DatabaseSync,config:SchedulerConfig,ctx:WorkerContext):v
         if(task.waitReason!==reason) appendEvent(db,'scheduler.waiting',null,{taskId:task.id,reason});
       }
       setTaskWait(db,task.id,reason);
-      if(decision.action!=='start' || pause) continue;
+      if(decision.action!=='start' || pause || disk) continue;
       // La revisión real tiene un protocolo independiente, que incorpora la tarea siguiente.
       if(task.assigneeRole==='revisor') continue;
       const attempt=nextAttempt(db,task.id);

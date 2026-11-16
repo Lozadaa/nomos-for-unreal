@@ -105,12 +105,18 @@ Regla del usuario: «No dejes históricos de paquete anda limpiando». Solo se c
   libres no empaqueta: sale «no disponible» con «ejecuta nomos clean».
 - `nomos build stamp Build/Windows-actual` borra del árbol desde el que estampas
   `Saved/StagedBuilds`, `Saved/Paquete-*` y su propio `Build/Windows-actual`.
-- `nomos status` trae `disk.text` («Disco: 24 GB libres · ejecuta nomos clean» por debajo de 30 GB).
-  Entonces `nomos clean --dry-run --data .nomos` (lista y suma), y `nomos clean --data .nomos`:
-  paquetes de las comprobaciones, `Saved/StagedBuilds`, `Saved/Paquete-*`, `Build/Windows-*`
-  (salvo el actual del proyecto), `Saved/Video*` y copias de `.nomos/integration/` que no son
-  worktree de Git; retira los worktrees de tareas `done` con la rama en main. Nada cambiado en
-  los últimos 30 min ni worktrees con cambios sin commit. Di al usuario los GB liberados.
+- Solo, sin pedirlo: al cerrar una tarea se retira su copia; al acabar una revisión, la copia del
+  revisor; al pasar a revisión se borran `Intermediate/` y `Binaries/` de la copia
+  (`disk.trimOnReview`). Una copia con cambios sin registrar nunca se borra (`worktree.kept`).
+- Con menos de `disk.minFreeGb` libres (20) no arranca tareas nuevas: la tarjeta dice «Disco:
+  quedan 12 GB y hacen falta 20» y `nomos status` trae `disco: {libreGb, minimoGb, frena}`. Lo que
+  ya corre sigue. Si no se puede medir, arranca igual (un aviso `disk.unknown`).
+- Entonces `nomos clean --dry-run --data .nomos` (lista y suma), y `nomos clean --data .nomos`
+  («Liberados N GB»): paquetes de las comprobaciones, `Saved/StagedBuilds`, `Saved/Paquete-*`,
+  `Build/Windows-*` (salvo el actual), `Saved/Video*`, copias de `.nomos/integration/` que no son
+  worktree de Git, copias de tareas `done`, copias de revisión sin revisor vivo, e `Intermediate/` y
+  `Binaries/` de copias donde nadie implementa. Las ramas se quedan. Nunca toca nada cambiado en los
+  últimos 30 min, copias con cambios sin commit ni tareas con un run en marcha. Di los GB liberados.
 - `nomos clean` también cierra servidores de Nomos huérfanos (líneas `servidor <pid>`): su `--data`
   ya no existe (10 min vivos) o está en Temp sin proyecto registrado (30 min). Nunca toca un
   servicio con datos fuera de Temp, como los de los juegos.

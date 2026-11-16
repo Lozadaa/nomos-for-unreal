@@ -21,8 +21,9 @@ import type { MachineProbe } from './machine.ts';
 import { failureKind } from './failure-kind.ts';
 import { logEvent } from './log.ts';
 import { closeIdleTerminals, refreshBusyTerminals, sweepIntervalMs, sweepTerminals } from './sweep.ts';
-/** `probe` (hito 22): RAM libre y editores vivos; las pruebas la inyectan. */
-export type WorkerContext = {db: DatabaseSync; orca: Orca; git: Git; dataDir: string; projectDir: string; probe?: MachineProbe};
+/** `probe` (hito 22): RAM libre y editores vivos; `diskFree` (siempre levantado): GB libres o null. Las pruebas los inyectan. */
+export type WorkerContext = {db: DatabaseSync; orca: Orca; git: Git; dataDir: string; projectDir: string; probe?: MachineProbe;
+  diskFree?: (path: string) => number | null};
 export type Handler = (command: Command, context: WorkerContext) => Promise<object | void>;
 export type RunnerStop = (() => void) & {drained: Promise<void>};
 const lanes: Lane[] = ['normal', 'long'];

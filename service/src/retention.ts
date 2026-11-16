@@ -107,6 +107,13 @@ export async function recortarCopia(path: string): Promise<void> {
   await Promise.all(['Intermediate', 'Binaries'].map(dir => rm(join(path, dir), {recursive: true, force: true, maxRetries: 3}).catch(() => {})));
 }
 
+/** Siempre levantado: con menos de `disk.minFreeGb` libres no arrancan tareas nuevas; sin medida, no se frena. */
+export function estadoDisco(path: string, minimoGb: number, medir: (path: string) => number | null = espacioLibreGb):
+  {libreGb: number | null; minimoGb: number; frena: boolean} {
+  const libreGb = medir(path);
+  return {libreGb: libreGb === null ? null : Math.round(libreGb * 10) / 10, minimoGb, frena: libreGb !== null && libreGb < minimoGb};
+}
+
 /** GB libres de la unidad de `path`; `null` si no se puede medir. */
 export function espacioLibreGb(path: string): number | null {
   try { return freeBytes(path) / GB; } catch { return null; }
