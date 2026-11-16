@@ -21,7 +21,9 @@ import { haciendo, intervaloLatido, type Haciendo } from './presencia.ts';
 export type TeamConfig = {enabled: boolean; name: string; frente: string; branch: string; pullSeconds: number;
   /** Fase 1 post-jam: mi usuario de GitHub, a quién invité y a quién saqué (órdenes de cli-equipo.ts). */
   github?: string; invitados?: {github: string; nombre?: string; frente?: string; at?: string}[]; fuera?: string[]};
-export type Card = {id: string; name: string; frente: string; updatedAt: string; github?: string;
+export type Card = {id: string; name: string; frente: string; updatedAt: string;
+  /** Usuario de GitHub: el panel pone su foto junto a sus tareas. Opcional al leer. */
+  github?: string;
   tasks: {id: string; title: string; state: string; area: string}[];
   leases: {path: string; taskId: string; until: string; at: string}[];
   decisions: {id: string; title: string}[];
@@ -346,7 +348,10 @@ export async function teamCli(argv: string[], open: (dataDir: string) => Databas
   if (action === 'init' || action === 'frente') {
     const frente = (action === 'frente' ? rest.join(' ') : values.frente)?.trim();
     if (!frente || action === 'init' && !values.name?.trim()) throw new Error(usage);
-    save(action === 'init' ? {enabled: true, name: values.name!.trim(), frente, ...(values.github?.trim() ? {github: values.github.trim()} : {})} : {frente});
+    // el usuario de GitHub solo da la foto del panel: letras, números y guiones
+    const github = values.github?.trim();
+    if (github !== undefined && !/^[a-z\d](?:[a-z\d-]{0,38})$/i.test(github)) throw new Error(usage);
+    save(action === 'init' ? {enabled: true, name: values.name!.trim(), frente, ...(github ? {github} : {})} : {frente});
   } else if (action === 'leave') {
     const team = teamConfig(dataDir);
     if (team) await publishCard(projectDir, dataDir, identity(dataDir).id, null, team.branch);
@@ -374,7 +379,7 @@ export async function teamCli(argv: string[], open: (dataDir: string) => Databas
     }
     const shared = (others.length > 0) || !!team;
     const taken = team ? others.filter(p => p.frente.toLowerCase() === team.frente.toLowerCase()).map(p => p.name) : [];
-    print({enabled: !!team, remote: cards !== null, shared, me: team ? {id: me, name: team.name, frente: team.frente} : null,
+    print({enabled: !!team, remote: cards !== null, shared, me: team ? {id: me, name: team.name, frente: team.frente, ...(team.github ? {github: team.github} : {})} : null,
       peers: others.map(p => ({name: p.name, frente: p.frente, present: p.present, tasks: p.tasks.length, leases: p.leases.map(l => l.path), build: p.build?.commit ?? null})),
       ...(taken.length ? {aviso: `El frente «${team!.frente}» ya lo tiene ${taken.join(' y ')}; lo compartís.`} : {})});
   } finally { db.close(); }

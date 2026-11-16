@@ -150,7 +150,7 @@ export function sweepDeadlines(ctx: WorkerContext, now = Date.now()): void {
   for (const run of filtered<Run>(db, 'runs').filter(r => r.state === 'running' && r.role !== 'revisor' && workerProviders.includes(r.provider))) {
     const task = requireTask(db, run.taskId);
     if (task.state !== 'implementando') continue;
-    const since = implementingSince(db, run), planned = taskMinutes(config, (task as {plannedMinutes?: unknown}).plannedMinutes);
+    const since = implementingSince(db, run), planned = taskMinutes(config, task.plannedMinutes);
     const minutes = Math.floor((now - Date.parse(since)) / 60_000), key = `${run.id}:${since}`;
     if (minutes < planned) continue;
     if (!db.prepare(`select 1 from commands where idempotency_key=?`).get(`plazo:${key}`)) {

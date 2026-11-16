@@ -14,7 +14,7 @@ export async function team({db, req, res, url, dataDir}: Context): Promise<boole
     const peers = listPeers(db), behind = config ? await behindCounts(dataDir!, dirname(dataDir!), peers) : {};
     // fase 1 post-jam: `estado` (trabajando, conectado, ausente) y `haciendo` por persona
     const now = new Date(), mine = haciendo(db);
-    json(res, 200, {me: config ? {id: identity(dataDir!).id, name: config.name, frente: config.frente,
+    json(res, 200, {me: config ? {id: identity(dataDir!).id, name: config.name, frente: config.frente, ...(config.github ? {github: config.github} : {}),
       estado: estado(now.toISOString(), now, mine.length > 0), haciendo: mine} : null,
       peers: peers.map(p => ({...p, behind: behind[p.id] ?? null, ...presenciaDe(p, now)}))});
     return true;

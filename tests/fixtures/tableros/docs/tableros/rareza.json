@@ -1,0 +1,11 @@
+{
+  "id": "rareza",
+  "titulo": "Rareza del botín",
+  "vista": "calor",
+  "descripcion": "Probabilidad de cada rareza según de dónde sale el objeto y a qué profundidad.",
+  "fuente": {
+    "tipo": "csv",
+    "archivo": "Content/Mundo/Botin/Rareza.csv",
+    "columnas": { "titulo": "Fuente", "sub": "Profundidad", "valores": "Común,Poco común,Rara,Épica,Legendaria", "unidad": "%" }
+  }
+}

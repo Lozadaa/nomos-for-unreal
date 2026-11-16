@@ -1,72 +1,120 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import type { Task } from '@/lib/tasks'
 
-vi.mock('@/api', () => ({ token: null, ApiError: class extends Error { status = 0 }, api: vi.fn() }))
+vi.mock('@/api', () => ({ token: 'tok', ApiError: class extends Error { status = 0 }, api: vi.fn(), markUnauthorized: vi.fn() }))
 import { api } from '@/api'
-import { TooltipProvider } from '@/components/ui/tooltip'
 import { refresh, resetStore } from '@/store'
-import { humanQuestion, humanStatus, Inicio } from './Inicio'
+import { esperanTexto, Inicio, saludo } from './Inicio'
 
+const ahora = Date.now()
+const hace = (min: number) => new Date(ahora - min * 60_000).toISOString()
 const task = (id: string, over: Partial<Task> = {}): Task => ({
-  id, createdAt: '2026-10-23T10:00:00.000Z', updatedAt: '2026-10-23T10:00:00.000Z', title: id, spec: '', acceptance: [], state: 'implementando',
+  id, createdAt: hace(600), updatedAt: hace(5), title: id, spec: '', acceptance: [], state: 'implementando',
   blockedReason: null, decisionId: null, area: 'gameplay', assigneeRole: null, assigneeProvider: null, parentTaskId: null, dependsOn: [],
   worktreeId: null, budgetId: null, ...over,
 })
+let proveedores: unknown = []
+let decisiones: unknown[] = []
+const base = (path: string): unknown => {
+  if (path === '/tasks') return [
+    task('Salto', { startedAt: hace(40), plannedMinutes: 90, ahora: 'Compilando y comprobando' }),
+    task('HUD', { state: 'preparada' }),
+    task('Estatua', { state: 'done', updatedAt: hace(1) }),
+    task('Puerta', { state: 'revisando', startedAt: hace(130), plannedMinutes: 90 }),
+    task('Personaje', { state: 'probando', decisionId: 'd1' }),
+  ]
+  if (path === '/decisions') return decisiones
+  if (path === '/approvals') return { pending: 0, items: [], general: [] }
+  if (path === '/team') return { me: { id: 'r', name: 'Richard', frente: 'interfaz' }, peers: [{ id: 'g', name: 'German', frente: 'personajes', updatedAt: hace(4), tasks: [], leases: [], build: null,
+    done: [{ id: 'x', title: 'Heavy y Light', summary: '', at: hace(2) }] }] }
+  if (path === '/proveedores') return proveedores
+  if (path === '/artifacts' || path === '/messages' || path.startsWith('/runs')) return []
+  throw new Error(`sin simular: ${path}`)
+}
 
 beforeEach(() => {
-  resetStore()
+  cleanup(); resetStore()
+  decisiones = [{ id: 'd1', taskId: 'Personaje', state: 'open', reason: 'Tarea parada en «probando» sin ningún paso', evidence: [], createdAt: '', chosenOptionId: null,
+    options: [{ id: 'a', label: 'Retomar', description: '' }, { id: 'b', label: 'Cancelar', description: '' }] }]
+  proveedores = [
+    { id: 'meshy', nombre: 'Meshy', para: 'Modelos 3D', queda: 1240, total: 3000, unidad: 'créditos', renueva: 'el 1 de diciembre' },
+    { id: 'elevenlabs', nombre: 'ElevenLabs', para: 'Sonido y voz', queda: 600, total: 100000, unidad: 'caracteres', renueva: null },
+    { id: 'fal', nombre: 'fal.ai', para: 'Imágenes', queda: null, total: null, unidad: 'imágenes', renueva: null, apagado: true },
+    { id: 'codex', nombre: 'Codex', para: 'Revisiones', queda: null, total: null, unidad: '%', renueva: null },
+  ]
   vi.mocked(api).mockReset()
-  vi.mocked(api).mockImplementation(async (path: string) => {
-    if (path === '/tasks') return [task('Salto'), task('HUD', { state: 'pendiente' }), task('Estatua', { state: 'done' }), task('Personaje', { state: 'preparada', decisionId: 'd1' })]
-    if (path === '/decisions') return [{ id: 'd1', taskId: 'Personaje', state: 'open', reason: 'Tarea parada en «revisando» sin ningún paso', evidence: [], createdAt: '', chosenOptionId: null,
-      options: [{ id: 'a', label: 'Retomar', description: '' }] }]
-    if (path === '/approvals') return { pending: 0, items: [], general: [] }
-    if (path === '/messages' || path === '/artifacts' || path.startsWith('/runs')) return []
-    throw new Error(`sin simular: ${path}`)
-  })
+  vi.mocked(api).mockImplementation(async (path: string) => base(path) as never)
 })
 afterEach(cleanup)
 
+const mount = async () => {
+  render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <Inicio /> }, { path: '/chat', element: <p>chat</p> }])} />)
+  await act(async () => { await refresh() })
+  await screen.findByText('Salto')
+}
+
 describe('Inicio', () => {
-  it('frases de persona en vez de estados internos', () => {
-    expect(humanStatus(task('a'), false).text).toBe('Building it')
-    expect(humanStatus(task('a', { blockedReason: 'x' }), false).text).toBe('Stuck')
-    expect(humanStatus(task('a'), true).text).toBe('Has a question')
-    expect(humanQuestion('Tarea parada en «probando» sin ningún paso en marcha')).toMatch(/^It stopped/)
-    expect(humanQuestion('¿Qué personaje?')).toBe('¿Qué personaje?')
+  it('saludo con tu nombre y cuántas cosas esperan tu decisión', async () => {
+    expect(saludo('Richard', new Date(2026, 10, 16, 16))).toBe('Buenas tardes, Richard')
+    expect(saludo(null, new Date(2026, 10, 16, 9))).toBe('Buenos días')
+    expect(esperanTexto(0)).toBe('Nada espera tu decisión.')
+    expect(esperanTexto(1)).toBe('1 cosa espera tu decisión.')
+    expect(esperanTexto(3)).toBe('3 cosas esperan tu decisión.')
+    await mount()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/, Richard$/)
+    expect(await screen.findByText(/^1 cosa espera tu decisión\./)).toBeInTheDocument()
   })
 
-  it('una sola página: decisión, en marcha, terminado, cola plegada y chat; sin ids', async () => {
-    render(<TooltipProvider><RouterProvider router={createMemoryRouter([{ path: '/', element: <Inicio /> }])} /></TooltipProvider>)
+  it('resumen: en marcha, en cola, cerradas hoy y la hora de fin (se omite sin previsión)', async () => {
+    await mount()
+    const resumen = screen.getByLabelText('Resumen')
+    expect(resumen).toHaveTextContent('3en marcha')
+    expect(resumen).toHaveTextContent('1en cola')
+    expect(resumen).toHaveTextContent('2cerradas hoy')
+    expect(resumen).toHaveTextContent('hora a la que termina lo abierto')
+    cleanup(); resetStore()
+    vi.mocked(api).mockImplementation(async (path: string) => (path === '/tasks' ? [task('Sin plan')] : base(path)) as never)
+    render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <Inicio /> }])} />)
     await act(async () => { await refresh() })
-    expect(await screen.findByRole('status', { name: '' })).toHaveTextContent('1 thing needs your call')
-    const decision = await screen.findByRole('region', { name: 'Needs your call' })
-    expect(within(decision).getByText('It stopped. Resume it or cancel it?')).toBeInTheDocument()
-    expect(within(decision).getByRole('button', { name: 'Retomar' })).toBeInTheDocument()
-    // la tarea que espera decisión no se repite en «Right now»
-    const now = screen.getByRole('region', { name: 'Right now' })
-    expect(within(now).getByRole('button', { name: 'Salto, Building it' })).toBeInTheDocument()
-    expect(within(now).queryByText('Personaje')).not.toBeInTheDocument()
-    expect(within(screen.getByRole('region', { name: 'Done' })).getByText('Estatua')).toBeInTheDocument()
-    expect(screen.getByText('Queued').closest('details')).not.toHaveAttribute('open')
-    expect(screen.getByRole('complementary', { name: 'Talk to Nomos' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Resumen')).not.toHaveTextContent('hora a la que termina')
   })
 
-  it('las tarjetas siempre llevan imagen: la propia, si no la del juego, y la marca solo sin ninguna captura', async () => {
-    const base = vi.mocked(api).getMockImplementation()!
-    vi.mocked(api).mockImplementation(async (path: string) => path === '/artifacts'
-      ? [{ id: 'shot', taskId: 'Salto', kind: 'screenshot', path: 's.png', license: null, createdAt: '2026-10-23T11:00:00.000Z' }] : base(path))
-    render(<TooltipProvider><RouterProvider router={createMemoryRouter([{ path: '/', element: <Inicio /> }])} /></TooltipProvider>)
+  it('«Te toca a ti», tabla «En marcha», «Lo último hecho» y los dos gráficos con su conclusión', async () => {
+    await mount()
+    const toca = screen.getByRole('region', { name: 'Te toca a ti' })
+    expect(within(toca).getByRole('article', { name: 'Se paró. ¿La retomo o la cancelo?' })).toBeInTheDocument()
+    const marcha = screen.getByRole('region', { name: 'En marcha' })
+    expect(within(marcha).getByText('Salto')).toBeInTheDocument()
+    expect(within(marcha).getByText('130 de 90 min')).toHaveClass('pasa')
+    expect(within(marcha).queryByText('HUD')).toBeNull()
+    expect(within(screen.getByRole('region', { name: 'Lo último hecho' })).getByText('Estatua')).toBeInTheDocument()
+    const cerradas = within(screen.getByRole('region', { name: 'Cerradas por día' })).getByRole('img')
+    expect(cerradas.getAttribute('aria-label')).toMatch(/Richard 1, German 1\. Hoy: Richard 1, German 1\./)
+    expect(cerradas.querySelectorAll('rect').length).toBe(14)
+    const porPersona = within(screen.getByRole('region', { name: 'En marcha por persona' })).getByRole('img', { name: /Richard: 1 implementando, 1 en revisión, 1 esperan tu decisión/ })
+    expect(porPersona).toHaveTextContent('La más antigua es «Puerta»: lleva 130 de 90 minutos previstos.')
+  })
+
+  it('proveedores: barra de lo que queda sobre el total, ámbar por debajo de un cuarto, «apagado» y «sin dato»', async () => {
+    await mount()
+    const prov = screen.getByRole('region', { name: 'Proveedores' })
+    const meshy = await within(prov).findByLabelText('Meshy: 1240 de 3000 créditos')
+    expect(within(meshy).getByRole('meter')).toHaveAttribute('aria-valuenow', '41')
+    expect(within(meshy).getByRole('meter')).not.toHaveClass('poco')
+    expect(meshy).toHaveTextContent('Se renueva el 1 de diciembre')
+    expect(within(within(prov).getByLabelText(/^ElevenLabs/)).getByRole('meter')).toHaveClass('poco')
+    expect(within(prov).getByLabelText('fal.ai: apagado')).toBeInTheDocument()
+    expect(within(prov).getByLabelText('Codex: sin dato')).toBeInTheDocument()
+  })
+
+  it('?nueva=1 lleva al chat; ?tarea abre la tarea en un modal', async () => {
+    render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <Inicio /> }, { path: '/chat', element: <p>chat</p> }], { initialEntries: ['/?nueva=1'] })} />)
+    expect(await screen.findByText('chat')).toBeInTheDocument()
+    cleanup()
+    render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <Inicio /> }], { initialEntries: ['/?tarea=Salto'] })} />)
     await act(async () => { await refresh() })
-    // primero sale la del juego y cambia a la propia cuando llega /artifacts: esperar al src, no al elemento
-    await waitFor(() => expect(screen.getByRole('img', { name: 'Latest image of Salto' }).getAttribute('src')).toContain('/artifacts/shot/file'))
-    const game = screen.getByRole('img', { name: 'Latest image of Estatua' })
-    expect(game.getAttribute('src')).toMatch(/^\/capture\?/)
-    // el proyecto no tiene ninguna captura: /capture da 404 y queda la marca, no una imagen rota
-    fireEvent.error(game)
-    expect(screen.queryByRole('img', { name: 'Latest image of Estatua' })).toBeNull()
-    expect(screen.getAllByRole('img', { name: 'No capture yet' }).length).toBeGreaterThan(0)
+    expect(await screen.findByRole('dialog', { name: 'Salto' })).toBeInTheDocument()
   })
 })

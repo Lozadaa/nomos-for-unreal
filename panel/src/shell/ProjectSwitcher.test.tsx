@@ -5,25 +5,27 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 
 vi.mock('@/api', () => ({ token: 'tok', api: vi.fn() }))
 import { api } from '@/api'
-import { ProjectSwitcher } from './ProjectSwitcher'
+import { Juego } from './ProjectSwitcher'
 
 const two = [
   { name: 'KratosFabTest', dir: 'C:/u/KratosFabTest', port: 8780, alive: true, current: true },
   { name: 'BlockKings', dir: 'C:/u/Esquina', port: 51234, alive: true, current: false },
 ]
-const show = () => render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <ProjectSwitcher /> }, { path: '/proyectos', element: <p>portada</p> }])} />)
+const show = () => render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <Juego nombre="KratosFabTest" /> }, { path: '/proyectos', element: <p>portada</p> }])} />)
 
 beforeEach(() => { vi.mocked(api).mockReset(); sessionStorage.clear() })
 afterEach(cleanup)
 
-describe('Selector de proyectos en la cabecera (hito 10)', () => {
+describe('Selector de juego en la barra lateral (hito 10)', () => {
   it('con más de un proyecto: los demás juegos abren su panel y «Todos los proyectos» la portada', async () => {
     vi.mocked(api).mockResolvedValue(two)
     sessionStorage.setItem('nomos.portada', '1')
     show()
-    await userEvent.click(await screen.findByRole('button', { name: 'Switch project' }))
+    await screen.findByText('KratosFabTest')
+    await new Promise((r) => setTimeout(r, 20))
+    await userEvent.click(screen.getByRole('button', { name: /Cambiar de juego/ }))
     expect(await screen.findByRole('menuitem', { name: 'BlockKings' })).toHaveAttribute('href', 'http://127.0.0.1:51234/')
-    expect(screen.getByRole('menuitem', { name: 'All projects' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Todos los proyectos' })).toBeInTheDocument()
   })
   it('la primera vez de la sesión con varios proyectos, el panel abre la portada; después ya no', async () => {
     vi.mocked(api).mockResolvedValue(two)
@@ -31,12 +33,14 @@ describe('Selector de proyectos en la cabecera (hito 10)', () => {
     expect(await screen.findByText('portada')).toBeInTheDocument()
     cleanup()
     show()
-    expect(await screen.findByRole('button', { name: 'Switch project' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /Cambiar de juego/ })).toBeInTheDocument()
   })
-  it('con un solo proyecto no hay selector', async () => {
+  it('con un solo proyecto el menú solo ofrece la portada', async () => {
     vi.mocked(api).mockResolvedValue([two[0]])
     show()
     await new Promise((r) => setTimeout(r, 50))
-    expect(screen.queryByRole('button', { name: 'Switch project' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /Cambiar de juego/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Todos los proyectos' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'BlockKings' })).toBeNull()
   })
 })

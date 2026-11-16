@@ -45,6 +45,14 @@ export interface Task {
   attribution?: Record<string, { runId: string; provider: string; agentName: string; at: string }[]>
   archivePath?: string | null
   failure?: { kind: FailureKind; text: string; detail: string | null; at: string }
+  /** Hito 29: identidad del Nomos dueño (en equipo); sin dueño = de este Nomos. */
+  owner?: string | null
+  /** Minutos previstos al crearla (`--minutes`); sin previsión, ausente. */
+  plannedMinutes?: number | null
+  /** Comienzo del run de implementación más reciente (lo calcula el servicio). */
+  startedAt?: string | null
+  /** Qué hace ahora, en una frase de persona (lo calcula el servicio). */
+  ahora?: string
 }
 
 export interface Decision {

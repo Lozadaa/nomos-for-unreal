@@ -57,3 +57,16 @@ test("errores de uso salen con 1 y servicio ausente con 2", async t => {
   }
   assert.equal(cli(dataDir, "status").status, 2);
 });
+
+test("task create --minutes guarda los minutos previstos; un valor que no es entero positivo no crea nada", async t => {
+  const { dataDir, port } = await cliFixture(t);
+  assert.equal(cli(dataDir, "start", "--port", String(port), "--no-open").status, 0);
+  const created = cli(dataDir, "task", "create", "--title", "Botín en cofres", "--area", "gameplay", "--minutes", "45");
+  assert.equal(created.status, 0, created.stderr);
+  assert.equal(JSON.parse(created.stdout).plannedMinutes, 45);
+  for (const bad of ["0", "-3", "media hora"]) assert.notEqual(cli(dataDir, "task", "create", "--title", "X", "--area", "qa", "--minutes", bad).status, 0);
+  const tasks = await api(dataDir, "/tasks");
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].plannedMinutes, 45);
+  assert.equal(tasks[0].ahora, "Pendiente");
+});

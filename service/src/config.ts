@@ -111,7 +111,7 @@ export const citasRevisor = (config: SchedulerConfig) =>
 /** Jam 2026-11-10: minutos sin señal de vida (salida, transcripción o archivos del árbol) para avisar y para reenviar. */
 export const silentMinutes = (config: SchedulerConfig) =>
   ({warn: config.limits?.silentWarnMinutes ?? 10, act: config.limits?.silentActMinutes ?? 20});
-/** Menos vueltas: minutos previstos de implementación; los de la tarea (`planned_minutes`, si la base los tiene) mandan. */
+/** Menos vueltas: minutos previstos de implementación; los de la tarea (`plannedMinutes`, `nomos task create --minutes` o el panel) mandan. */
 export const taskMinutes = (config: SchedulerConfig, planned?: unknown) =>
   Number.isSafeInteger(planned) && Number(planned) > 0 ? Number(planned) : config.limits?.taskMinutes || 90;
 /** Hito 30: brain.py de Second Brain en `SECOND_BRAIN_ROOT` o en `~/Documents/SecondBrain`; sin él, null y la memoria queda apagada. */

@@ -1,0 +1,16 @@
+Fuente,Profundidad,Común,Poco común,Rara,Épica,Legendaria
+Suelto,Upper,65,25,8,2,0
+Suelto,Depths,35,35,20,8,2
+Suelto,Abyss,15,30,30,18,7
+Cofre normal,Upper,50,32,14,4,0
+Cofre normal,Depths,25,35,25,12,3
+Cofre normal,Abyss,8,25,32,25,10
+
+Cofre temático,Upper,25,35,25,12,3
+Cofre temático,Depths,10,25,30,25,10
+Cofre temático,Abyss,2,10,25,38,25
+Minijefe,Upper,0,0,60,35,5
+Minijefe,Depths,0,0,45,40,15
+Minijefe,Abyss,0,0,30,45,25
+Jefe,cualquiera,0,0,20,50,30
+Doomscroll,cualquiera,0,0,0,50,50

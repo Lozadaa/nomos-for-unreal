@@ -25,6 +25,7 @@ import { dataDirFor, dbFile, legacyEnv } from './legacy.ts';
 import { writeResume } from './resume.ts';
 import { teamCli } from './team.ts';
 import { equipoCli } from './cli-equipo.ts';
+import { tableroCli } from './cli-tablero.ts';
 import { ueCli } from './editor/caliente.ts';
 import { metricasCli } from './metricas.ts';
 import { sonidoCli } from './sonido.ts';
@@ -57,7 +58,7 @@ async function main() {
   const argv = await withData(process.argv.slice(2));
   if (await nuevoCli(argv) || skillsCli(argv) || embedCli(argv) || buildCli(argv) || await cleanCli(argv) || await autostartCli(argv) || await directorCli(argv) || await assetCli(argv) || await fastvfxCli(argv)
     || await equipoCli(argv, dir => openDb(dbFile(dir))) || await teamCli(argv, dir => openDb(dbFile(dir))) || await ueCli(argv) || await metricasCli(argv) || await sonidoCli(argv) || await imagenCli(argv) || pedidoCli(argv)
-    || await galeriaCli(argv) || await tallerCli(argv)) return;
+    || await galeriaCli(argv) || await tallerCli(argv) || await tableroCli(argv)) return;
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
     data: { type: "string", default: ".nomos" }, port: { type: "string", default: "8780" },
     force: { type: "boolean", default: false }, session: { type: "string" }, types: { type: "string" }, "no-open": { type: "boolean", default: false },

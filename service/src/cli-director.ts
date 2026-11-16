@@ -119,7 +119,7 @@ export async function directorCli(argv: string[]): Promise<boolean> {
     await pedirTurno(info,positionals[2]);console.log(JSON.stringify({granted:true}));return true;
   }
   const flags: Record<string,string[]>={
-    'task.create':['title','area','spec-file','leases','depends','role','provider','message','priority'],'task.priority':[],'task.spec':['spec-file'],'task.show':[],'task.review':[],'task.check':['run','acepta-nueva-base'],
+    'task.create':['title','area','spec-file','leases','depends','role','provider','message','priority','minutes'],'task.priority':[],'task.spec':['spec-file'],'task.show':[],'task.review':[],'task.check':['run','acepta-nueva-base'],
     'task.integrate':[],'task.integrar-a-mano':[],'task.hold':['motivo','hasta'],'task.finalize':[],'task.reconcile':[],'task.continue':['file','text'],
     'worker.start':['provider','role','skills','attempt'],'worker.send':['file','text','idempotency-key','message'],'worker.stop':[],
     'run.diff':[],'run.output':['since'],'decision.open':['file','message'],'decision.list':['state'],'decision.resolve':['option','by']};
@@ -169,6 +169,8 @@ export async function directorCli(argv: string[]): Promise<boolean> {
         for(const dep of list(values.depends) ?? []) await call('/tasks/'+encodeURIComponent(dep));
         const task=await call('/tasks',{title,area,...(parsed ?? {spec:'',acceptance:[]}),leases:list(values.leases),
           ...(values.priority===undefined ? {} : {priority:priorityValue(values.priority)}),
+          // panel de product owner: cuánto está previsto que dure (minutos enteros, mayor que cero)
+          ...(values.minutes===undefined ? {} : {plannedMinutes:integer(values.minutes)}),
           assigneeRole:values.role,assigneeProvider:values.provider,...message});
         if(values.depends!==undefined) await call('/tasks/'+encodeURIComponent(task.id)+'/depends',{dependsOn:list(values.depends)});
         result=parsed ? await call('/tasks/'+encodeURIComponent(task.id)+'/spec',{...parsed,area}) : task;

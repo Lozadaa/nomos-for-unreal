@@ -20,6 +20,8 @@ import { approvals } from './approvals.ts';
 import { team } from './team.ts';
 import { talleres } from './talleres.ts';
 import { fichaUi } from './ficha-ui.ts';
+import { proveedores } from './proveedores.ts';
+import { tableros } from './tableros.ts';
 import { getTask } from '../repo/tasks.ts';
 import { myId } from '../team.ts';
 import type { Context } from './context.ts';
@@ -39,7 +41,7 @@ export async function production(context: Context): Promise<boolean> {
     const owner = getTask(context.db, decodeURIComponent(owned[1]))?.owner;
     if (owner && owner !== myId(context.dataDir!)) throw new Error('foreign_task');
   }
-  for (const handler of [tasks, taskDepends, taskClosing, taskWorker, taskReview, runs, decisions, budget, artifacts, catalog, capabilities, commands, downloads, leases, director, playRoutes, approvals, team, talleres, fichaUi]) {
+  for (const handler of [tasks, taskDepends, taskClosing, taskWorker, taskReview, runs, decisions, budget, artifacts, catalog, capabilities, commands, downloads, leases, director, playRoutes, approvals, team, talleres, fichaUi, proveedores, tableros]) {
     if (await handler(context)) return true;
   }
   return false;

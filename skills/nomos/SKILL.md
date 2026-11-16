@@ -195,6 +195,7 @@ rival, fin), escribe en la spec `## Estados` con `- nombre: orden1; orden2` (CVa
 que lo provocan, sin comas ni comillas): cada estado se captura y el QA lo juzga por separado. No reenvíes fallos: el servicio ya avisó al
 responsable; informa con las rutas de las capturas. Detalle en [ciclo UMG](references/ui-ciclo.md)
 y [evidencia](references/evidencia.md).
+Tableros del Estudio (lo que hay en el juego, a la vista del product owner): [tableros](references/tableros.md).
 
 ## Cerrar
 
