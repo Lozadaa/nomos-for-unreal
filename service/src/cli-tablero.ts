@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { opciones } from './cli-args.ts';
 import { leerDefiniciones, resolver, validar, VISTAS } from './tableros.ts';
 
 const uso = 'Uso: nomos tablero vistas|listar|crear --file <def.json>|ver <id>';
@@ -13,6 +14,8 @@ export async function tableroCli(argv: string[]): Promise<boolean> {
   const {values, positionals} = parseArgs({args: argv, allowPositionals: true, strict: false,
     options: {data: {type: 'string', default: '.nomos'}, file: {type: 'string'}, port: {type: 'string'}, session: {type: 'string'}}});
   if (positionals[0] !== 'tablero') return false;
+  // ya es una orden de tablero: una opción que no es suya da el uso
+  opciones({args: argv, allowPositionals: true, options: {data: {type: 'string'}, file: {type: 'string'}, port: {type: 'string'}, session: {type: 'string'}}}, uso);
   const [, accion, id, ...resto] = positionals, juego = dirname(resolve(String(values.data)));
   const print = (v: unknown) => console.log(JSON.stringify(v, null, 2));
   if (resto.length) throw new Error(uso);

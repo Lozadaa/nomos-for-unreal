@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { parseArgs } from 'node:util';
+import { opciones } from './cli-args.ts';
 import { writeAtomic } from './atomic.ts';
 import { enqueue } from './commands.ts';
 import { openDb } from './db.ts';
@@ -41,8 +41,8 @@ export function resumen(projectDir: string): string[] {
 export async function galeriaCli(argv: string[]): Promise<boolean> {
   // solo si `galeria` es la orden (la primera palabra que no es `--data X`), no un texto de `reply`
   if (argv.filter((a, i) => a !== '--data' && argv[i - 1] !== '--data')[0] !== 'galeria') return false;
-  const {values, positionals} = parseArgs({args: argv, allowPositionals: true, options: {data: {type: 'string', default: '.nomos'},
-    file: {type: 'string'}, todo: {type: 'boolean', default: false}, proyecto: {type: 'string'}}});
+  const {values, positionals} = opciones({args: argv, allowPositionals: true, options: {data: {type: 'string', default: '.nomos'},
+    file: {type: 'string'}, todo: {type: 'boolean', default: false}, proyecto: {type: 'string'}}}, uso);
   const [, accion, ...resto] = positionals, dataDir = resolve(values.data!), projectDir = proyectoDe(dataDir, values.proyecto);
   if (accion === 'crear') {
     if (!values.file || resto.length) throw new Error(uso);

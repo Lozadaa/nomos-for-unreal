@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { areas } from './routes/context.ts';
+import { opciones } from './cli-args.ts';
 import { listPeers, teamConfig } from './team.ts';
 import { createGitHub, etiquetasFijas, realGh, repoDe, type Gh, type GitHub, type Issue } from './github.ts';
 import { RECADOS } from './github-sync.ts';
@@ -91,10 +92,9 @@ const acciones = ['tarea', 'recado', 'invitar', 'quitar', 'github'];
 export async function equipoCli(argv: string[], open: (dataDir: string) => DatabaseSync, gh: Gh = realGh()): Promise<boolean> {
   const at = argv.findIndex((a, i) => !a.startsWith('--') && !['--data', '--port', '--session'].includes(argv[i - 1]));
   if (argv[at] !== 'team' || !acciones.includes(argv[at + 1])) return false;
-  const {parseArgs} = await import('node:util');
-  const {values, positionals} = parseArgs({args: argv, allowPositionals: true, options: {data: {type: 'string', default: '.nomos'},
+  const {values, positionals} = opciones({args: argv, allowPositionals: true, options: {data: {type: 'string', default: '.nomos'},
     para: {type: 'string'}, title: {type: 'string'}, file: {type: 'string'}, prioridad: {type: 'string'}, area: {type: 'string'}, minutes: {type: 'string'},
-    frente: {type: 'string'}, nombre: {type: 'string'}}});
+    frente: {type: 'string'}, nombre: {type: 'string'}}}, usage);
   const [, action, ...rest] = positionals, dataDir = resolve(values.data!), projectDir = dirname(dataDir);
   if (action === 'github') {
     if (rest.length !== 1 || !['on', 'off'].includes(rest[0])) throw new Error(usage);

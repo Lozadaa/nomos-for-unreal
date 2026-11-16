@@ -91,5 +91,10 @@ test('nomos taller por la CLI de extremo a extremo: crear y pendientes', async (
     const decidido = await run('decidir', t.id, 'encargo', 'ajustar', '--nota', 'más hueso', '--parametros', '{"prompt":"esqueleto"}');
     assert.deepEqual(decidido.tarjetas[0].parametros, {prompt: 'esqueleto', nota: 'más hueso'});
     await assert.rejects(run('decidir', t.id), /Uso: nomos taller/);
+    // --titulo y --title (sinónimo); sin argumentos o con una opción mala, el uso en español con un ejemplo
+    assert.equal((await run('crear', '--plantilla', '3d', '--titulo', 'Espada de brasas')).titulo, 'Espada de brasas');
+    assert.equal((await run('crear', '--plantilla', 'ui', '--title', 'Menú de pausa')).titulo, 'Menú de pausa');
+    await assert.rejects(run(), /Uso: nomos taller[\s\S]*Ejemplo: nomos taller crear --plantilla 3d --titulo/);
+    await assert.rejects(run('crear', '--nombre', 'X'), (e: {stderr: string}) => /No conozco la opción --nombre\.\r?\nUso: nomos taller/.test(e.stderr) && !/Unknown option/.test(e.stderr));
   } finally { await s.close(); }
 });

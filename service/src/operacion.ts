@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { parseArgs } from 'node:util';
+import { opciones } from './cli-args.ts';
 
 /**
  * Máquina y reglas: las reglas de operación que el dueño de Elsefall escribió a mano en el `CLAUDE.md` del juego (delegar
@@ -120,9 +120,10 @@ export function guardarOperacion(dataDir: string, cambio: Partial<Operacion>): C
 
 /** `nomos operacion [--presente si|no] [--decide-por-mi si|no] [--juez worker|director|nadie]`: sin opciones, en frases. */
 export function operacionCli(argv: string[]): boolean {
-  const {values, positionals} = parseArgs({args: argv, allowPositionals: true, options: {data: {type: 'string'},
-    presente: {type: 'string'}, 'decide-por-mi': {type: 'string'}, juez: {type: 'string'}}});
-  if (positionals.length !== 1 || positionals[0] !== 'operacion') throw new Error('Uso: nomos operacion [--presente si|no] [--decide-por-mi si|no] [--juez worker|director|nadie]');
+  const uso = 'Uso: nomos operacion [--presente si|no] [--decide-por-mi si|no] [--juez worker|director|nadie]\nEjemplo: nomos operacion --presente no --juez director';
+  const {values, positionals} = opciones({args: argv, allowPositionals: true, options: {data: {type: 'string'},
+    presente: {type: 'string'}, 'decide-por-mi': {type: 'string'}, juez: {type: 'string'}}}, uso);
+  if (positionals.length !== 1 || positionals[0] !== 'operacion') throw new Error(uso);
   const dataDir = resolve(values.data ?? '.nomos'), cambio: Partial<Operacion> = {};
   if (values.presente !== undefined) cambio.presente = siNo(values.presente, '--presente');
   if (values['decide-por-mi'] !== undefined) cambio.decidePorMi = siNo(values['decide-por-mi'], '--decide-por-mi');
