@@ -127,6 +127,12 @@ export function migratePriority(db: DatabaseSync): void {
   migratePlannedMinutes(db);
 }
 
+/** Tableros del juego: estado de revisión de cada casilla (galería, lienzo). Se crea al usarla (routes/tableros.ts). */
+export function migrateTableros(db: DatabaseSync): void {
+  db.exec(`create table if not exists tablero_celdas(tablero text not null, celda text not null,
+    estado text not null check(estado in ('bien','error','sin revisar')), nota text, updated_at text not null, primary key(tablero, celda))`);
+}
+
 /** Panel de product owner: minutos previstos al crear la tarea (nula = sin previsión). Va con la prioridad: los dos planifican. */
 export function migratePlannedMinutes(db: DatabaseSync): void {
   if (!db.prepare('pragma table_info(tasks)').all().some(row => row.name === 'planned_minutes'))

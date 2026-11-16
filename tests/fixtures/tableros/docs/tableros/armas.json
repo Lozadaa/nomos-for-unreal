@@ -1,0 +1,12 @@
+{
+  "id": "armas",
+  "titulo": "Armas y habilidades",
+  "vista": "red",
+  "descripcion": "Cada línea une un objeto con lo que hace al pulsar un botón.",
+  "fuente": {
+    "tipo": "csv",
+    "archivo": "Content/Mundo/Botin/Objetos.csv",
+    "filtro": { "Categoria": ["Arma", "Habilidad"] },
+    "columnas": { "titulo": "Nombre", "sub": "Categoria", "imagen": "Icono", "enlaces": "Acciones" }
+  }
+}
