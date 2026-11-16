@@ -26,17 +26,13 @@ import { XIcon } from 'lucide-react'
 
 export interface AgentIdentity { name: string; ordinal?: number }
 
-export function TaskSheet({ id, task: fromStore, agentsByRunId, onClose }: {
-  id: string; task?: Task; agentsByRunId?: ReadonlyMap<string, AgentIdentity>; onClose: () => void | Promise<void>
-}) {
+/** Detalle de una tarea desde el servicio; se vuelve a pedir con cada evento (agrupados en 100 ms) o al pedirlo. */
+export function useTaskDetail(id: string) {
   const [detail, setDetail] = useState<TaskDetail | null>(null)
   const [failed, setFailed] = useState(false)
   const version = useStore((s) => s.version)
-  const waiting = useStore((s) => s.waiting[id])
   const [reloads, setReloads] = useState(0)
   const first = useRef(true)
-
-  // se vuelve a pedir el detalle cuando llega un evento (agrupados en 100 ms) o cuando una decisión caduca
   useEffect(() => {
     let alive = true
     const wait = first.current ? 0 : 100
@@ -49,12 +45,51 @@ export function TaskSheet({ id, task: fromStore, agentsByRunId, onClose }: {
     }, wait)
     return () => { alive = false; clearTimeout(timer) }
   }, [id, version, reloads])
+  return { detail, failed, reload: () => setReloads((n) => n + 1) }
+}
 
+/** Agentes de cada run con nombre y ordinal (los de Producción si los hay). */
+export function useRunAgents(detail: TaskDetail | null, task: Task | undefined, agentsByRunId?: ReadonlyMap<string, AgentIdentity>) {
+  const orderedRuns = [...(detail?.runs ?? [])].sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id))
+  const runAgents: ReadonlyMap<string, AgentIdentity> = new Map(assignAgentNames(orderedRuns.map((run) => ({ ...run, area: task?.area })))
+    .map((agent) => [agent.id, agentsByRunId?.get(agent.id) ?? { name: agent.name, ordinal: agent.ordinal }]))
+  return { orderedRuns, runAgents }
+}
+
+/** Las pestañas técnicas (resumen, chat del worker, cambios, pruebas, recursos, línea de tiempo, archivo). */
+export function TechnicalTabs({ id, task, detail, runAgents, onStale }: {
+  id: string; task: Task; detail: TaskDetail; runAgents: ReadonlyMap<string, AgentIdentity>; onStale: () => void
+}) {
+  return (
+    <Tabs defaultValue="resumen" className="min-h-0 flex-1 gap-0">
+      <TabsList variant="line" className="h-10 w-full shrink-0 justify-start gap-1 overflow-x-auto border-b border-subtle px-4">
+        {[['resumen', 'Summary'], ['chat', 'Chat'], ['cambios', 'Changes'], ['pruebas', 'Tests'], ['assets', 'Assets'], ['linea', 'Timeline'],
+          ...(detail.task.state === 'done' ? [['archivo', 'Archive']] : [])].map(([v, label]) => (
+          <TabsTrigger key={v} value={v} className="flex-none px-3">{label}</TabsTrigger>
+        ))}
+      </TabsList>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <TabsContent value="resumen" className="p-6"><Summary detail={detail} task={task} agentsByRunId={runAgents} onStale={onStale} /></TabsContent>
+        <TabsContent value="chat" className="p-6"><WorkerChatTab detail={detail} /></TabsContent>
+        <TabsContent value="cambios" className="p-6"><ChangesTab detail={detail} /></TabsContent>
+        <TabsContent value="pruebas" className="p-6"><TestsTab detail={detail} decisionCard={detail.decision?.state === 'open' && isCheckDecision(detail.decision)
+          ? <DecisionCard decision={detail.decision} task={task} onStale={onStale} /> : null} /></TabsContent>
+        <TabsContent value="assets" className="p-6"><ArtifactsTab detail={detail} /></TabsContent>
+        <TabsContent value="linea" className="p-6"><TimelineTab detail={detail} /></TabsContent>
+        {detail.task.state === 'done' && <TabsContent value="archivo" className="p-6"><ArchiveTab taskId={id} /></TabsContent>}
+      </div>
+    </Tabs>
+  )
+}
+
+export function TaskSheet({ id, task: fromStore, agentsByRunId, onClose }: {
+  id: string; task?: Task; agentsByRunId?: ReadonlyMap<string, AgentIdentity>; onClose: () => void | Promise<void>
+}) {
+  const { detail, failed, reload } = useTaskDetail(id)
+  const waiting = useStore((s) => s.waiting[id])
   const task = fromStore ?? detail?.task
   const slow = useAfter(!detail && !failed)
-  const orderedRuns = [...(detail?.runs ?? [])].sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id))
-  const runAgents = new Map(assignAgentNames(orderedRuns.map((run) => ({ ...run, area: task?.area })))
-    .map((agent) => [agent.id, agentsByRunId?.get(agent.id) ?? { name: agent.name, ordinal: agent.ordinal }]))
+  const { orderedRuns, runAgents } = useRunAgents(detail, task, agentsByRunId)
   const assignee = orderedRuns.findLast((run) => run.state === 'running') ?? orderedRuns.at(-1)
   const assigneeProvider = assignee?.provider ?? task?.assigneeProvider
   const assigneeRole = assignee?.role ?? task?.assigneeRole
@@ -113,24 +148,7 @@ export function TaskSheet({ id, task: fromStore, agentsByRunId, onClose }: {
         ) : !detail ? (
           slow ? <SheetSkeleton /> : null
         ) : (
-          <Tabs defaultValue="resumen" className="min-h-0 flex-1 gap-0">
-            <TabsList variant="line" className="h-10 w-full shrink-0 justify-start gap-1 border-b border-subtle px-4">
-              {[['resumen', 'Summary'], ['chat', 'Chat'], ['cambios', 'Changes'], ['pruebas', 'Tests'], ['assets', 'Assets'], ['linea', 'Timeline'],
-                ...(detail.task.state === 'done' ? [['archivo', 'Archive']] : [])].map(([v, label]) => (
-                <TabsTrigger key={v} value={v} className="flex-none px-3">{label}</TabsTrigger>
-              ))}
-            </TabsList>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-              <TabsContent value="resumen" className="p-6"><Summary detail={detail} task={task ?? detail.task} agentsByRunId={runAgents} onStale={() => setReloads((n) => n + 1)} /></TabsContent>
-              <TabsContent value="chat" className="p-6"><WorkerChatTab detail={detail} /></TabsContent>
-              <TabsContent value="cambios" className="p-6"><ChangesTab detail={detail} /></TabsContent>
-              <TabsContent value="pruebas" className="p-6"><TestsTab detail={detail} decisionCard={detail.decision?.state === 'open' && isCheckDecision(detail.decision)
-                ? <DecisionCard decision={detail.decision} task={task ?? detail.task} onStale={() => setReloads((n) => n + 1)} /> : null} /></TabsContent>
-              <TabsContent value="assets" className="p-6"><ArtifactsTab detail={detail} /></TabsContent>
-              <TabsContent value="linea" className="p-6"><TimelineTab detail={detail} /></TabsContent>
-              {detail.task.state === 'done' && <TabsContent value="archivo" className="p-6"><ArchiveTab taskId={id} /></TabsContent>}
-            </div>
-          </Tabs>
+          <TechnicalTabs id={id} task={task ?? detail.task} detail={detail} runAgents={runAgents} onStale={reload} />
         )}
       </SheetContent>
     </Sheet>

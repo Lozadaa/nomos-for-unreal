@@ -1,0 +1,104 @@
+import type { Area, Task } from '@/lib/tasks'
+import type { Peer, PeerTask, Team } from '@/views/Equipo'
+
+/** Lo que el product owner lee de cada tarea, sin nombres internos. */
+export const categoria: Record<Area, string> = {
+  gameplay: 'Jugabilidad', ui: 'Interfaz', vfx: 'Efectos', camara: 'Cámara', ia: 'IA', escenarios: 'Escenarios', assets: 'Recursos',
+  animacion: 'Animación', audio: 'Sonido', qa: 'Pruebas', builds: 'Builds',
+}
+
+export interface Persona { id: string; nombre: string; github?: string | null; frente?: string; yo: boolean
+  /** ISO de su última señal (tarjeta de equipo); sin dato, null. */ visto: string | null }
+
+/** Tú primero y después el resto del equipo; sin equipo, una sola persona. */
+export function personas(team?: Team | null): Persona[] {
+  const me = team?.me
+  const yo: Persona = me ? { id: me.id, nombre: me.name, github: me.github, frente: me.frente, yo: true, visto: null } : { id: 'yo', nombre: 'Tú', yo: true, visto: null }
+  return [yo, ...(team?.peers ?? []).map((p: Peer) => ({ id: p.id, nombre: p.name, github: p.github, frente: p.frente, yo: false, visto: p.updatedAt ?? null }))]
+}
+
+/** «Trabajando» si su ficha se movió hace menos de 2 minutos; si no, «Visto hace N minutos». Tú estás aquí. */
+export function presencia(p: Persona, now = Date.now()): { trabajando: boolean; texto: string } {
+  if (p.yo) return { trabajando: true, texto: 'Trabajando' }
+  if (!p.visto) return { trabajando: false, texto: 'Sin señal todavía' }
+  const min = Math.max(0, Math.floor((now - Date.parse(p.visto)) / 60_000))
+  if (min < 2) return { trabajando: true, texto: 'Trabajando' }
+  if (min < 60) return { trabajando: false, texto: `Visto hace ${min} minutos` }
+  const h = Math.floor(min / 60)
+  return { trabajando: false, texto: h < 24 ? `Visto hace ${h} ${h === 1 ? 'hora' : 'horas'}` : `Visto hace ${Math.floor(h / 24)} días` }
+}
+
+export type ClaseEstado = 'e-run' | 'e-rev' | 'e-toca' | 'e-cola' | 'e-ok' | 'e-mal'
+export interface Fila {
+  id: string; titulo: string; ahora: string; categoria: string; estado: { clase: ClaseEstado; texto: string }
+  prioridad: number | null; dueno: Persona; minutos: number | null; previstos: number | null
+  creada: string; abierta: boolean; que: string; task?: Task; ajena?: PeerTask
+}
+
+/** Estado de persona: lo que espera tu decisión primero; después atascos; después la etapa. */
+export function estadoDe(t: { state: string; decisionId?: string | null; blockedReason?: string | null; failure?: unknown }, espera: boolean): Fila['estado'] {
+  if (espera || t.decisionId) return { clase: 'e-toca', texto: 'Espera tu decisión' }
+  if (t.failure || (t.blockedReason && t.state !== 'cerrando')) return { clase: 'e-mal', texto: 'Atascada' }
+  switch (t.state) {
+    case 'implementando': return { clase: 'e-run', texto: 'Implementando' }
+    case 'revisando': return { clase: 'e-rev', texto: 'En revisión' }
+    case 'probando': return { clase: 'e-rev', texto: 'Probando' }
+    case 'integrando': return { clase: 'e-run', texto: 'Integrando' }
+    case 'cerrando': return { clase: 'e-run', texto: 'Cerrando' }
+    case 'done': return { clase: 'e-ok', texto: 'Hecha' }
+    default: return { clase: 'e-cola', texto: 'En cola' }
+  }
+}
+
+/** La sección «Qué» de la spec; si no la tiene, su primer párrafo. */
+export function queSePidio(spec: string): string {
+  const que = /^## Qué\s*\n([\s\S]*?)(?=^## |$(?![\s\S]))/m.exec(spec)?.[1]?.trim()
+  const texto = que || spec.replace(/^#.*$/gm, '').trim().split(/\n\s*\n/)[0]?.trim() || ''
+  return texto.replace(/\s+/g, ' ')
+}
+
+const minutosEntre = (desde: string, hasta: number) => Math.max(0, Math.floor((hasta - Date.parse(desde)) / 60_000))
+
+/** Las tareas de este Nomos (tuyas) y las de los demás del equipo, ya en filas. */
+export function filas(tasks: Task[], team: Team | null | undefined, esperan: ReadonlySet<string>, now = Date.now()): Fila[] {
+  const gente = personas(team)
+  const yo = gente[0]
+  const propias = tasks.filter((t) => !t.id.startsWith('tmp-')).map((t): Fila => {
+    const minutos = t.startedAt ? minutosEntre(t.startedAt, t.state === 'done' ? Date.parse(t.updatedAt) : now) : null
+    return {
+      id: t.id, titulo: t.title, ahora: t.ahora ?? '', categoria: categoria[t.area] ?? t.area, estado: estadoDe(t, esperan.has(t.id)),
+      prioridad: t.priority ? t.priority : null, dueno: yo, minutos, previstos: t.plannedMinutes ?? null,
+      creada: t.createdAt, abierta: t.state !== 'done', que: queSePidio(t.spec), task: t,
+    }
+  })
+  const ajenas = (team?.peers ?? []).flatMap((p) => p.tasks.map((t): Fila => ({
+    id: `${p.id}:${t.id}`, titulo: t.title, ahora: '', categoria: categoria[t.area as Area] ?? t.area, estado: estadoDe(t, false),
+    prioridad: null, dueno: gente.find((g) => g.id === p.id)!, minutos: null, previstos: null, creada: '', abierta: t.state !== 'done', que: '', ajena: t,
+  })))
+  return [...propias, ...ajenas]
+}
+
+/** Por prioridad (mayor primero, como arranca el planificador) y, a igual prioridad, la más antigua antes; sin prioridad al final. */
+export function ordenar(lista: Fila[]): Fila[] {
+  const clave = (f: Fila) => f.prioridad ?? -Infinity
+  return [...lista].sort((a, b) => clave(b) - clave(a) || (a.creada || '￿').localeCompare(b.creada || '￿'))
+}
+
+/** P1, P2, P3 según el puesto de su prioridad entre las que hay (P1 la más alta); sin prioridad, null. */
+export function niveles(lista: Fila[]): Map<number, 1 | 2 | 3> {
+  const distintas = [...new Set(lista.map((f) => f.prioridad).filter((p): p is number => p !== null))].sort((a, b) => b - a)
+  return new Map(distintas.map((p, i) => [p, Math.min(3, i + 1) as 1 | 2 | 3]))
+}
+
+/** «40 de 90 min», «130 de 90 min» (pasada) o «40 min» (sin previsión); la barra en proporción. */
+export function tiempo(f: Pick<Fila, 'minutos' | 'previstos'>): { texto: string; largo: string; pasa: boolean; pct: number } {
+  const min = f.minutos ?? 0
+  if (!f.previstos) return { texto: `${min} min`, largo: `${min} minutos, sin tiempo previsto`, pasa: false, pct: 0 }
+  return { texto: `${min} de ${f.previstos} min`, largo: `${min} de ${f.previstos} minutos previstos`, pasa: min > f.previstos, pct: Math.min(100, (min / f.previstos) * 100) }
+}
+
+/** Filtro del buscador: título, qué se pidió, frase de ahora, categoría e identificador. */
+export const coincide = (f: Fila, q: string) => {
+  const t = q.trim().toLowerCase()
+  return !t || [f.titulo, f.que, f.ahora, f.categoria, f.id, f.task?.spec ?? ''].some((v) => v.toLowerCase().includes(t))
+}

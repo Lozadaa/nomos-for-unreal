@@ -322,7 +322,7 @@ svg.ic { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none
 .toca { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; }
 .carta { border: 1px solid var(--line); border-radius: var(--r3); overflow: hidden; background: var(--s1); display: flex; flex-direction: column; transition: border-color .15s; }
 .carta:hover { border-color: var(--line2); }
-.carta img, .carta .sin-img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: var(--s3); }
+.carta > img, .carta > .sin-img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: var(--s3); }
 .carta .in { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
 .carta .quien { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--dim); }
 .carta .acc { margin-top: auto; }
@@ -363,6 +363,7 @@ svg.ic { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none
 .ley i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
 .chart text { fill: var(--dim); font: 11px var(--k-font-mono); }
 .chart .v { fill: var(--fg); font-size: 10px; }
+.chart.marcha text.n { fill: var(--tinta); font: 600 12px var(--k-font-mono); }
 .prov { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; }
 .prov .num { white-space: nowrap; }
 .prov small { grid-column: 1 / -1; color: var(--faint); font-size: 12px; margin-bottom: 8px; }
@@ -445,10 +446,10 @@ svg.ic { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none
 .nodo .in { padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
 .nodo b { font-weight: 600; }
 .nodo small { color: var(--dim); font-size: 12px; }
-.nodo.hecho small { color: var(--ok); }
-.nodo.toca { border-color: var(--attn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--attn) 22%, transparent), var(--sombra-nodo); }
-.nodo.toca small { color: var(--attn); }
-.nodo.pendiente b { color: var(--dim); }
+.nodo.n-hecho small { color: var(--ok); }
+.nodo.n-toca { border-color: var(--attn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--attn) 22%, transparent), var(--sombra-nodo); }
+.nodo.n-toca small { color: var(--attn); }
+.nodo.n-pendiente b { color: var(--dim); }
 .cvctl { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 4px; background: var(--s1); border: 1px solid var(--line2); border-radius: var(--r2); padding: 4px; }
 .cvctl button { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 6px; color: var(--dim); }
 .cvctl button:hover { background: var(--s3); color: var(--fg); }
