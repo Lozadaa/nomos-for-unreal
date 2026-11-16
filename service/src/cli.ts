@@ -1,7 +1,8 @@
 import { parseArgs } from "node:util";
 import { spawn } from "node:child_process";
 import { isAbsolute, join, resolve } from "node:path";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { guardianPid, stopFile } from "./guardian.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 import { readServiceInfo, isAlive, serviceUrl } from "./service-info.ts";
 import { request, serviceInfo, ServiceError } from "./client.ts";
@@ -18,7 +19,7 @@ import { embedCli } from './embed.ts';
 import { buildCli } from './build-info.ts';
 import { cleanCli } from './clean.ts';
 import { autostartCli } from './autostart.ts';
-import { alive, killTree, listServers } from './orphans.ts';
+import { alive, killTree, listGuardians, listServers } from './orphans.ts';
 import { doctor, necessary, optional, renderDoctor, renderRequirements } from './doctor.ts';
 import { dataDirFor, dbFile, legacyEnv } from './legacy.ts';
 import { writeResume } from './resume.ts';
@@ -55,7 +56,7 @@ async function main() {
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
     data: { type: "string", default: ".nomos" }, port: { type: "string", default: "8780" },
     force: { type: "boolean", default: false }, session: { type: "string" }, types: { type: "string" }, "no-open": { type: "boolean", default: false },
-    "new-token": { type: "boolean", default: false } } });
+    "new-token": { type: "boolean", default: false }, "no-guardian": { type: "boolean", default: false } } });
   const [command, ...args] = positionals; const dataDir = resolve(values.data!);
   const session = values.session?.trim(); const port = Number(values.port);
   const commands = ["start", "status", "vigila", "ack", "typing", "reply", "stop", "seed", "doctor", "reanudacion", "brief"];
@@ -116,14 +117,22 @@ async function main() {
       }
       if (!info || !await isAlive(info)) throw new ServiceError("No se pudo arrancar el servicio en treinta segundos");
     }
+    // siempre levantado: el guardián relanza el servicio si deja de responder; uno por carpeta (el segundo sale solo)
+    if (!values["no-guardian"]) {
+      rmSync(stopFile(dataDir), { force: true });
+      spawn(process.execPath, [join(import.meta.dirname, "guardian.ts"), "--data", dataDir, "--port", String(port)],
+        { detached: true, stdio: "ignore", windowsHide: true }).on("error", () => {}).unref();
+    }
     const url = serviceUrl(info!); console.log(`URL ${url}`);
     console.log(active ? "YA_ACTIVO" : "ARRANCADO");
     if (!values["no-open"]) openBrowser(url);
     return;
   }
   if (command === "vigila") return watch(dataDir, session!,{types:values.types?.split(',')});
+  // antes que nada: si el servicio ya no responde, el guardián no debe relanzarlo
+  if (command === "stop") try { writeFileSync(stopFile(dataDir), new Date().toISOString()); } catch { /* carpeta sin crear: no hay guardián */ }
   const info = serviceInfo(dataDir);
-  if (command === "status") console.log(JSON.stringify(await request(info, "/status")));
+  if (command === "status") console.log(JSON.stringify({ ...await request(info, "/status") as object, guardian: guardianPid(dataDir) ? "vigilando" : "no está" }));
   if (command === "ack") console.log(JSON.stringify(await request(info, `/events/${args[0]}/ack`, { session })));
   if (command === "typing") console.log(JSON.stringify(await request(info, `/messages/${encodeURIComponent(args[0])}/typing`, {})));
   if (command === "reply") console.log(JSON.stringify(await request(info, `/messages/${encodeURIComponent(args[0])}/reply`, { text: args.slice(1).join(" ") })));
@@ -139,6 +148,9 @@ async function main() {
     const exited = async (ms: number) => { for (const end = Date.now() + ms; alive(info.pid) && Date.now() < end;) await sleep(50); return !alive(info.pid); };
     const ours = () => listServers().some(s => s.pid === info.pid && isAbsolute(s.data) && resolve(s.data).toLowerCase() === resolve(dataDir).toLowerCase());
     if (!await exited(500) && ours() && !await exited(10_000)) killTree(info.pid);
+    // el guardián vería guardian.stop en su siguiente vuelta; se cierra ya si es de verdad el de esta carpeta
+    const guardian = guardianPid(dataDir);
+    if (guardian && listGuardians().some(g => g.pid === guardian)) killTree(guardian);
     console.log("DETENIDO");
   }
 }

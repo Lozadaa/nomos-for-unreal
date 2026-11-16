@@ -16,8 +16,11 @@ async function stopChild(child: ChildProcess) {
 }
 
 export const cliPath = join(import.meta.dirname, "../service/src/cli.ts");
+/** `start` va sin guardián salvo que la prueba lo pida (`guardian: true`): la suite no deja procesos vigilando. */
 export function cli(dataDir: string, ...args: string[]) {
-  return spawnSync(process.execPath, [cliPath, ...args, "--data", dataDir], {
+  const guardian = args.includes("--guardian"), rest = args.filter(a => a !== "--guardian");
+  if (rest[0] === "start" && !guardian) rest.push("--no-guardian");
+  return spawnSync(process.execPath, [cliPath, ...rest, "--data", dataDir], {
     encoding: "utf8", timeout: 60_000, windowsHide: true });
 }
 /** Para el servicio de la carpeta aunque no responda a tiempo (con carga, `isAlive` caducaba y quedaba vivo): `stop` y, si sigue, su árbol. */
