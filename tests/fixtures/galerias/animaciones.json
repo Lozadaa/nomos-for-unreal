@@ -1,0 +1,13 @@
+{
+  "id": "animaciones",
+  "titulo": "Animaciones",
+  "filas": [
+    {"id": "heavy-hombre", "titulo": "Heavy hombre", "sub": "Jugador", "malla": "/Game/Personajes/Heavy/SK_Heavy",
+     "clips": [{"id": "golpe", "titulo": "Golpe", "asset": "/Game/Personajes/Heavy/Anims/A_Heavy_Golpe"},
+               {"patron": "/Game/Personajes/Heavy/Anims/A_Heavy_*"}]},
+    {"id": "esqueleto", "titulo": "Esqueleto", "sub": "Enemigo", "malla": "/Game/Enemigos/Esqueleto/SK_Esqueleto",
+     "clips": [{"patron": "/Game/Enemigos/Esqueleto/Anims/A_Esq_*"}]},
+    {"id": "araña", "titulo": "Araña", "malla": "/Game/Enemigos/Arana/SK_Arana",
+     "clips": [{"patron": "/Game/Enemigos/Arana/Anims/A_Arana_*"}]}
+  ]
+}
