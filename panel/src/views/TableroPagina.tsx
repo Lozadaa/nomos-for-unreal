@@ -33,6 +33,6 @@ export function TableroPagina() {
     </div>
     {t.aviso && <p className="nota" role="status"><b>Falta algo.</b> {t.aviso}.</p>}
     <Vista t={t} recargar={r.reload} />
-    <p className="faint text-xs">Leído de {t.fuente} a las {new Date(t.leidoEn).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.</p>
+    <p className="faint text-xs" title={t.fuente}>Datos del juego, leídos a las {new Date(t.leidoEn).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.</p>
   </>
 }

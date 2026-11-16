@@ -165,12 +165,16 @@ describe('Lienzo', () => {
 describe('Estudio', () => {
   const montar = (url = '/estudio') => render(<RouterProvider router={createMemoryRouter([{ path: '/estudio', element: <Estudio /> }, { path: '/estudio/:tablero', element: <TableroPagina /> }], { initialEntries: [url] })} />)
   it('una tarjeta por tablero con su vista, título y descripción; el catálogo de vistas; pedir uno nuevo va al director', async () => {
-    vi.mocked(api).mockImplementation(async (path: string) => (path === '/tableros' ? [{ id: 'armas', titulo: 'Armas y habilidades', vista: 'red', descripcion: '10 objetos que atacan', fuente: 'Content/Objetos.csv' }]
+    vi.mocked(api).mockImplementation(async (path: string) => (path === '/tableros' ? [{ id: 'armas', titulo: 'Armas y habilidades', vista: 'red', descripcion: '10 objetos que atacan', fuente: 'Content/Objetos.csv' },
+      { id: 'rareza', titulo: 'Rareza', vista: 'calor', fuente: 'Content/Rareza.csv', vistaPrevia: { tipo: 'calor', filas: [[1, 0.5, 0]] } }]
       : path === '/tableros/vistas' ? [{ id: 'red', nombre: 'Red', sirvePara: 'qué está conectado con qué', datos: '' }] : { ok: true }) as never)
     montar()
     const tarjeta = await screen.findByRole('link', { name: /Armas y habilidades/ })
     expect(tarjeta).toHaveAttribute('href', '/estudio/armas')
     expect(tarjeta).toHaveTextContent('Red'); expect(tarjeta).toHaveTextContent('10 objetos que atacan')
+    expect(tarjeta).not.toHaveTextContent('Content/')
+    const franja = screen.getByRole('link', { name: /Rareza/ }).querySelector('.calor-previa')!
+    expect(franja.querySelectorAll(':scope > span > span')).toHaveLength(3)
     expect(await screen.findByText('qué está conectado con qué')).toBeInTheDocument()
     fireEvent.change(screen.getByRole('textbox', { name: /Dilo con tus palabras/ }), { target: { value: 'los enemigos con su vida' } })
     await userEvent.click(screen.getByRole('button', { name: 'Pedir tablero' }))
@@ -188,5 +192,6 @@ describe('Estudio', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Falta algo. No encuentro Content/Mundo/Botin/Objetos.csv.')
     await act(async () => {})
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Armas')
+    expect(screen.getByText(/^Datos del juego, leídos a las/)).toHaveAttribute('title', 'x.csv')
   })
 })

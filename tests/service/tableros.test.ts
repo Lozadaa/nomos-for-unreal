@@ -113,6 +113,9 @@ test('tableros: rutas de lista, catálogo, resuelto, casillas, reportes y archiv
     const lista = await (await j.request('/tableros')).json() as any[];
     assert.deepEqual(lista.map(t => [t.id, t.vista]), [['anim', 'galeria'], ['armas', 'red'], ['rareza', 'calor']]);
     assert.equal(lista[0].datos, undefined, 'la lista no lleva datos');
+    assert.deepEqual(lista[0].vistaPrevia, {tipo: 'tira', url: 'Arte/arana_salto.png', cuadros: 6}, 'galería: el medio de su primera casilla');
+    assert.deepEqual(lista[1].vistaPrevia, {tipo: 'imagen', url: 'Arte/Iconos/rusty_shortsword.png'}, 'red: la primera imagen de sus datos');
+    assert.equal(lista[2].vistaPrevia.tipo, 'calor'); assert.deepEqual(lista[2].vistaPrevia.filas[0], [1, 0.38, 0.12, 0.03, 0]);
     assert.equal(((await (await j.request('/tableros/vistas')).json()) as any[]).length, 5);
     const armas = await (await j.request('/tableros/armas')).json() as any;
     assert.equal(armas.datos.izquierda.length, 10); assert.deepEqual(armas.celdas, {});

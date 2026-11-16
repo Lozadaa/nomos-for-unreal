@@ -28,7 +28,7 @@ const tareas = () => [
 ]
 const team = { me: { id: 'r', name: 'Richard', frente: 'interfaz', github: 'richard' },
   peers: [{ id: 'g', name: 'German', frente: 'personajes', present: true, updatedAt: hace(1), github: null, leases: [], build: null,
-    tasks: [{ id: 'x1', title: 'Heavy y Light con caída', state: 'implementando', area: 'animacion' }] }] }
+    tasks: [{ id: 'x1', title: 'Heavy y Light con caída', state: 'implementando', area: 'animacion', ahora: 'Revisando la caída' }] }] }
 
 beforeEach(() => {
   cleanup(); resetStore()
@@ -88,9 +88,10 @@ describe('Tareas', () => {
     expect(rows[2].querySelector('.chip.e-toca')).toHaveTextContent('Espera tu decisión')
     // sin dueño propio, sin prioridad ni minutos: valores neutros, sin romper la fila
     const ajena = rows[5]
-    expect(within(ajena).getByText('–')).toHaveClass('p0')
+    expect(ajena.querySelector('.chip.p0, .chip.p1, .chip.p2, .chip.p3')).toBeNull()
     expect(within(ajena).getByRole('img', { name: 'German' })).toHaveTextContent('G')
-    expect(ajena).toHaveTextContent('0 min')
+    expect(ajena.querySelector('.barra')).toBeNull(); expect(ajena.querySelector('.tiempo')).toBeNull()
+    expect(ajena).toHaveTextContent('Revisando la caída')
   })
 
   it('el filtro por persona deja solo sus tareas con aria-pressed; «Todos» las devuelve', async () => {

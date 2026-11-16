@@ -5,7 +5,7 @@ import { body, json } from '../http.ts';
 import { createTask } from '../repo/tasks.ts';
 import { appendEvent } from '../store.ts';
 import { migrateTableros } from '../migrations.ts';
-import { dentroDelJuego, leerDefiniciones, resolver, VISTAS } from '../tableros.ts';
+import { dentroDelJuego, leerDefiniciones, resolver, vistaPrevia, VISTAS } from '../tableros.ts';
 import { id as decode, type Context } from './context.ts';
 
 /** Estado de revisión de cada casilla de un tablero (galería): bien, error o sin revisar, con su nota. */
@@ -38,7 +38,9 @@ export async function tableros({db, req, res, url, dataDir}: Context): Promise<b
     return def;
   };
   if (req.method === 'GET' && url.pathname === '/tableros') {
-    json(res, 200, leerDefiniciones(juego).map(d => ({id: d.id, titulo: d.titulo, vista: d.vista, ...(d.descripcion ? {descripcion: d.descripcion} : {}), fuente: d.fuente.archivo})));
+    // la vista previa sale del tablero resuelto: lo mismo que se ve al abrirlo, en pequeño
+    json(res, 200, leerDefiniciones(juego).map(d => ({id: d.id, titulo: d.titulo, vista: d.vista, ...(d.descripcion ? {descripcion: d.descripcion} : {}), fuente: d.fuente.archivo,
+      vistaPrevia: vistaPrevia(resolver(juego, d))})));
     return true;
   }
   if (req.method === 'GET' && partes[0] === 'archivo' && partes.length > 1) {

@@ -386,6 +386,10 @@ svg.ic { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none
 .tbc:hover { border-color: var(--faint); transform: translateY(-2px); }
 .tbc .vista { aspect-ratio: 16/9; background: var(--s2); display: grid; place-items: center; overflow: hidden; color: var(--faint); }
 .tbc .vista img { width: 100%; height: 100%; object-fit: cover; }
+.tbc .vista .medio { width: 100%; height: 100%; aspect-ratio: auto; background-size: auto 100%; background-position-x: 0; }
+.tbc .vista .medio.spr { background-size: calc(var(--cuadros, 6) * 100%) 100%; }
+.tbc .vista.calor-previa { display: flex; flex-direction: column; gap: 2px; padding: 14px; place-items: stretch; }
+.tbc .vista.calor-previa > span { flex: 1; }
 .tbc .in { padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
 .tbc small { color: var(--dim); font-size: 13px; }
 .pedir { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; }

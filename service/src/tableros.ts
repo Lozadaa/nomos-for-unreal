@@ -135,3 +135,30 @@ export function resolver(projectDir: string, def: Definicion): Tablero {
     return conAviso(`No pude leer ${def.fuente.archivo}: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
+
+/** Lo que enseña la tarjeta del Estudio: una imagen, vídeo o tira del propio tablero, o una franja de su tabla de calor. */
+export type VistaPrevia = {tipo: 'imagen' | 'video' | 'tira'; url: string; cuadros?: number} | {tipo: 'calor'; filas: number[][]} | null;
+const esImagen = (v: unknown): v is string => typeof v === 'string' && /\.(png|jpe?g|webp|gif)$/i.test(v);
+
+export function vistaPrevia(t: Tablero): VistaPrevia {
+  const d = t.datos as any;
+  try {
+    if (t.vista === 'galeria') { const m = d?.filas?.[0]?.celdas?.[0]?.media; return m?.url ? {tipo: m.tipo, url: m.url, ...(m.cuadros ? {cuadros: m.cuadros} : {})} : null; }
+    if (t.vista === 'red') { const n = (d?.izquierda ?? []).find((x: any) => esImagen(x?.imagen)); return n ? {tipo: 'imagen', url: n.imagen} : null; }
+    if (t.vista === 'fichas') {
+      for (const g of d?.grupos ?? []) for (const f of g?.filas ?? []) { const v = Object.values(f ?? {}).find(esImagen); if (v) return {tipo: 'imagen', url: v}; }
+      return null;
+    }
+    if (t.vista === 'lienzo') {
+      const nodos = (d?.nodos ?? []).filter((n: any) => esImagen(n?.imagen));
+      const n = nodos.find((x: any) => x.estado === 'toca') ?? nodos[0];
+      return n ? {tipo: 'imagen', url: n.imagen} : null;
+    }
+    if (t.vista === 'calor') {
+      const filas: number[][] = (d?.filas ?? []).slice(0, 5).map((f: any) => (f?.valores ?? []).map(Number));
+      const max = Math.max(0, ...filas.flat());
+      return filas.length && max > 0 ? {tipo: 'calor', filas: filas.map(f => f.map(v => Math.round((v / max) * 100) / 100))} : null;
+    }
+  } catch { /* datos con otra forma: sin vista previa */ }
+  return null;
+}

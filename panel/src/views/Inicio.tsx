@@ -54,7 +54,7 @@ function Hecho({ t, quien, captura }: { t: Task; quien: Persona; captura?: strin
   const cuando = new Date(t.updatedAt)
   const con = !!src && !rota
   return <div className="hecho">
-    {con ? <img className="th" src={src} alt="" loading="lazy" onError={() => setRota(true)} /> : <span className="th" aria-hidden />}
+    {con && <img className="th" src={src} alt="" loading="lazy" onError={() => setRota(true)} />}
     <div><b>{t.title}</b><small>{quien.nombre}, {mismoDia(cuando, new Date()) ? 'hoy' : cuando.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} a las {hora(cuando)}{con ? ', con captura' : ''}</small></div>
     <Avatar nombre={quien.nombre} github={quien.github} />
   </div>

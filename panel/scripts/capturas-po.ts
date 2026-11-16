@@ -21,6 +21,8 @@ const dia = (d: number, h = 12) => { const x = new Date(ahora); x.setDate(x.getD
 const base = { spec: '', acceptance: [], blockedReason: null, decisionId: null, assigneeRole: null, assigneeProvider: null, parentTaskId: null, dependsOn: [], worktreeId: null, budgetId: null }
 const tarea = (id: string, title: string, over: Record<string, unknown>) => ({ ...base, id, title, createdAt: min(600), updatedAt: min(2), state: 'implementando', area: 'gameplay', ...over })
 
+const HECHAS = ['El cofre temático suena al abrirse', 'La barra de vida parpadea al recibir daño', 'Las arañas saltan desde las paredes', 'El jefe cambia de fase al 50 %',
+  'Los atajos del inventario funcionan con mando', 'El minimapa marca las escaleras', 'La extracción espera a los dos jugadores']
 // las tareas de la maqueta (las de German llegan por su tarjeta de equipo)
 const tareas = [
   tarea('R113', 'El botín se elige también en los cofres', { priority: 3, plannedMinutes: 90, startedAt: min(40), ahora: 'Compilando y comprobando', spec: '## Qué\nVes lo que hay en el cofre y eliges qué te llevas.' }),
@@ -30,7 +32,7 @@ const tareas = [
   tarea('A110', 'Escaleras y posición', { priority: 1, plannedMinutes: 60, state: 'preparada', ahora: 'Espera turno', area: 'escenarios', spec: '## Qué\nEl piso que toca y cada jugador donde está.' }),
   tarea('H1', 'Del lobby a la partida sin mapa en blanco', { state: 'done', updatedAt: min(60), startedAt: min(140), plannedMinutes: 90 }),
   tarea('H2', 'Los rayos del colapso avisan antes de caer', { state: 'done', updatedAt: min(200), area: 'vfx' }),
-  ...[4, 6, 5, 7, 3, 2, 4].flatMap((n, i) => Array.from({ length: n }, (_, j) => tarea(`C${i}${j}`, `Cerrada ${i}-${j}`, { state: 'done', updatedAt: dia(6 - i, 9 + j) }))).slice(0, 29),
+  ...[4, 6, 5, 7, 3, 2, 4].flatMap((n, i) => Array.from({ length: n }, (_, j) => tarea(`C${i}${j}`, HECHAS[(i * 7 + j) % HECHAS.length], { state: 'done', updatedAt: dia(6 - i, 9 + j) }))).slice(0, 29),
 ]
 const equipo = { me: { id: 'r', name: 'Richard', frente: 'Interfaz y mapa', github: 'richard-maqueta' }, peers: [{
   id: 'g', name: 'German', frente: 'Personajes', present: true, updatedAt: min(1), github: 'german-maqueta', leases: [], build: null,
@@ -92,6 +94,14 @@ const tableros: Record<string, { titulo: string; vista: string; descripcion: str
   animaciones: { titulo: 'Animaciones por personaje', vista: 'galeria', descripcion: 'Cada casilla es la animación moviéndose. Clic para verla grande; clic derecho para reportar un error o darla por buena.', datos: galeria, celdas },
   guantelete: { titulo: 'Guantelete de tormenta', vista: 'lienzo', descripcion: 'Cada tarjeta es un paso. Las verdes están aprobadas; la ámbar espera tu decisión.', datos: lienzo },
 }
+// lo mismo que calcula vistaPrevia() en el servicio (service/src/tableros.ts)
+const maxCalor = Math.max(...calor.filas.flatMap((f) => f.valores))
+const previas: Record<string, unknown> = {
+  armas: { tipo: 'imagen', url: 'img/ob_rusty_shortsword.webp' },
+  botin: { tipo: 'calor', filas: calor.filas.slice(0, 5).map((f) => f.valores.map((v) => v / maxCalor)) },
+  animaciones: { tipo: 'tira', url: 'img/sp_Idle.webp', cuadros: 6 },
+  guantelete: { tipo: 'imagen', url: 'img/th_guante.webp' },
+}
 const vistas = [['fichas', 'Catálogo de fichas', 'muchas cosas del mismo tipo para comparar: armas con sus ataques, rarezas y peso'], ['calor', 'Tabla de calor', 'números que dependen de dos ejes: rareza por fuente y profundidad'],
   ['red', 'Red', 'qué está conectado con qué: armas y ataques, recetas y materiales'], ['galeria', 'Galería en movimiento', 'cada cosa moviéndose, una al lado de otra: animaciones, efectos'],
   ['lienzo', 'Lienzo de pasos', 'algo que se hace por etapas y pide decisiones: un modelo 3D, una pantalla']].map(([id, nombre, sirvePara]) => ({ id, nombre, sirvePara, datos: '' }))
@@ -113,7 +123,8 @@ function api(path: string): unknown {
   if (path === '/artifacts') return artefactos
   if (path === '/play') return play
   if (path === '/projects') return [{ name: 'Elsefall', dir: 'x', port: 1, alive: true, current: true }]
-  if (path === '/tableros') return Object.entries(tableros).map(([id, t]) => ({ id, titulo: t.titulo, vista: t.vista, descripcion: t.descripcion, fuente: 'Content/Mundo/Botin/Objetos.csv' }))
+  if (path === '/tableros') return Object.entries(tableros).map(([id, t]) => ({ id, titulo: t.titulo, vista: t.vista, descripcion: t.descripcion, fuente: 'Content/Mundo/Botin/Objetos.csv',
+    vistaPrevia: previas[id] ?? null }))
   if (path === '/tableros/vistas') return vistas
   const tb = /^\/tableros\/([^/]+)$/.exec(path)
   if (tb && tableros[tb[1]]) { const t = tableros[tb[1]]; return { id: tb[1], ...t, fuente: 'Content/Mundo/Botin/Objetos.csv', leidoEn: new Date().toISOString(),

@@ -22,7 +22,8 @@ import { assetName } from '@/lib/approvals'
 import { stageLabel, type Stage } from '@/lib/tasks'
 
 /** Hito 29: lo que cada Nomos del equipo publica de sí mismo en la rama `nomos/equipo`. */
-export interface PeerTask { id: string; title: string; state: string; area: string }
+export interface PeerTask { id: string; title: string; state: string; area: string
+  /** Qué hace ahora, si su tarjeta lo publica. */ ahora?: string }
 export interface Peer { id: string; name: string; frente: string; present: boolean; tasks: PeerTask[]
   /** Usuario de GitHub (para su foto) y cuándo publicó su tarjeta por última vez. */
   github?: string | null; updatedAt?: string

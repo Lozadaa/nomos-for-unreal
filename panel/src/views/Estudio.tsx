@@ -4,8 +4,24 @@ import { Flame, LayoutGrid, Network, PlayCircle, Workflow } from 'lucide-react'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { useResource } from '@/hooks/useResource'
-import { nombreVista, type TableroResumen, type Vista, type VistaCatalogo } from '@/tableros/tipos'
+import { useAuthedSrc } from '@/hooks/artifact'
+import { tinte } from '@/tableros/Calor'
+import { MedioVivo } from '@/tableros/Galeria'
+import { nombreVista, rutaMedio, type TableroResumen, type Vista, type VistaCatalogo, type VistaPrevia } from '@/tableros/tipos'
 import { hacer } from './acciones'
+
+/** La vista previa del tablero: su imagen, su animación o una franja de su tabla de calor; el icono solo si no trae nada. */
+function Previa({ previa, vista, titulo }: { previa?: VistaPrevia; vista: Vista; titulo: string }) {
+  const ruta = previa && previa.tipo === 'imagen' ? rutaMedio(previa.url) : null
+  const src = useAuthedSrc(ruta && ruta.startsWith('/') ? ruta : null) ?? (ruta && !ruta.startsWith('/') ? ruta : null)
+  if (previa?.tipo === 'calor') return <span className="vista calor-previa" aria-hidden>
+    {previa.filas.map((f, i) => <span key={i} className="flex gap-0.5">{f.map((v, j) => <span key={j} className="h-full flex-1 rounded-[3px] bg-s3" style={{ background: tinte(v, 1, j) }} />)}</span>)}
+  </span>
+  if (previa && (previa.tipo === 'video' || previa.tipo === 'tira')) return <span className="vista"><MedioVivo medio={previa} titulo={`Vista previa de ${titulo}`} /></span>
+  if (src) return <span className="vista"><img src={src} alt="" loading="lazy" /></span>
+  const Icon = icono[vista] ?? LayoutGrid
+  return <span className="vista" aria-hidden><Icon className="size-10" strokeWidth={1.2} /></span>
+}
 
 const icono: Record<Vista, typeof Network> = { red: Network, calor: Flame, galeria: PlayCircle, lienzo: Workflow, fichas: LayoutGrid }
 
@@ -35,14 +51,12 @@ export function Estudio() {
       <p>Un tablero por cada cosa del juego que quieres tener a la vista. La IA elige cómo enseñarla y la rellena con los datos del juego.</p></div></div>
     {lista.length ? <div className="tbs">
       {lista.map((t) => {
-        const Icon = icono[t.vista] ?? LayoutGrid
         return <Link key={t.id} to={`/estudio/${encodeURIComponent(t.id)}`} className="tbc">
-          <span className="vista" aria-hidden><Icon className="size-10" strokeWidth={1.2} /></span>
+          <Previa previa={t.vistaPrevia} vista={t.vista} titulo={t.titulo} />
           <span className="in">
             <span className="chip mb-1.5 self-start">{nombreVista[t.vista] ?? t.vista}</span>
             <h3>{t.titulo}</h3>
             {t.descripcion && <small>{t.descripcion}</small>}
-            <small className="faint">Lee {t.fuente}</small>
           </span>
         </Link>
       })}

@@ -1,7 +1,9 @@
 /** Tipos de los tableros (service/src/tableros.ts): el panel pinta cada vista con su forma de datos fija. */
 export type Vista = 'red' | 'calor' | 'galeria' | 'lienzo' | 'fichas'
 export interface VistaCatalogo { id: Vista; nombre: string; sirvePara: string; datos: string }
-export interface TableroResumen { id: string; titulo: string; vista: Vista; descripcion?: string; fuente: string }
+export type VistaPrevia = { tipo: 'imagen' | 'video' | 'tira'; url: string; cuadros?: number } | { tipo: 'calor'; filas: number[][] } | null
+export interface TableroResumen { id: string; titulo: string; vista: Vista; descripcion?: string; fuente: string
+  /** Lo que enseña su tarjeta del Estudio (service/src/tableros.ts → vistaPrevia). */ vistaPrevia?: VistaPrevia }
 export interface Celda { estado: 'bien' | 'error' | 'sin revisar'; nota: string | null; updatedAt: string }
 export interface Tablero extends TableroResumen { datos: unknown; leidoEn: string; aviso?: string; celdas?: Record<string, Celda> }
 
