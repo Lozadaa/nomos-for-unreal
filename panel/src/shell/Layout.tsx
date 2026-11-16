@@ -19,7 +19,6 @@ import { Sidebar } from './Sidebar'
 import { useStatus } from './useStatus'
 import { usePlay } from './usePlay'
 import { LegendSheet } from '@/visual/LegendSheet'
-import { needsTour, Tour } from '@/visual/Tour'
 import { BRAND } from '@/lib/brand'
 
 /** Cuántas cosas esperan tu decisión: Decisiones abiertas y aprobaciones pendientes (el número de «Tareas»). */
@@ -41,7 +40,6 @@ export function Layout({ project }: { project?: string }) {
   const status = useStatus()
   const play = usePlay()
   const [open, setOpen] = useState(false)
-  const [guide, setGuide] = useState(needsTour)
   const [legend, setLegend] = useState(false)
   const returnTo = useRef<HTMLElement | null>(null)
   const commandOpener = useRef<HTMLElement | null>(null)
@@ -67,13 +65,13 @@ export function Layout({ project }: { project?: string }) {
       if (event.key !== '?' || event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return
       const editing = (element: Element | null) => element?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')
       if (editing(event.target instanceof Element ? event.target : null) || editing(document.activeElement)) return
-      if (guide || legend || open || document.querySelector('[role="dialog"]')) return
+      if (legend || open || document.querySelector('[role="dialog"]')) return
       event.preventDefault()
       showLegend(document.activeElement as HTMLElement | null)
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [guide, legend, open, showLegend])
+  }, [legend, open, showLegend])
 
   const juego = project ?? status?.project?.name ?? 'Proyecto de Unreal'
   const me = team.data?.me
@@ -92,9 +90,8 @@ export function Layout({ project }: { project?: string }) {
         </div>
       </SidebarProvider>
       <CommandMenu tasks={tasks} open={open} opener={commandOpener.current} onOpenChange={(next) => { if (!next) commandOpener.current = null; setOpen(next) }} paused={status ? paused : undefined} onTogglePause={() => void togglePause.fire()}
-        onLegend={showLegend} onGuide={() => setGuide(true)} />
+        onLegend={showLegend} />
       <LegendSheet open={legend} onOpenChange={setLegend} returnTo={returnTo.current} />
-      {guide && <Tour onClose={() => setGuide(false)} />}
       <Toaster position="bottom-right" />
     </TooltipProvider>
   )

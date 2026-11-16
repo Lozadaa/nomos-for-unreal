@@ -6,7 +6,6 @@ import type { Status } from '@/api'
 vi.mock('@/api', () => ({ token: 'tok', ApiError: class extends Error { status = 0 }, api: vi.fn(), markUnauthorized: vi.fn() }))
 import { api } from '@/api'
 import { resetStore } from '@/store'
-import { tourKey } from '@/visual/Tour'
 import { Layout } from './Layout'
 import { datosSalud, Salud } from './Salud'
 
@@ -16,7 +15,7 @@ let pendientes = 0
 
 beforeEach(() => {
   cleanup(); resetStore()
-  const values = new Map<string, string>([[tourKey, '1']])
+  const values = new Map<string, string>()
   vi.stubGlobal('localStorage', { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v), removeItem: (k: string) => values.delete(k) })
   decisiones = [{ id: 'd1', state: 'open' }, { id: 'd2', state: 'resolved' }]
   pendientes = 2
@@ -37,6 +36,13 @@ const mount = (url = '/') => render(<RouterProvider router={createMemoryRouter([
 const barra = () => screen.getByRole('navigation', { name: 'Secciones' })
 
 describe('Carcasa: barra lateral', () => {
+  it('la primera vez no sale el recorrido antiguo (sin nada guardado en el navegador)', async () => {
+    mount()
+    await screen.findByText('vista')
+    expect(screen.queryByRole('dialog', { name: 'Nomos tour' })).toBeNull()
+    expect(screen.queryByText(/See whether Nomos is listening/)).toBeNull()
+  })
+
   it('cuatro entradas en orden; la actual lleva aria-current; Tareas cuenta decisiones y aprobaciones abiertas', async () => {
     mount('/equipo')
     const nav = barra()

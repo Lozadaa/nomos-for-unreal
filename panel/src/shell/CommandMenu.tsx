@@ -21,11 +21,11 @@ const taskActions = [
 ] as const
 
 /** ⌘K / Ctrl+K: vistas, tareas por título y acciones. No se abre mientras se escribe en un campo. */
-export function CommandMenu({ tasks = [], open: controlled, onOpenChange, paused, onTogglePause, onLegend, onGuide, opener }: {
+export function CommandMenu({ tasks = [], open: controlled, onOpenChange, paused, onTogglePause, onLegend, opener }: {
   tasks?: TaskRef[]; open?: boolean; onOpenChange?: (open: boolean) => void
   /** `undefined` = sin estado del servicio: la acción queda deshabilitada. */
   paused?: boolean; onTogglePause?: () => void
-  onLegend?: (returnTo: HTMLElement | null) => void; onGuide?: () => void
+  onLegend?: (returnTo: HTMLElement | null) => void
   opener?: HTMLElement | null
 }) {
   const [inner, setInner] = useState(false)
@@ -62,10 +62,6 @@ export function CommandMenu({ tasks = [], open: controlled, onOpenChange, paused
     set(false)
     setTimeout(() => onLegend?.(returnTo), 0)
   }, { minPendingMs: 0, restoreFocus: false })
-  const guide = useAction(async () => {
-    set(false)
-    setTimeout(() => onGuide?.(), 0)
-  }, { minPendingMs: 0, restoreFocus: false })
   const index = useIndexCatalog()
   const [params] = useSearchParams()
   const current = tasks.find((t) => t.id === params.get('tarea'))
@@ -98,7 +94,6 @@ export function CommandMenu({ tasks = [], open: controlled, onOpenChange, paused
         <CommandGroup heading="Acciones">
           <CommandItem onSelect={() => go('/chat')}>Pedir algo al director</CommandItem>
           <CommandItem disabled={!onLegend || legend.pending} onSelect={() => void legend.fire()}>Leyenda</CommandItem>
-          <CommandItem disabled={!onGuide || guide.pending} onSelect={() => void guide.fire()}>Ver la guía</CommandItem>
           <CommandItem disabled={index.pending} onSelect={() => { set(false); void index.fire() }}>Indexar el catálogo</CommandItem>
           <CommandItem disabled={paused === undefined || !onTogglePause} onSelect={() => { set(false); onTogglePause?.() }}>{paused ? 'Reanudar el trabajo' : 'Pausar el trabajo'}</CommandItem>
         </CommandGroup>
