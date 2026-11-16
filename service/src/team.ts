@@ -30,7 +30,9 @@ export type Card = {id: string; name: string; frente: string; updatedAt: string;
   /** Jam: las 5 últimas tareas hechas (la más reciente primero) y mi cabeza local de la rama compartida. Opcionales al leer. */
   done?: {id: string; title: string; summary: string; at: string}[]; main?: {commit: string; at: string} | null;
   /** Fase 1 post-jam: presencia (presencia.ts). Opcionales al leer fichas de versiones anteriores. */
-  latido?: string; haciendo?: Haciendo[]};
+  latido?: string; haciendo?: Haciendo[];
+  /** Fase 1 post-jam: a quién invité (aún sin ficha) y a quién saqué; los demás Nomos los ven. */
+  invitados?: {github: string; nombre?: string; frente?: string}[]; fuera?: string[]};
 export type Peer = Card & {present: boolean};
 
 export const HEARTBEAT_MS = 5 * 60_000, ABSENT_MS = 30 * 60_000;
@@ -142,7 +144,8 @@ export function myCard(db: DatabaseSync, dataDir: string, now = new Date(), main
     and r.role not in ('revisor','qa') and r.provider not in ('unreal','nomos') order by r.rowid desc limit 1),'') summary
     from tasks t where t.state='done' and (t.owner is null or t.owner not like 'github:%') order by t.updated_at desc limit 5`).all() as NonNullable<Card['done']>;
   return {id, name: team?.name ?? 'Yo', frente: team?.frente ?? '', ...(team?.github ? {github: team.github} : {}), updatedAt: now.toISOString(), tasks, leases, decisions, build: approvedBuild(db, dataDir), requests,
-    done: done.map(d => ({id: d.id, title: d.title, summary: d.summary, at: d.at})), main, latido: now.toISOString(), haciendo: haciendo(db)};
+    done: done.map(d => ({id: d.id, title: d.title, summary: d.summary, at: d.at})), main, latido: now.toISOString(), haciendo: haciendo(db),
+    ...(team?.invitados?.length ? {invitados: team.invitados.map(({github, nombre, frente}) => ({github, nombre, frente}))} : {}), ...(team?.fuera?.length ? {fuera: team.fuera} : {})};
 }
 /** Hito 29 T2: la última build estampada con un «Aprobar» del usuario posterior. */
 function approvedBuild(db: DatabaseSync, dataDir: string): Card['build'] {

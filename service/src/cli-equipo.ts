@@ -1,9 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { areas } from './routes/context.ts';
 import { listPeers, teamConfig } from './team.ts';
-import { createGitHub, realGh, repoDe, type Gh, type GitHub, type Issue } from './github.ts';
+import { createGitHub, etiquetasFijas, realGh, repoDe, type Gh, type GitHub, type Issue } from './github.ts';
 import { RECADOS } from './github-sync.ts';
 
 /**
@@ -16,10 +16,13 @@ export type Persona = {nombre: string; github?: string; frente: string; estado: 
 export function personas(db: DatabaseSync, dataDir: string): Persona[] {
   const team = teamConfig(dataDir);
   if (!team) return [];
-  const peers = listPeers(db), fuera = new Set((team.fuera ?? []).map(f => f.toLowerCase()));
+  const peers = listPeers(db);
+  // invitados y salidas de cualquiera del equipo (van en su ficha), salvo que yo mismo esté en «fuera» de otro
+  const fuera = new Set([...team.fuera ?? [], ...peers.flatMap(p => p.fuera ?? [])].map(f => f.toLowerCase()));
+  fuera.delete(team.name.toLowerCase()); if (team.github) fuera.delete(team.github.toLowerCase());
   const lista: Persona[] = [{nombre: team.name, ...(team.github ? {github: team.github} : {}), frente: team.frente, estado: 'yo'},
     ...peers.map(p => ({nombre: p.name, ...(p.github ? {github: p.github} : {}), frente: p.frente, estado: 'equipo' as const}))];
-  for (const i of team.invitados ?? [])
+  for (const i of [...team.invitados ?? [], ...peers.flatMap(p => p.invitados ?? [])])
     if (!lista.some(p => p.github?.toLowerCase() === i.github.toLowerCase()))
       lista.push({nombre: i.nombre ?? i.github, github: i.github, frente: i.frente ?? '', estado: 'invitada'});
   return lista.filter(p => !fuera.has(p.nombre.toLowerCase()) && !(p.github && fuera.has(p.github.toLowerCase())));
@@ -64,19 +67,72 @@ export async function githubDe(projectDir: string, gh: Gh = realGh()): Promise<G
   return createGitHub(gh, repo);
 }
 
+/** Comillas para pegar la línea en PowerShell ('…' con '' dentro) o en sh ('…' con '\'' dentro). */
+const ps = (v: string) => `'${v.replaceAll("'", "''")}'`, sh = (v: string) => `'${v.replaceAll("'", "'\\''")}'`;
+/** La línea que se le manda a quien entra: clonar, entrar y ejecutar el script de alta del juego. */
+export function lineaUnirse(repo: string, nombre: string, frente: string): {windows: string; unix: string} {
+  const dir = repo.split('/')[1];
+  // como los demás scripts de Nomos: PowerShell con ExecutionPolicy Bypass solo para este proceso; sh por bash (el bit de ejecución no viaja)
+  return {windows: `gh repo clone ${repo}; cd ${dir}; powershell -ExecutionPolicy Bypass -File Tools/Nomos/scripts/unirse.ps1 -Nombre ${ps(nombre)} -Frente ${ps(frente)}`,
+    unix: `gh repo clone ${repo} && cd ${dir} && bash Tools/Nomos/scripts/unirse.sh --nombre ${sh(nombre)} --frente ${sh(frente)}`};
+}
+/** Mezcla `cambios` en `config.json: <clave>` sin tocar lo demás. */
+function guardarConfig(dataDir: string, clave: 'team' | 'github', cambios: object) {
+  const file = join(dataDir, 'config.json'), config = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+  mkdirSync(dataDir, {recursive: true});
+  writeFileSync(file, JSON.stringify({...config, [clave]: {...config[clave], ...cambios}}, null, 2) + '\n');
+}
+const linea = (v: string | undefined) => v?.trim() && !/[\r\n]/.test(v) ? v.trim() : undefined;
+
 const usage = "Uso: nomos team tarea --para PERSONA --title 'TÍTULO' --file QUE.md [--prioridad 1|2|3] [--area ÁREA] [--minutes N]"
-  + "|recado --para PERSONA -- 'TEXTO'";
-const acciones = ['tarea', 'recado'];
-/** `nomos team tarea|recado …`; `false` si la orden no es suya (la atiende teamCli). */
+  + "|recado --para PERSONA -- 'TEXTO'|invitar USUARIO --frente FRENTE [--nombre NOMBRE]|quitar PERSONA|github on|off";
+const acciones = ['tarea', 'recado', 'invitar', 'quitar', 'github'];
+/** `nomos team tarea|recado|invitar|quitar|github …`; `false` si la orden no es suya (la atiende teamCli). */
 export async function equipoCli(argv: string[], open: (dataDir: string) => DatabaseSync, gh: Gh = realGh()): Promise<boolean> {
   const at = argv.findIndex((a, i) => !a.startsWith('--') && !['--data', '--port', '--session'].includes(argv[i - 1]));
   if (argv[at] !== 'team' || !acciones.includes(argv[at + 1])) return false;
   const {parseArgs} = await import('node:util');
   const {values, positionals} = parseArgs({args: argv, allowPositionals: true, options: {data: {type: 'string', default: '.nomos'},
-    para: {type: 'string'}, title: {type: 'string'}, file: {type: 'string'}, prioridad: {type: 'string'}, area: {type: 'string'}, minutes: {type: 'string'}}});
+    para: {type: 'string'}, title: {type: 'string'}, file: {type: 'string'}, prioridad: {type: 'string'}, area: {type: 'string'}, minutes: {type: 'string'},
+    frente: {type: 'string'}, nombre: {type: 'string'}}});
   const [, action, ...rest] = positionals, dataDir = resolve(values.data!), projectDir = dirname(dataDir);
+  if (action === 'github') {
+    if (rest.length !== 1 || !['on', 'off'].includes(rest[0])) throw new Error(usage);
+    guardarConfig(dataDir, 'github', {enabled: rest[0] === 'on'});
+    console.log(JSON.stringify({github: {enabled: rest[0] === 'on'}}));
+    return true;
+  }
   const team = teamConfig(dataDir);
   if (!team) throw new Error('El equipo está apagado. Para unirte: nomos team init --name <nombre> --frente <frente> --github <usuario>');
+  if (action === 'invitar') {
+    const usuario = rest[0]?.replace(/^@/, ''), frente = linea(values.frente), nombre = linea(values.nombre) ?? usuario;
+    if (rest.length !== 1 || !usuario || !frente) throw new Error(usage);
+    const github = await githubDe(projectDir, gh), estado = await github.invitar(usuario);
+    await github.asegurarEtiquetas(etiquetasFijas(areas));
+    const invitados = (team.invitados ?? []).filter(i => i.github.toLowerCase() !== usuario.toLowerCase());
+    guardarConfig(dataDir, 'team', {invitados: [...invitados, {github: usuario, nombre, frente, at: new Date().toISOString()}],
+      fuera: (team.fuera ?? []).filter(f => ![usuario.toLowerCase(), nombre!.toLowerCase()].includes(f.toLowerCase()))});
+    const {windows, unix} = lineaUnirse(github.repo, nombre!, frente);
+    console.log(`${estado === 'invitado' ? 'Invitación enviada a' : 'Ya era colaborador'} @${usuario} en ${github.repo}. Mándale esta línea:`);
+    console.log(windows);
+    console.log(`(en Mac o Linux: ${unix})`);
+    return true;
+  }
+  if (action === 'quitar') {
+    if (rest.length < 1) throw new Error(usage);
+    const db = open(dataDir);
+    let lista: Persona[];
+    try { lista = personas(db, dataDir); } finally { db.close(); }
+    const key = rest.join(' ').replace(/^@/, '').toLowerCase(), p = lista.find(x => x.nombre.toLowerCase() === key || x.github?.toLowerCase() === key);
+    if (!p) throw new Error(`No conozco a ${rest.join(' ')}. Están: ${lista.map(quien).join(', ') || 'nadie'}`);
+    if (p.estado === 'yo') throw new Error('Para salir tú del equipo: nomos team leave');
+    guardarConfig(dataDir, 'team', {fuera: [...new Set([...team.fuera ?? [], p.nombre, ...(p.github ? [p.github] : [])])],
+      invitados: (team.invitados ?? []).filter(i => i.github.toLowerCase() !== p.github?.toLowerCase())});
+    const repo = await repoDe(projectDir);
+    console.log(`${p.nombre} queda fuera del equipo en tu ficha. No le quito el acceso a GitHub${p.github
+      ? `; para hacerlo: gh api -X DELETE repos/${repo ?? '<owner>/<repo>'}/collaborators/${p.github}` : ''}`);
+    return true;
+  }
   if (!values.para?.trim()) throw new Error(usage);
   const db = open(dataDir);
   let persona: Persona & {github: string};
