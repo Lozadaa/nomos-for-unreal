@@ -4,7 +4,8 @@
 # - Con -Demo: lanza el juego con el editor en -game a 1280x720 y SEMILLA_AUTO=1, y deja docs/capturas/inicio.png, mitad.png y
 #   final.png con su .json de escena (el Shipping no tiene Python para escribirlo). Después pasa revisar_imagen.py.
 #   Uso: pwsh -File Scripts/capturar.ps1 -Demo [-Segundos "3,20,45"]   (compila antes con Scripts/compilar.ps1)
-param([string]$Tomas = "0,3,15", [switch]$Demo, [string]$Segundos = "3,20,45")
+#   Con -Tarea <id> (lo que pide el brief de Nomos) las deja en docs/capturas/<id>/: cada tarea en su carpeta, sin chocar al integrar.
+param([string]$Tomas = "0,3,15", [switch]$Demo, [string]$Segundos = "3,20,45", [string]$Tarea = "")
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'motor.ps1')
 function Skill([string]$relativa) {
@@ -27,6 +28,7 @@ if (Test-Path $enlace) {
 $guion = $candidatos | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $guion) { throw 'Falta nomos_demo.py (Tools/Nomos/service/unreal): actualiza Nomos con nomos embed --update' }
 $salida = Join-Path $raiz 'docs\capturas'
+if ($Tarea) { $salida = Join-Path $salida $Tarea }
 New-Item -ItemType Directory -Force $salida | Out-Null
 Remove-Item (Join-Path $salida '*.png*') -ErrorAction SilentlyContinue
 $env:NOMOS_SCRIPT = $guion -replace '\\', '/'

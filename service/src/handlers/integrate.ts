@@ -13,7 +13,7 @@ import { enqueue } from '../commands.ts';
 import { appendEvent } from '../store.ts';
 import { checkGate } from '../checks/gate.ts';
 import { attribute, attributionText } from '../attribution.ts';
-import { integrationWorkspace } from '../integration/workspace.ts';
+import { conflictoTrivial, integrationWorkspace, resolverConflictosTriviales } from '../integration/workspace.ts';
 import { isLfsDecision, lfsGate, onlyAttributes } from '../integration/lfs.ts';
 import { commandRun } from './asset-run.ts';
 import { implementerOf } from './checks.ts';
@@ -219,7 +219,13 @@ export const integrateRun: Handler = async (command, ctx) => {
     const base = await ctx.git.head(ws.dir);
     // en equipo, quién integró viaja en el commit: así se sabe a quién avisar si otro choca con ese archivo
     const signature = team ? `\n\nNomos-Equipo: ${identity(ctx.dataDir).id} ${team.name} (${team.frente}) tarea ${task.id}` : '';
-    const merged = await ctx.git.merge(ws.dir, tree.branch, {noFf: true, message: `Integrar ${task.title} (${tree.branch})${signature}`});
+    let merged = await ctx.git.merge(ws.dir, tree.branch, {noFf: true, message: `Integrar ${task.title} (${tree.branch})${signature}`});
+    // menos vueltas: hecho.md y capturas no son conflicto de nadie; si solo chocaba eso, la fusión sigue sola
+    if (!merged.ok && merged.conflicts.every(conflictoTrivial) && !(await resolverConflictosTriviales(ws.dir, 'theirs')).length) {
+      await teamGit(ws.dir, ['commit', '--no-edit', '--cleanup=strip', '--quiet']);
+      appendEvent(ctx.db, 'integration.trivial_resolved', null, {taskId: task.id, runId: run.id, files: merged.conflicts});
+      merged = {ok: true, commit: (await teamGit(ws.dir, ['rev-parse', 'HEAD'])).trim()};
+    }
     if (!merged.ok) return conflict(ctx, command, task, run, ws, tree, remote !== null);
     state = {base, commit: merged.commit, files: await ctx.git.filesBetween(ws.dir, base, merged.commit), ...(remote !== null ? {remote: true} : {})};
     run = updateRun(ctx.db, run.id, {integration: state});

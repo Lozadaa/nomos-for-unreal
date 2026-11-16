@@ -115,7 +115,7 @@ export async function directorCli(argv: string[]): Promise<boolean> {
   }
   const flags: Record<string,string[]>={
     'task.create':['title','area','spec-file','leases','depends','role','provider','message','priority'],'task.priority':[],'task.spec':['spec-file'],'task.show':[],'task.review':[],'task.check':['run','acepta-nueva-base'],
-    'task.integrate':[],'task.hold':['motivo','hasta'],'task.finalize':[],'task.reconcile':[],'task.continue':['file','text'],
+    'task.integrate':[],'task.integrar-a-mano':[],'task.hold':['motivo','hasta'],'task.finalize':[],'task.reconcile':[],'task.continue':['file','text'],
     'worker.start':['provider','role','skills','attempt'],'worker.send':['file','text','idempotency-key','message'],'worker.stop':[],
     'run.diff':[],'run.output':['since'],'decision.open':['file','message'],'decision.list':['state'],'decision.resolve':['option','by']};
   const allowed=flags[group+'.'+action];if (!allowed) throw new Error('Uso: subcomando desconocido');
@@ -146,7 +146,7 @@ export async function directorCli(argv: string[]): Promise<boolean> {
     // hito 21: --hasta N (minutos) o un tipo de evento (integration.completed); pedir la integración la levanta
     else if(action==='hold') result=await call('/tasks/'+id+'/hold',{reason:required(values.motivo,'--motivo'),
       ...(values.hasta===undefined ? {} : {until:/^\d+$/.test(values.hasta) ? integer(values.hasta) : values.hasta})});
-    else if(action==='integrate' || action==='finalize' || action==='reconcile') result=await call('/tasks/'+id+'/'+action,{});
+    else if(action==='integrate' || action==='finalize' || action==='reconcile' || action==='integrar-a-mano') result=await call('/tasks/'+id+'/'+action,{});
     else if(action==='continue') {
       if ((values.file===undefined)===(values.text===undefined)) throw new Error('Uso: elige --file o --text');
       result=await call('/tasks/'+id+'/continue',{text:required(values.file===undefined ? values.text : readFileSync(values.file,'utf8'),'texto')});
