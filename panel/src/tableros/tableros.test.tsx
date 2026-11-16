@@ -61,6 +61,13 @@ describe('Red', () => {
     const rusty = within(tabla).getByRole('row', { name: /Rusty Shortsword/ })
     expect(rusty).toHaveTextContent('Slash'); expect(rusty).toHaveTextContent('Blade Wave'); expect(rusty).toHaveTextContent('no tiene')
   })
+  it('un nodo sin imagen no dibuja cuadro: su texto empieza donde empezaría el cuadro', () => {
+    const { container } = render(<Red datos={red} />)
+    const nodo = container.querySelector('[data-nodo="rusty"]')!
+    expect(nodo.querySelector('image')).toBeNull()
+    expect(nodo.querySelector('rect[fill="var(--s3)"]')).toBeNull()
+    expect([...nodo.querySelectorAll('text')].map((t) => t.getAttribute('x'))).toEqual(['0', '0'])
+  })
   it('al enfocar o pasar por un nodo solo sus líneas quedan destacadas', () => {
     const { container } = render(<Red datos={red} />)
     const svg = container.querySelector('svg.graf-red')!

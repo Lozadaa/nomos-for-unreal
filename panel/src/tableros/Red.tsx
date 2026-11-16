@@ -52,11 +52,14 @@ export function Red({ datos }: { datos: DatosRed }) {
     nl.append('rect').attr('x', 0).attr('y', -21).attr('width', xL + 8).attr('height', 42).attr('rx', 6).attr('fill', 'transparent')
     nl.each(function (n) {
       const g = d3.select(this)
-      if (n.imagen && listo) g.append('image').attr('href', authedUrl(rutaMedio(n.imagen))).attr('x', 0).attr('y', -18).attr('width', 36).attr('height', 36).attr('preserveAspectRatio', 'xMidYMid slice')
+      // sin imagen no se dibuja nada; el hueco gris solo mientras carga una que sí hay
+      if (!n.imagen) return
+      if (listo) g.append('image').attr('href', authedUrl(rutaMedio(n.imagen))).attr('x', 0).attr('y', -18).attr('width', 36).attr('height', 36).attr('preserveAspectRatio', 'xMidYMid slice')
       else g.append('rect').attr('x', 0).attr('y', -18).attr('width', 36).attr('height', 36).attr('rx', 7).attr('fill', 'var(--s3)')
     })
-    nl.append('text').attr('x', 48).attr('y', -1).text((n) => n.titulo)
-    nl.append('text').attr('class', 'sub').attr('x', 48).attr('y', 14).text((n) => n.sub ?? '')
+    const xTexto = (n: (typeof L)[number]) => (n.imagen ? 48 : 0)
+    nl.append('text').attr('x', xTexto).attr('y', -1).text((n) => n.titulo)
+    nl.append('text').attr('class', 'sub').attr('x', xTexto).attr('y', 14).text((n) => n.sub ?? '')
     nl.append('circle').attr('cx', xL + 8).attr('r', 3.5).attr('fill', 'var(--fg)')
     const nr = s.selectAll<SVGGElement, (typeof R)[number]>('g.r').data(R).join('g').attr('class', 'n r').attr('tabindex', 0)
       .attr('data-nodo', (n) => n.id).attr('aria-label', (n) => `${n.titulo}: ${quienLoTiene(datos, n.id)}`)
