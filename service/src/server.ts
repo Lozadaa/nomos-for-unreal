@@ -31,6 +31,7 @@ import { createWorkerHandlers } from './handlers/worker.ts';
 import { createAssetHandlers } from './handlers/asset.ts';
 import { createCheckHandlers } from './handlers/checks.ts';
 import { createClosingHandlers } from './handlers/closing.ts';
+import { createTallerHandlers } from './talleres/ejecutar.ts';
 import { recoverMeshy } from './handlers/asset-meshy.ts';
 import { meshyAccounts } from './adapters/meshy-accounts.ts';
 import { diskOf } from './retention.ts';
@@ -180,7 +181,7 @@ export async function start(opts: { dataDir: string; port?: number; webDir?: str
   // jobs de Meshy cobrados cuya respuesta se perdió: se reconcilian antes de que nadie cree otro
   if(!opts.runner?.handlers && meshyAccounts().length) void recoverMeshy(db).catch(error=>
     appendEvent(db,'meshy.recover_failed',null,{reason:error instanceof Error ? error.message : String(error)}));
-  runner=startRunner(db,opts.runner?.handlers ?? {...createWorkerHandlers(),...createAssetHandlers(),...createCheckHandlers(),...createClosingHandlers()},
+  runner=startRunner(db,opts.runner?.handlers ?? {...createWorkerHandlers(),...createAssetHandlers(),...createCheckHandlers(),...createClosingHandlers(),...createTallerHandlers()},
     {...opts.runner,context:{dataDir:opts.dataDir,...opts.runner?.context}});
   // hito 23: un juego sin grafo lo crea en segundo plano (comando graph.update)
   if(!opts.runner?.handlers && !existsSync(join(dirname(opts.dataDir),"graphify-out"))) try { queueGraph(db,opts.dataDir); } catch { /* sin grafo el servicio sigue */ }
