@@ -246,3 +246,49 @@ test('hito 26: con NOMOS_MEMORY=off el cierre no lanza brain.py ni deja memory.s
     } finally { f.close(); }
   }
 });
+
+test('siempre levantado: una copia de revisión borrada a mano no impide cerrar (R98 en Elsefall)', async () => {
+  const f = integrationFixture();
+  try {
+    const calls = withOrca(f), a = await closing(f, 'r98');
+    const reviewPath = join(f.repo.root, 'r98-review');
+    f.repo.git(f.repo.dir, 'worktree', 'add', '-b', 'nomos/r98-review', reviewPath);
+    const review = insert<Worktree>(f.db, 'worktrees', {taskId: a.task.id, path: reviewPath, branch: 'nomos/r98-review', baseCommit: a.base, state: 'active', closedReason: null});
+    const {rmSync} = await import('node:fs'); rmSync(reviewPath, {recursive: true, force: true});
+    assert.equal((await finalize(f, a.task.id)).closed, true);
+    assert.equal(getTask(f.db, a.task.id)!.state, 'done');
+    assert.deepEqual(calls.filter(c => c[0] === 'rm').map(c => c[1]), [a.tree.id], 'Orca solo retira la que existe');
+    assert.equal(read<Worktree>(f.db, 'worktrees', review.id)!.closedReason, 'Ya no existía');
+    assert.ok(!f.repo.git(f.repo.dir, 'worktree', 'list').includes('r98-review'), 'el registro de Git queda podado');
+  } finally { f.close(); }
+});
+
+test('equipo: main local atrasado y origin/main con el commit integrado → el cierre pasa', async () => {
+  const f = integrationFixture();
+  try {
+    withOrca(f);
+    const a = await closing(f, 'remoto');
+    const bare = join(f.repo.root, 'origen.git');
+    f.repo.git(f.repo.root, 'init', '--bare', '-q', bare);
+    f.repo.git(f.repo.dir, 'remote', 'add', 'origin', bare);
+    f.repo.git(f.repo.dir, 'push', '-q', 'origin', 'master');
+    // la rama local se queda atrás (checkout con cambios, commits sin publicar…) y el remoto ya lo tiene
+    f.repo.git(f.repo.dir, 'reset', '-q', '--hard', 'HEAD~1');
+    f.repo.git(f.repo.dir, 'update-ref', '-d', 'refs/remotes/origin/master');
+    const result = await finalize(f, a.task.id);
+    assert.equal(result.closed, true, JSON.stringify(result));
+    assert.equal(getTask(f.db, a.task.id)!.state, 'done');
+  } finally { f.close(); }
+});
+
+test('equipo: sin el commit ni en local ni en origin el cierre sigue bloqueado', async () => {
+  const f = integrationFixture();
+  try {
+    withOrca(f);
+    const a = await closing(f, 'perdido');
+    f.repo.git(f.repo.dir, 'reset', '-q', '--hard', 'HEAD~1');
+    const result = await finalize(f, a.task.id);
+    assert.equal(result.closed, false);
+    assert.match(result.reason, /Commits no recuperables/);
+  } finally { f.close(); }
+});

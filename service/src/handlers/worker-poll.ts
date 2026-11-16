@@ -19,7 +19,10 @@ import { attribute } from '../attribution.ts';
 import { relayStep, replaceWorker } from './worker-relay.ts';
 import { workerFailure } from './worker-failure.ts';
 import { processPrefix } from '../adapters/process-terminal.ts';
-import { readConfig, silentMinutes } from '../config.ts';
+import { diskConfig, readConfig, silentMinutes } from '../config.ts';
+import { recortarCopia } from '../retention.ts';
+import { read } from '../repo/rows.ts';
+import type { Worktree } from '../model.ts';
 import { probeMachine } from '../machine.ts';
 import { transcriptDir } from '../transcript.ts';
 import { existsSync, readdirSync, statSync } from 'node:fs';
@@ -30,6 +33,14 @@ const endedLimit=3;
 const reviewerNudgeText='Tu turno terminó sin el veredicto. Escribe una línea NOMOS_REVIEW con el JSON, o el mismo JSON (sin el marcador) en `.nomos-inbox/review.json`.';
 const invalidReviewText='Tu NOMOS_REVIEW no es JSON válido y no cuenta. Escribe el mismo veredicto como JSON válido en `.nomos-inbox/review.json` '
   +'(sin el marcador). Dentro de `note` no uses comillas rectas: usa «» o comillas simples.';
+/** Con `disk.trimOnReview` (sí por defecto) fuera Intermediate y Binaries de la copia del responsable; en segundo plano, nunca falla. */
+export function recortarAlRevisar(ctx: {dataDir: string; db: import('node:sqlite').DatabaseSync}, run: Run): Promise<void> | undefined {
+  let on = true;
+  try { on = diskConfig(readConfig(ctx.dataDir)).trimOnReview; } catch { /* config ilegible: valor por defecto */ }
+  const tree = on && run.metadata.worktreeId ? read<Worktree>(ctx.db, 'worktrees', run.metadata.worktreeId) : undefined;
+  return tree ? recortarCopia(tree.path) : undefined;
+}
+
 export const workerPoll: Handler=async (cmd,ctx)=>{
   const {db,orca}=ctx,payload=cmd.payload as any;
   let run=requireRun(db,payload.runId);
@@ -114,6 +125,8 @@ export const workerPoll: Handler=async (cmd,ctx)=>{
         }
         finishRun(db,run.id,'done',marker.summary);updateRun(db,run.id,{waiting:false,phase:'finished',markerBuffer:'',...(doneCommit ? {doneCommit} : {}),...(marker.focus ? {focus:marker.focus} : {})});
         moveTask(db,run.taskId,'revisando');attribute(db,run.taskId,'implemento',run);refreshPendingDecision(db,run.taskId);
+        // siempre levantado: lo compilado de la copia sobra mientras se revisa (las comprobaciones lo rehacen si hace falta)
+        recortarAlRevisar(ctx,run);
         // hito 5: toda pantalla UMG pasa por capturas y QA visual antes de cerrarse
         if(task.area==='ui') enqueue(db,'ui.cycle',{taskId:run.taskId,runId:run.id},uiCycleKey(run));
         finished=task.area!=='ui';

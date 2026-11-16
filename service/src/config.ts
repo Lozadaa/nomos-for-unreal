@@ -38,7 +38,11 @@ export type SchedulerConfig = {concurrency?: Partial<Quota>; defaultProvider?: W
   /** Modo rápido (`nomos rapido on`): velocidad antes que pulido; cambia los valores por defecto de abajo, lo explícito manda. */
   rapido?: boolean;
   /** Comprobación de acabado en cada diff visible (checks/acabado.ts); `false` la apaga. Por defecto, encendida. */
-  acabado?: boolean};
+  acabado?: boolean;
+  /** Siempre levantado: por debajo de `minFreeGb` libres no arranca tareas nuevas (20); `trimOnReview` borra Intermediate y Binaries
+   *  de la copia al pasar a revisión (sí por defecto). */
+  disk?: {minFreeGb?: number; trimOnReview?: boolean}};
+export const diskConfig = (config: SchedulerConfig) => ({minFreeGb: config.disk?.minFreeGb ?? 20, trimOnReview: config.disk?.trimOnReview ?? true});
 /** Codex apagado por defecto (hito 7, regla del usuario): se habilita con `concurrency.codex` en config.json. */
 export function concurrency(config: SchedulerConfig): Quota {
   const revisor=config.concurrency?.revisor ?? 1;
@@ -135,6 +139,8 @@ export function readConfig(dataDir:string): SchedulerConfig & {criticalSystems?:
       : k!=='debounceSeconds' || typeof v!=='number' || !(v>=0 && v<=3600)))) throw new Error();
     if(config.rapido!==undefined && typeof config.rapido!=='boolean') throw new Error();
     if(config.acabado!==undefined && typeof config.acabado!=='boolean') throw new Error();
+    if(config.disk!==undefined && (!object(config.disk) || Object.entries(config.disk).some(([k,v])=>k==='trimOnReview' ? typeof v!=='boolean'
+      : k!=='minFreeGb' || typeof v!=='number' || !(v>=0 && v<=10_000)))) throw new Error();
     const cvars=config.checks?.captureCvars;
     if(cvars!==undefined && (!Array.isArray(cvars) || cvars.some((c:unknown)=>typeof c!=='string' || !c.trim() || /[,"\r\n]/.test(c)))) throw new Error();
     const demo=config.checks?.demo;
