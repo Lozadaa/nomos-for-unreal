@@ -83,3 +83,99 @@ test("lock dañado previo no bloquea; dos vigilantes compiten y matar al dueño 
   rearmed.stdout!.on("data", chunk => { replay += chunk.toString(); });
   await until(async () => replay.includes("messageId"));
 });
+
+// ── Caídas de Elsefall (11–16 nov 2026): el servicio murió al menos seis veces ──────────────────────────────────────────
+// Un proceso de prueba que se cae arrastra el archivo entero: la prueba falla igual que fallaba el servicio.
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+import { openDb } from "../service/src/db.ts";
+import { createServer } from "../service/src/server.ts";
+import { startRunner } from "../service/src/runner.ts";
+import { enqueue } from "../service/src/commands.ts";
+import { createTask } from "../service/src/repo/tasks.ts";
+import { startRun } from "../service/src/repo/runs.ts";
+import { insert } from "../service/src/repo/rows.ts";
+import { createProcessTerminal } from "../service/src/adapters/process-terminal.ts";
+import { recoverDeadRuns } from "../service/src/handlers/worker-recover.ts";
+import type { DatabaseSync as Db } from "node:sqlite";
+import type { TestContext } from "node:test";
+
+async function served(t: TestContext, db: Db) {
+  const web = mkdtempSync(join(tmpdir(), "nomos-web-")); writeFileSync(join(web, "index.html"), "<!doctype html>");
+  const server = createServer(db, token, web); server.listen(0, "127.0.0.1"); await once(server, "listening");
+  t.after(async () => { server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); removeDir(web); });
+  return async () => (await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/health`)).status;
+}
+const state = (db: Db, id: string) => db.prepare("select state,failure_kind kind from commands where id=?").get(id) as { state: string; kind: string | null };
+async function settled(db: Db, id: string, ms = 10_000) {
+  for (const end = Date.now() + ms; Date.now() < end && ["pending", "running"].includes(state(db, id).state);) await delay(20);
+  return state(db, id);
+}
+
+test("el servicio sigue vivo si desaparece el worktree de un run en marcha", { timeout: 30_000, todo: "tarea 2" }, async t => {
+  const root = mkdtempSync(join(tmpdir(), "nomos-sin-arbol-")), project = join(root, "Mi Juego"), data = join(project, ".nomos");
+  mkdirSync(data, { recursive: true });
+  const git = (...args: string[]) => spawnSync("git", ["-C", project, ...args], { windowsHide: true });
+  git("init", "-q"); git("config", "user.email", "t@t"); git("config", "user.name", "t");
+  writeFileSync(join(project, ".gitignore"), ".nomos/\n"); git("add", "-A"); git("commit", "-qm", "base");
+  const db = openDb(":memory:");
+  const health = await served(t, db);
+  const orca = createProcessTerminal(data, project, `"${process.execPath}" "${join(import.meta.dirname, "fakes", "claude.mjs")}"`);
+  const created = await orca.worktreeCreate((await orca.repoAdd(project)).repoId, "nomos-qa", "claude");
+  const task = createTask(db, { title: "QA del HUD", area: "ui", state: "probando" });
+  const tree = insert<{ id: string }>(db, "worktrees", { taskId: task.id, path: created.path, branch: created.branch, baseCommit: "base", state: "active", closedReason: null });
+  const run = startRun(db, { taskId: task.id, role: "qa", provider: "claude", sessionRef: created.terminalHandle, metadata: { worktreeId: tree.id } });
+  // lo que hizo la persona en Elsefall: borrar la copia con el QA dentro
+  git("worktree", "remove", "--force", created.path); removeDir(created.path);
+  assert.equal(existsSync(created.path), false);
+  // el siguiente envío al terminal del QA (corrección, relevo o recuperación) se lanza con cwd en la copia borrada
+  const command = enqueue(db, "qa.send", { runId: run.id }, "qa.send");
+  const stop = startRunner(db, { "qa.send": async (_c, ctx) => { await ctx.orca.terminalSend(created.terminalHandle, "sigue"); await delay(300); } },
+    { intervalMs: 5, context: { dataDir: data, projectDir: project, orca } });
+  t.after(async () => { stop(); await stop.drained; db.close(); removeDir(root); });
+  await settled(db, command.id); await delay(200);
+  assert.equal(await health(), 200);
+  assert.equal(await orca.terminalAlive(created.terminalHandle), false, "la terminal sin carpeta cuenta como cerrada");
+  await recoverDeadRuns({ db, orca, dataDir: data, projectDir: project } as never);
+  assert.equal((db.prepare("select state from runs where id=?").get(run.id) as { state: string }).state, "failed");
+});
+
+test("el servicio sigue vivo si la tarea pasa a done por fuera", { timeout: 30_000, todo: "tarea 2" }, async t => {
+  // la integración a mano de Elsefall (cadena.sh) marcaba `done` en nomos.db con su propio sqlite mientras el servicio comprobaba
+  const dir = mkdtempSync(join(tmpdir(), "nomos-por-fuera-"));
+  const db = openDb(join(dir, "nomos.db"));
+  const health = await served(t, db);
+  const task = createTask(db, { title: "R87", area: "ui", state: "probando" });
+  let release!: () => void; const gate = new Promise<void>(r => { release = r; });
+  const command = enqueue(db, "checks.run", { taskId: task.id }, "checks.run");
+  const stop = startRunner(db, { "checks.run": async () => { await gate; return { passed: true }; } },
+    { intervalMs: 5, heartbeatMs: 50, context: { dataDir: dir } });
+  t.after(async () => { release(); stop(); await stop.drained; db.close(); removeDir(dir); });
+  while (state(db, command.id).state !== "running") await delay(10);
+  const other = new DatabaseSync(join(dir, "nomos.db"));
+  other.exec("pragma busy_timeout=5000; begin immediate");
+  other.prepare("update tasks set state='done',blocked_reason=null where id=?").run(task.id);
+  release();                                              // la comprobación termina mientras la base está tomada por fuera
+  setTimeout(() => { other.exec("commit"); other.close(); }, 6_000);
+  await delay(7_000);
+  assert.equal(await health(), 200);
+  assert.notEqual((await settled(db, command.id)).state, "running");
+});
+
+test("el servicio sigue vivo si un adaptador lanza ENOSPC", { timeout: 30_000, todo: "tarea 2" }, async t => {
+  const db = openDb(":memory:");
+  const health = await served(t, db);
+  const command = enqueue(db, "integrate.run", {}, "integrate.run");
+  let full = true;
+  const stop = startRunner(db, { "integrate.run": async (_c, ctx) => {
+    // disco lleno: ni git ni SQLite pueden escribir
+    ctx.db.exec("pragma query_only=1"); setTimeout(() => { full = false; if (db.isOpen) db.exec("pragma query_only=0"); }, 1500);
+    throw Object.assign(new Error("write"), { code: "ENOSPC" });
+  } }, { intervalMs: 5, context: { dataDir: tmpdir() } });
+  t.after(async () => { stop(); await stop.drained; db.close(); });
+  while (full) await delay(20);
+  await delay(300);
+  assert.equal(await health(), 200);
+  assert.deepEqual(await settled(db, command.id), { state: "failed", kind: "environment" });
+});
