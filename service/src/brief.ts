@@ -66,7 +66,7 @@ export function splitFindings<T extends Hallazgo>(findings: T[]): {bloquean: T[]
   return {bloquean: findings.filter(citaCriterio), observaciones: findings.filter(f => !citaCriterio(f))};
 }
 /** Jam vista: Candela B salió ilegible y nadie miró la imagen; el revisor recibe las tres capturas del modo demo. */
-/** Menos vueltas: primero las de la carpeta de la tarea (`docs/capturas/<id>/`); si no hay, las sueltas de antes. */
+/** Menos vueltas y máquina y reglas (`capturar.ps1 -Demo -Tarea <id>`): primero las de la carpeta de la tarea (`docs/capturas/<id>/`); si no hay, las sueltas de antes. */
 export function capturasBrief(tree: string, taskId?: string): string {
   const of = (dir: string) => ['inicio', 'mitad', 'final'].map(n => join(dir, `${n}.png`)).filter(p => existsSync(p));
   const own = taskId ? of(join(tree, 'docs', 'capturas', taskId)) : [];

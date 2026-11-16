@@ -37,9 +37,24 @@ test('revisión aprobada sin integración: ninguna Decisión de «falta nomos ta
   assert.equal(f.decision(), null, 'esperar la integración unos minutos no es un atasco');
 });
 
-test('aprobada más allá del umbral: la Decisión nombra el paso real y la recomendada pide la integración', async t => {
+test('máquina: aprobada más allá del umbral, la integración se pide sola y queda el evento, sin Decisión', async t => {
   const f = approved(t);
   await sweepStalls(f.ctx, minutes(31));
+  assert.equal(f.decision(), null, 'nada que decidir');
+  assert.equal(requireTask(f.db, f.task.id).state, 'integrando');
+  const event = f.db.prepare("select payload from events where type='stall.auto_step'").get()!;
+  assert.deepEqual(JSON.parse(event.payload as string).step, 'integrar');
+  await sweepStalls(f.ctx, minutes(31));
+  assert.equal(f.db.prepare("select count(*) n from commands where type='integrate.run'").get()!.n, 1, 'una sola vez');
+});
+
+test('si la integración no se puede pedir sola, la Decisión nombra el paso real y la recomendada pide la integración', async t => {
+  const f = approved(t);
+  // con una aprobación del usuario pendiente, pedir la integración falla (approval_pending): queda la Decisión de siempre
+  f.db.prepare("insert into approvals (id,task_id,state,focus,created_at,updated_at) values ('ap1',?,'pending','[]',?,?)").run(f.task.id, new Date().toISOString(), new Date().toISOString());
+  await sweepStalls(f.ctx, minutes(31));
+  assert.match(f.db.prepare("select payload from events where type='stall.auto_step'").get()!.payload as string, /approval_pending/);
+  f.db.prepare("delete from approvals where id='ap1'").run();
   const decision = f.decision()!;
   assert.equal(decision.reason, 'Revisión aprobada: falta pedir la integración');
   const recommended = decision.options.find(o => o.recommended)!;
@@ -75,7 +90,7 @@ test('la espera vence a los N minutos o con el evento indicado', async t => {
   appendEvent(f.db, 'integration.completed', null, {taskId: 'otra'});
   assert.equal(activeHold(f.db, requireTask(f.db, f.task.id)), null);
   await sweepStalls(f.ctx, minutes(31));
-  assert.equal(f.decision()?.reason, 'Revisión aprobada: falta pedir la integración', 'vencida, vuelve a contar');
+  assert.equal(f.db.prepare("select count(*) n from commands where type='integrate.run'").get()!.n, 1, 'vencida, vuelve a contar');
 });
 
 test('hold rechaza motivo vacío, plazos inválidos y tareas cerradas', async t => {

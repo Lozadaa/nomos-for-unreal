@@ -43,7 +43,7 @@ No tocar archivos fuera de este alcance. Si el alcance resulta insuficiente, pid
 - Reserva para lo visual al menos un tercio de tu tiempo y empieza por ello, no lo dejes para el final ni lo cambies por menús.
 - Nada de formas del motor sin más: `/Engine/BasicShapes` solo con `// forma-basica: <motivo>` y nunca para protagonista,
   amenazas u objetivos. Vestir etiqueta cada actor con su rol (`Actor->Tags.AddUnique(Rol)`): de ahí salen los primeros planos.
-- `Scripts/capturar.ps1 -Demo` saca además `docs/capturas/detalle-<rol>.png`, un primer plano de cada actor con rol. Ábrelos y
+- `Scripts/capturar.ps1 -Demo -Tarea {{taskId}}` saca además `docs/capturas/{{taskId}}/detalle-<rol>.png`, un primer plano de cada actor con rol. Ábrelos y
   pregúntate: ¿esto parece un juego que alguien querría jugar o un prototipo gris? Si es lo segundo, mejóralo antes de entregar.
   Al entregar, un juez de arte que solo ve esas capturas puntúa forma, materiales, suelo y fondo, luz, cámara, efectos y
   coherencia; lo que quede por debajo de 2 te vuelve con qué cambiar.
@@ -52,7 +52,7 @@ No tocar archivos fuera de este alcance. Si el alcance resulta insuficiente, pid
 
 - Cada vez que algo visible cambie, saca una captura del juego en marcha y **ábrela** con la herramienta de leer imágenes.
 - Antes de entregar: `Scripts/capturar.ps1 -Demo -Tarea {{taskId}}` deja `docs/capturas/{{taskId}}/inicio.png`, `mitad.png` y
-  `final.png` con su `.json`. Ábrelas las tres y escribe en `docs/hecho/{{taskId}}.md` una línea `VISTO:` por captura: qué es el
+  `final.png` con su `.json` (solo borra en esa carpeta: no toques las capturas de otras tareas). Ábrelas las tres y escribe en `docs/hecho/{{taskId}}.md` una línea `VISTO:` por captura: qué es el
   protagonista y dónde está, qué le amenaza y qué cambiarías si fuera el juego de otro. Si lo último no es «nada», cámbialo y
   repite (dos veces como mucho).
 - Lo que dejes hecho va en `docs/hecho/{{taskId}}.md` y tus capturas en `docs/capturas/{{taskId}}/`, nunca en `docs/hecho.md` ni

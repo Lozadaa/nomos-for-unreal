@@ -14,7 +14,7 @@ $web = Join-Path $juego 'EmpaquetadoWeb'
 # -archive no borra el .wasm de otra configuración: con dos binarios la página no sabe cuál cargar (TrompoLab, 2026-11-10)
 Remove-Item -Recurse -Force (Join-Path $web 'Wasm'), (Join-Path $web 'Wasm-Debug') -EA SilentlyContinue
 & (Join-Path $motor 'Engine\Build\BatchFiles\RunUAT.bat') BuildCookRun "-project=$uproject" -platform=Wasm "-clientconfig=$Config" `
-  -build -cook -stage -pak -iostore -package -archive "-archivedirectory=$web" -nop4 -utf8output -unattended `
+  -build -cook -stage -pak -iostore -package -archive "-archivedirectory=$web" -nop4 -utf8output -unattended -ubtargs=-NoHotReloadFromIDE `
   '-AdditionalCookerOptions=-unattended -nopause -nosplash -nullrhi'
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $py = Join-Path $motor 'Engine\Binaries\ThirdParty\Python3\Win64\python.exe'

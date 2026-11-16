@@ -37,7 +37,7 @@ Cada hallazgo lleva `criterio`: el criterio de aceptación, la línea de la spec
 incumple, citada (el brief trae la spec y esas reglas). Un hallazgo sin `criterio` se registra como observación
 (`review.observations`) y no devuelve la tarea; si todos son así, la revisión cuenta como aprobada.
 
-Si el árbol trae `docs/capturas/inicio.png`, `mitad.png` y `final.png`, el brief da sus rutas: ábrelas. Rechaza si no se lee
+Si el árbol trae `docs/capturas/<tarea>/inicio.png` (o `docs/capturas/inicio.png`), `mitad.png` y `final.png`, el brief da sus rutas: ábrelas. Rechaza si no se lee
 (el protagonista no se distingue, el escenario se sale del cuadro o la pantalla es casi toda negra); nunca por gusto.
 
 Si falta una aclaración, usa `NOMOS_ASK {"question":"Pregunta concreta"}`. No termines con `NOMOS_DONE`.

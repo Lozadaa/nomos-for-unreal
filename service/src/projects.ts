@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { readJson, writeAtomic } from './atomic.ts';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -60,7 +60,11 @@ export function latestCapture(db: DatabaseSync, dataDir: string): string | null 
   const path = db.prepare("select path from artifacts where kind='screenshot' order by created_at desc limit 1").get()?.path as string | undefined;
   const full = path && (isAbsolute(path) ? path : join(dataDir, 'artifacts', path));
   if (full && existsSync(full)) return full;
-  const shots = gameShots.slice(1).map((p) => join(root, p)).filter((p) => existsSync(p));
+  // máquina y reglas: el modo demo deja cada tarea en docs/capturas/<tarea>/
+  const capturas = join(root, 'docs', 'capturas');
+  const porTarea = existsSync(capturas) ? readdirSync(capturas, {withFileTypes: true}).filter(e => e.isDirectory())
+    .flatMap(e => ['final', 'mitad', 'inicio'].map(n => join(capturas, e.name, `${n}.png`))) : [];
+  const shots = [...gameShots.slice(1).map((p) => join(root, p)), ...porTarea].filter((p) => existsSync(p));
   return shots.sort((x, y) => statSync(y).mtimeMs - statSync(x).mtimeMs)[0] ?? null;
 }
 

@@ -134,3 +134,22 @@ test('hito 5b: el build de otro mapa no se compara con la línea base del mapa a
     assert.ok(existsSync(join(f.projectDir, 'docs', 'baseline', 'propuestas', 'build-AnimTest-1280x720.png')));
   } finally { f.close(); }
 });
+
+test('máquina: el empaquetado espera el turno uat de otra tarea, lo dice con su título y lo suelta al acabar UAT', async () => {
+  const {pedirTurno, soltarTurno, turnoDe} = await import('../../service/src/machine.ts');
+  const otra = {id: 'otra-tarea', titulo: 'R40 Empaquetar la demo'};
+  let enJuego: unknown = 'sin lanzar';
+  const launch = game({}, png(32));
+  const f = checksFixture({files: ['Config/DefaultGame.ini'], deps: {launch: async (exe: string, args: string[]) => { enJuego = turnoDe('uat'); return launch(exe, args); }}});
+  try {
+    env();
+    assert.ok(pedirTurno('uat', otra).concedido);
+    const corriendo = f.run();
+    for (const end = Date.now() + 10_000; !f.events('machine.waiting').length && Date.now() < end; ) await new Promise(r => setTimeout(r, 100));
+    assert.equal(f.events('machine.waiting')[0]?.motivo, 'Empaquetando otra tarea: R40 Empaquetar la demo');
+    soltarTurno('uat', otra);
+    assert.equal((await corriendo).passed, true);
+    assert.equal(enJuego, null, 'UAT ya terminó: el recorrido del .exe no retiene el turno');
+    assert.equal(turnoDe('uat'), null);
+  } finally { soltarTurno('uat', otra); f.close(); }
+});

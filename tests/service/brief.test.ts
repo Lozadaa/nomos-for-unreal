@@ -95,6 +95,13 @@ test('jam vista: el worker mira tres capturas del modo demo; el revisor recibe s
     const review=capturasBrief(tree);
     for(const n of ['inicio','mitad','final']) assert.ok(review.includes(join(tree,'docs','capturas',`${n}.png`)),n);
     assert.match(review,/Rechaza si no se lee/);
+    // máquina y reglas: capturar.ps1 -Demo -Tarea <id> las deja en docs/capturas/<id>/, y esas mandan
+    mkdirSync(join(tree,'docs','capturas',task.id),{recursive:true});
+    for(const n of ['inicio','mitad','final']) writeFileSync(join(tree,'docs','capturas',task.id,`${n}.png`),'');
+    const propias=capturasBrief(tree,task.id);
+    for(const n of ['inicio','mitad','final']) assert.ok(propias.includes(join(tree,'docs','capturas',task.id,`${n}.png`)),n);
+    assert.ok(!propias.includes(join(tree,'docs','capturas','inicio.png')));
+    assert.match(brief,new RegExp(`capturar\.ps1 -Demo -Tarea ${task.id}`),'el worker sabe en qué carpeta');
   } finally {db.close();removeDir(tree);}
 });
 test('2026-11-11: el brief trae el arsenal visual con solo lo disponible en la máquina, el plan de arte y las capturas de detalle',()=>{

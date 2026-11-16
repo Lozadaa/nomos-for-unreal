@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { embed } from './embed.ts';
 import { nomosSkills } from './skills-install.ts';
+import { preguntarOperacion } from './operacion.ts';
 
 const own = resolve(import.meta.dirname, '..', '..');
 const binary = /\.(uasset|umap|ttf|otf|png|jpg|wav)$/i;
@@ -50,8 +51,8 @@ export function nuevo(name: string, opts: {dest?: string; engine?: string; sourc
   }
 }
 
-/** `nomos nuevo <Nombre> [--destino CARPETA] [--motor 5.9]`. */
-export function nuevoCli(argv: string[]): boolean {
+/** `nomos nuevo <Nombre> [--destino CARPETA] [--motor 5.9]`. En una terminal, pregunta las reglas de operación (operacion.ts). */
+export async function nuevoCli(argv: string[]): Promise<boolean> {
   if (argv[0] !== 'nuevo') return false;
   const {values, positionals} = parseArgs({args: argv.slice(1), allowPositionals: true,
     options: {destino: {type: 'string'}, motor: {type: 'string'}, data: {type: 'string'}}});
@@ -59,6 +60,8 @@ export function nuevoCli(argv: string[]): boolean {
   const dest = values.destino ? resolve(values.destino) : undefined;
   nuevo(positionals[0], {dest, engine: values.motor});
   const where = dest ?? join(process.env.USERPROFILE ?? homedir(), 'Documents', 'Unreal Projects', positionals[0]);
+  // máquina y reglas: las reglas de operación se preguntan al crear el proyecto y van a <juego>/.nomos/config.json (fuera de Git)
+  await preguntarOperacion(join(where, '.nomos')).catch(() => null);
   console.log(`${where}\nListo: entra en la carpeta, compila con ${process.platform === 'win32' ? 'Scripts\\compilar.ps1' : 'bash Scripts/compilar.sh'} y abre /nomos.`);
   return true;
 }

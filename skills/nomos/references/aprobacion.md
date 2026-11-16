@@ -5,6 +5,17 @@ revisión aprobada, las tareas de `approval.areas` (por defecto `gameplay`, `art
 y los cierres de hito (título con «Cierre de hito») quedan en «Por aprobar» del panel, retenidas con «En espera:
 Esperando tu aprobación». `Aprobación: usuario` o `Aprobación: no` en la spec manda sobre el área.
 
+## Sin nadie delante (`operacion` en config.json)
+
+Con `operacion.presente: false` y `operacion.decidePorMi: true` (`nomos operacion --presente no --decide-por-mi si`):
+ninguna área queda «Por aprobar» por defecto (`approval.areas = []`, lo explícito manda), las Decisiones con una opción
+que sigue adelante se resuelven solas al momento (nunca «Descartar» ni «Cancelar»), y cada «Por aprobar» que quede (cierres
+de hito, `Aprobación: usuario`) te llega una vez como `task.closing_blocked` con la orden de abrir sus capturas y juzgarlas
+contra `docs/gdd.md`, `docs/direccion.md` y `docs/concepto/`: apruébala o pide un cambio concreto; no se aprueba sola por
+plazo. Lo de `operacion.nuncaSin` (por defecto gastar dinero, borrar trabajo y publicar fuera del repo) queda siempre
+abierto para la persona. Con `operacion.juezDeArte: "director"` no hay worker juez de arte (`limits.arte` = 0): juzgas tú
+las capturas antes de dar por buena una tarea visible; con `"nadie"`, nadie las juzga.
+
 ## Qué haces tú
 
 - No pidas `task integrate` de una tarea con aprobación pendiente: el servicio la rechaza (`approval_pending`).

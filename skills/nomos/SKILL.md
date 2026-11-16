@@ -226,6 +226,10 @@ en SQLite sin reentrega: `GET /messages/:id` y responde con ese ID.
 | `estado` | `nomos status --data .nomos`; resumen de servicio, vigilante y pendientes |
 | `evento` | Lo lanza el servicio: [modo evento](#modo-evento); sin arrancar, sin vigilante |
 | `cerrar` | `nomos stop --data .nomos`; conservar base del juego |
+| `operacion` | `nomos operacion --data .nomos` dice en frases las reglas de operación; `--presente si\|no --decide-por-mi si\|no --juez worker\|director\|nadie` las cambia |
+
+Las reglas de operación (quién está delante, si decides por la persona, quién juzga el arte, `nuncaSin`) son
+configuración (`config.json: operacion`), no texto en el `CLAUDE.md` del juego: léelas con `nomos operacion` y síguelas.
 
 Ejemplo de reply de creación (dos líneas, sustituye el ID con el devuelto):
 

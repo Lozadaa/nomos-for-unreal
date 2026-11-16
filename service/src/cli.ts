@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import { spawn } from "node:child_process";
 import { isAbsolute, join, resolve } from "node:path";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { guardianPid, stopFile } from "./guardian.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 import { readServiceInfo, isAlive, serviceUrl } from "./service-info.ts";
@@ -30,6 +30,7 @@ import { metricasCli } from './metricas.ts';
 import { sonidoCli } from './sonido.ts';
 import { imagenCli } from './fal.ts';
 import { pedidoCli } from './pedidos.ts';
+import { preguntarOperacion } from './operacion.ts';
 
 function openBrowser(url: string) {
   const [command, args] = process.platform === "win32" ? ["cmd", ["/c", "start", "", url]]
@@ -52,7 +53,7 @@ async function withData(argv: string[]): Promise<string[]> {
 async function main() {
   for (const name of legacyEnv()) console.warn(`Aviso: ${name} ahora se llama NOMOS_${name.slice(7)}`);
   const argv = await withData(process.argv.slice(2));
-  if (nuevoCli(argv) || skillsCli(argv) || embedCli(argv) || buildCli(argv) || await cleanCli(argv) || await autostartCli(argv) || await directorCli(argv) || await assetCli(argv) || await fastvfxCli(argv)
+  if (await nuevoCli(argv) || skillsCli(argv) || embedCli(argv) || buildCli(argv) || await cleanCli(argv) || await autostartCli(argv) || await directorCli(argv) || await assetCli(argv) || await fastvfxCli(argv)
     || await equipoCli(argv, dir => openDb(dbFile(dir))) || await teamCli(argv, dir => openDb(dbFile(dir))) || await ueCli(argv) || await metricasCli(argv) || await sonidoCli(argv) || await imagenCli(argv) || pedidoCli(argv)) return;
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
     data: { type: "string", default: ".nomos" }, port: { type: "string", default: "8780" },
@@ -105,6 +106,8 @@ async function main() {
       // hito 30: sin lo necesario no arranca; lo opcional solo lo dice doctor
       const missing = (await necessary(dataDir)).filter(r => !r.present);
       if (missing.length) throw new Error(`Falta lo necesario para Nomos: ${missing.map(r => `${r.name} (${r.lost})`).join('; ')}. Detalle: nomos doctor`);
+      // máquina y reglas: en un juego sin config.json, el primer start en una terminal pregunta las reglas de operación
+      if (!existsSync(join(dataDir, 'config.json'))) await preguntarOperacion(dataDir).catch(() => null);
       const child = spawn(process.execPath, [join(import.meta.dirname, "server.ts"), "--serve", "--data", dataDir, "--port", String(port),
         ...(values["new-token"] ? ["--new-token"] : [])],
         { detached: true, stdio: "ignore", windowsHide: true });
