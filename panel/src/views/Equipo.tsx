@@ -6,7 +6,7 @@ import { FilaTarea } from '@/components/FilaTarea'
 import { useAncho } from '@/charts/useAncho'
 import { useNow } from '@/hooks/time'
 import { cerradasPorDia, type TareaCifra } from '@/lib/cifras'
-import { presencia, type Persona } from '@/lib/filas'
+import { estadoTexto, presencia, type Estado, type Haciendo, type Persona } from '@/lib/filas'
 import { useStore } from '@/store'
 import { hacer } from './acciones'
 import { useFilas, useTareaAbierta } from './Tareas'
@@ -29,8 +29,10 @@ export interface Peer { id: string; name: string; frente: string; present: boole
   github?: string | null; updatedAt?: string
   leases: { path: string; until: string }[]; build: { commit: string; at: string } | null
   /** Jam: lo último hecho, su `main` y cuántos commits va por detrás de origin (opcionales: un Nomos viejo no los manda). */
-  done?: { id: string; title: string; summary: string; at: string }[]; main?: { commit: string; at: string } | null; behind?: number | null }
-export interface Team { me: { id: string; name: string; frente: string; github?: string | null } | null; peers: Peer[] }
+  done?: { id: string; title: string; summary: string; at: string }[]; main?: { commit: string; at: string } | null; behind?: number | null
+  /** Fase 1 post-jam: presencia y lo que hace, calculados por el servicio. */
+  estado?: Estado; haciendo?: Haciendo[] }
+export interface Team { me: { id: string; name: string; frente: string; github?: string | null; estado?: Estado; haciendo?: Haciendo[] } | null; peers: Peer[] }
 
 const working = (t: PeerTask) => t.state !== 'pendiente' && t.state !== 'preparada'
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
@@ -146,9 +148,12 @@ export function Equipo() {
           <header>
             <Avatar nombre={p.nombre} github={p.github} size="g" />
             <div><h2>{p.nombre}</h2>{p.frente && <span className="dim">{p.frente}</span>}</div>
-            <span className={pr.trabajando ? 'chip e-ok' : 'chip'}><i />{pr.trabajando ? 'Trabajando' : 'Ausente'}</span>
+            <span className={pr.estado === 'trabajando' ? 'chip e-ok' : pr.estado === 'conectado' ? 'chip e-cola' : 'chip'}><i />{estadoTexto[pr.estado]}</span>
           </header>
           <p className="dim text-[13px]">{p.yo ? 'Estás aquí ahora.' : pr.texto.replace('Visto', 'Último movimiento') + '.'} Esta semana ha cerrado {total === 1 ? '1 tarea' : `${total} tareas`}.</p>
+          {!!p.haciendo?.length && <ul className="text-[13px]" aria-label={`Qué hace ${p.nombre}`}>
+            {p.haciendo.map((h) => <li key={h.taskId}><b>{h.titulo}</b>{h.ahora && <span className="dim"> · {h.ahora}</span>}</li>)}
+          </ul>}
           <Semana datos={dias} nombre={p.nombre} />
           {suyas.length ? <div className="tabla c"><div className="lista-filas">
             {suyas.map((f) => <FilaTarea key={f.id} fila={f} nivel={nivelDe(f)} entradas={entradas(f)} onOpen={(x) => abrir(x)} />)}

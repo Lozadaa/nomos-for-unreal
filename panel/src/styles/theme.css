@@ -358,6 +358,7 @@ svg.ic { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none
 .quien-f[aria-pressed="true"] { background: var(--fg); color: var(--inv); border-color: var(--fg); }
 .pt { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); display: inline-block; }
 .pt.fuera { background: var(--faint); }
+.pt.conectado { background: var(--ok); opacity: .45; }
 
 .panel { border: 1px solid var(--line); border-radius: var(--r3); background: var(--s1); padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .ley { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--dim); }

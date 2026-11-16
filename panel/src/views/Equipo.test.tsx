@@ -102,6 +102,20 @@ describe('Equipo (vista)', () => {
     expect(api).toHaveBeenCalledWith('/team/ask', { method: 'POST', body: { to: 'German', title: 'Tarea nueva: Animar la escalera', text: 'Animar la escalera' } })
   })
 
+  it('la presencia y lo que hace cada persona salen de /team (estado y haciendo), no de cuándo se movió su ficha', async () => {
+    await montar({ me: { id: 'r', name: 'Richard', frente: 'Interfaz', estado: 'conectado', haciendo: [] }, peers: [
+      { id: 'g', name: 'German', frente: 'Personajes', present: true, updatedAt: hace(1), leases: [], build: null, tasks: [],
+        estado: 'conectado', haciendo: [] },
+      { id: 'a', name: 'Ana', frente: 'Sonido', present: true, updatedAt: hace(40), leases: [], build: null, tasks: [],
+        estado: 'trabajando', haciendo: [{ taskId: 't9', titulo: 'Pasos en piedra', ahora: 'mezclando variantes' }] }] })
+    await waitFor(() => expect(screen.getAllByRole('region')).toHaveLength(3))
+    const [yo, german, ana] = screen.getAllByRole('region')
+    expect(yo).toHaveTextContent('Conectado')
+    expect(german).toHaveTextContent('Conectado'); expect(german).not.toHaveTextContent('Trabajando')
+    expect(ana).toHaveTextContent('Trabajando')
+    expect(within(ana).getByRole('list', { name: 'Qué hace Ana' })).toHaveTextContent('Pasos en piedra · mezclando variantes')
+  })
+
   it('sin equipo configurado: una sola tarjeta y una frase que dice cómo invitar a alguien', async () => {
     await montar({ me: null, peers: [] })
     const tarjetas = await screen.findAllByRole('region')

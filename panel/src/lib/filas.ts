@@ -7,25 +7,39 @@ export const categoria: Record<Area, string> = {
   animacion: 'Animación', audio: 'Sonido', qa: 'Pruebas', builds: 'Builds',
 }
 
+/** Fase 1 post-jam: la presencia la calcula el servicio (`GET /team`: `estado` y `haciendo` por persona). */
+export type Estado = 'trabajando' | 'conectado' | 'ausente'
+export type Haciendo = { taskId: string; titulo: string; ahora: string }
+
 export interface Persona { id: string; nombre: string; github?: string | null; frente?: string; yo: boolean
-  /** ISO de su última señal (tarjeta de equipo); sin dato, null. */ visto: string | null }
+  /** ISO de su última señal (tarjeta de equipo); sin dato, null. */ visto: string | null
+  /** Lo que da el servicio; un Nomos viejo no lo manda y entonces se calcula con `visto`. */ estado?: Estado; haciendo?: Haciendo[] }
 
 /** Tú primero y después el resto del equipo; sin equipo, una sola persona. */
 export function personas(team?: Team | null): Persona[] {
   const me = team?.me
-  const yo: Persona = me ? { id: me.id, nombre: me.name, github: me.github, frente: me.frente, yo: true, visto: null } : { id: 'yo', nombre: 'Tú', yo: true, visto: null }
-  return [yo, ...(team?.peers ?? []).map((p: Peer) => ({ id: p.id, nombre: p.name, github: p.github, frente: p.frente, yo: false, visto: p.updatedAt ?? null }))]
+  const yo: Persona = me ? { id: me.id, nombre: me.name, github: me.github, frente: me.frente, yo: true, visto: null, estado: me.estado, haciendo: me.haciendo }
+    : { id: 'yo', nombre: 'Tú', yo: true, visto: null }
+  return [yo, ...(team?.peers ?? []).map((p: Peer) => ({ id: p.id, nombre: p.name, github: p.github, frente: p.frente, yo: false, visto: p.updatedAt ?? null,
+    estado: p.estado, haciendo: p.haciendo }))]
 }
 
-/** «Trabajando» si su ficha se movió hace menos de 2 minutos; si no, «Visto hace N minutos». Tú estás aquí. */
-export function presencia(p: Persona, now = Date.now()): { trabajando: boolean; texto: string } {
-  if (p.yo) return { trabajando: true, texto: 'Trabajando' }
-  if (!p.visto) return { trabajando: false, texto: 'Sin señal todavía' }
-  const min = Math.max(0, Math.floor((now - Date.parse(p.visto)) / 60_000))
-  if (min < 2) return { trabajando: true, texto: 'Trabajando' }
-  if (min < 60) return { trabajando: false, texto: `Visto hace ${min} minutos` }
+const hace = (iso: string, now: number) => {
+  const min = Math.max(0, Math.floor((now - Date.parse(iso)) / 60_000))
+  if (min < 60) return `Visto hace ${min} minutos`
   const h = Math.floor(min / 60)
-  return { trabajando: false, texto: h < 24 ? `Visto hace ${h} ${h === 1 ? 'hora' : 'horas'}` : `Visto hace ${Math.floor(h / 24)} días` }
+  return h < 24 ? `Visto hace ${h} ${h === 1 ? 'hora' : 'horas'}` : `Visto hace ${Math.floor(h / 24)} días`
+}
+export const estadoTexto: Record<Estado, string> = { trabajando: 'Trabajando', conectado: 'Conectado', ausente: 'Ausente' }
+
+/**
+ * El `estado` del servicio manda (trabajando, conectado o ausente). Sin él: tú estás aquí y los demás, «Trabajando» si su
+ * ficha se movió hace menos de 2 minutos; si no, «Visto hace N minutos».
+ */
+export function presencia(p: Persona, now = Date.now()): { estado: Estado; trabajando: boolean; texto: string } {
+  const estado: Estado = p.estado ?? (p.yo || p.visto && now - Date.parse(p.visto) < 2 * 60_000 ? 'trabajando' : 'ausente')
+  const texto = estado === 'ausente' ? (p.visto ? hace(p.visto, now) : p.estado ? 'Ausente' : 'Sin señal todavía') : estadoTexto[estado]
+  return { estado, trabajando: estado === 'trabajando', texto }
 }
 
 export type ClaseEstado = 'e-run' | 'e-rev' | 'e-toca' | 'e-cola' | 'e-ok' | 'e-mal'

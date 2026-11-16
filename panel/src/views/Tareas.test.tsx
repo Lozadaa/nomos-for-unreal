@@ -105,6 +105,17 @@ describe('Tareas', () => {
     expect(filasEnPantalla()).toHaveLength(6)
   })
 
+  it('el filtro por persona pinta la presencia que da /team (estado y haciendo)', async () => {
+    const base = team.peers[0]
+    vi.mocked(api).mockImplementation(async (path: string) => (path === '/tasks' ? tareas() : path === '/team'
+      ? { ...team, peers: [{ ...base, estado: 'conectado', haciendo: [{ taskId: 'x1', titulo: 'Heavy y Light con caída', ahora: 'Revisando la caída' }] }] }
+      : path === '/approvals' ? { pending: 0, general: [], items: [] } : []) as never)
+    await mount()
+    const german = within(screen.getByRole('button', { name: 'Todos' }).parentElement!).getByRole('button', { name: /German/ })
+    expect(german).toHaveAttribute('title', 'Conectado · Heavy y Light con caída')
+    expect(german.querySelector('i')).toHaveClass('pt', 'conectado')
+  })
+
   it('el buscador filtra por título, descripción, categoría e identificador, también cerradas', async () => {
     await mount()
     const buscar = screen.getByRole('searchbox', { name: 'Buscar tareas' })

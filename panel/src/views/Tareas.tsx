@@ -94,8 +94,8 @@ export function Tareas() {
           <button type="button" className="quien-f todos" aria-pressed={!quien} onClick={() => setQuien(null)}>Todos</button>
           {gente.map((p) => {
             const pr = presencia(p, now)
-            return <button key={p.id} type="button" className="quien-f" aria-pressed={quien === p.id} onClick={() => setQuien(p.id)} title={pr.texto}>
-              <Avatar nombre={p.nombre} github={p.github} />{p.nombre}<i className={pr.trabajando ? 'pt' : 'pt fuera'} aria-label={pr.texto} />
+            return <button key={p.id} type="button" className="quien-f" aria-pressed={quien === p.id} onClick={() => setQuien(p.id)} title={[pr.texto, ...(p.haciendo ?? []).map((h) => h.titulo)].join(' · ')}>
+              <Avatar nombre={p.nombre} github={p.github} />{p.nombre}<i className={pr.estado === 'trabajando' ? 'pt' : pr.estado === 'conectado' ? 'pt conectado' : 'pt fuera'} aria-label={pr.texto} />
             </button>
           })}
           <label className="buscar ml-auto flex! w-[min(320px,100%)]">
