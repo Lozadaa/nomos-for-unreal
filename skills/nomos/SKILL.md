@@ -247,6 +247,7 @@ ese archivo ni el token al chat. El servicio solo escucha en `127.0.0.1` y sus r
 - [Contrato de eventos y recuperación](references/contrato-eventos.md); [modo completo (`rapido: false`)](references/modo-completo.md).
 - [Assets: política, niveles de Fab y Meshy](references/assets.md); [personajes y animación](references/personajes.md); [VFX y materiales por receta](references/fastvfx.md).
 - [Ciclo, especificación y Decisiones](references/ciclo-tarea.md); [equipo: varios Nomos sobre el mismo juego](references/equipo.md).
+- [Galería grabada en Unreal](references/galeria.md), [talleres que paran en cada paso](references/talleres.md) y [tableros del Estudio](references/tableros.md).
 - [Plantilla del brief del worker](references/brief-worker.md), [del revisor](references/brief-revisor.md)
   y [del QA visual](references/brief-qa-visual.md).
 - [Ciclo UMG](references/ui-ciclo.md), [evidencia](references/evidencia.md), [cierre](references/cierre.md) y [modo jam](references/jam.md).
