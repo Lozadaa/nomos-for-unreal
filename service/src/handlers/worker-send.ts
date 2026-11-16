@@ -4,7 +4,7 @@ import type { Handler } from '../runner.ts';
 import { requireRun, runTree, updateRun, queuePoll, invalidateImplementation } from '../repo/worker.ts';
 import { requireTask, moveTask,setTaskWait } from '../repo/tasks.ts';
 import type { DatabaseSync } from 'node:sqlite';
-import type { Decision } from '../model.ts';
+import type { Decision, Run } from '../model.ts';
 import { filtered, transaction } from '../repo/rows.ts';
 import { workerPolicy, decisionGate } from './worker-policy.ts';
 import { appendEvent } from '../store.ts';
@@ -21,9 +21,26 @@ export const acceptOption={id:'aceptar',label:'Aceptar y seguir',description:'Da
 /** Cada «Revisar» elegido en una Decisión del máximo permite una corrección más a esa tarea (no toca `limits.corrections`). */
 export const correctionsGranted=(db:DatabaseSync,taskId:string)=>new Set(filtered<Decision>(db,'decisions',{taskId,state:'resolved'})
   .filter(d=>d.chosenOptionId==='review').flatMap(d=>d.evidence.filter(e=>e.kind==='gate:corrections').map(e=>e.ref))).size;
+/** La run de responsable que continúa a `run` en su tarea (posterior y viva o entregada), si la hay. */
+function successor(db:DatabaseSync,run:Run):Run|undefined {
+  return filtered<Run>(db,'runs',{taskId:run.taskId}).filter(r=>r.role===run.role && r.id!==run.id && r.startedAt>=run.startedAt
+    && ['running','done'].includes(r.state) && ['claude','codex','opencode'].includes(r.provider)).at(-1);
+}
+/** Hay un relanzamiento en cola o en marcha para la tarea de `run`. */
+const recovering=(db:DatabaseSync,run:Run)=>!!db.prepare(`select 1 from commands where type in ('worker.recover','worker.start')
+  and state in ('pending','running') and json_extract(payload,'$.taskId')=?`).get(run.taskId);
 export const workerSend: Handler=async (cmd,ctx)=>{
   const payload=cmd.payload as any,{db,orca}=ctx;
-  let run=requireRun(db,payload.runId);const task=requireTask(db,run.taskId),tree=runTree(db,run);
+  let run=requireRun(db,payload.runId);const task=requireTask(db,run.taskId);
+  // menos vueltas (25 `invalid_worker_state` en Elsefall): el mensaje a un responsable que ya no corre no se pierde.
+  // Va a la run que le sucede en la tarea (relevo, reinicio) y, mientras se retoma o relanza, la orden espera en cola
+  if (run.role!=='revisor' && !['running','done'].includes(run.state)) {
+    const next=successor(db,run);
+    if(next) run=next;
+    else if(recovering(db,run)) return {deferred:true,reason:'Mensaje en cola: el worker se está retomando',delayMs:15_000};
+  }
+  if (run.metadata.terminalLost) return {deferred:true,reason:'Mensaje en cola: el worker se está retomando',delayMs:15_000};
+  const tree=runTree(db,run);
   const guard=dispatchGuard(db,task);
   const reviewer=run.role==='revisor';
   if (!['running','done'].includes(run.state) || reviewer&&run.state==='done') throw new Error('invalid_worker_state');

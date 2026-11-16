@@ -27,8 +27,28 @@ async function rebooted(t: any, area = 'qa', machine = {freeGb: 20, editors: 0})
   return {...f, ctx, first, runs, recover, invokeRecover, machine};
 }
 
-test('una run running cuyo terminal ya no existe pasa a failed y se relanza en el mismo worktree con nota', async t => {
+// menos vueltas: 34 runs fallidas por terminal_handle_stale en Elsefall; antes de darla por fallida se retoma su conversación
+test('una run running cuyo terminal ya no existe retoma una vez la misma conversación en la misma run', async t => {
   const f = await rebooted(t);
+  assert.equal(await recoverDeadRuns(f.ctx as any), 1);
+  assert.equal(f.runs()[0].state, 'running', 'no se da por fallida');
+  assert.equal(f.recover().length, 1);
+  assert.equal(await recoverDeadRuns(f.ctx as any), 0, 'una sola vez');
+  assert.deepEqual(await f.invokeRecover(), {runId: f.first.id, resumed: true});
+  const runs = f.runs();
+  assert.equal(runs.length, 1, 'la misma run, sin otra nueva');
+  assert.equal(runs[0].state, 'running'); assert.notEqual(runs[0].sessionRef, f.first.sessionRef);
+  const created = f.state().created as {worktree: string; command: string}[];
+  assert.equal(created.length, 1); assert.equal(created[0].worktree, `path:${f.tree().path}`);
+  assert.match(created[0].command, new RegExp(`--resume ${f.first.metadata.sessionId}`));
+  assert.deepEqual(listEvents(f.db, 0).filter(e => e.type === 'worker.session_resumed').map(e => (e.payload as any).runId), [f.first.id]);
+  assert.ok(f.db.prepare("select 1 from commands where type='worker.poll' and json_extract(payload,'$.runId')=?").get(f.first.id));
+});
+
+test('si no se puede retomar la conversación, la run falla con terminal_handle_stale y se relanza en el mismo worktree con nota', async t => {
+  const f = await rebooted(t);
+  // sin conversación conocida no hay nada que retomar: el camino de antes
+  f.db.prepare("update runs set metadata=json_remove(metadata,'$.sessionId') where id=?").run(f.first.id);
   assert.equal(await recoverDeadRuns(f.ctx as any), 1);
   const [old] = f.runs();
   assert.equal(old.state, 'failed'); assert.equal(old.summary, 'terminal_handle_stale');
@@ -51,6 +71,7 @@ test('una run running cuyo terminal ya no existe pasa a failed y se relanza en e
 
 test('el relanzamiento de una pesada espera RAM como cualquier arranque pesado', async t => {
   const f = await rebooted(t, 'animacion', {freeGb: 3, editors: 0});
+  f.db.prepare("update runs set metadata=json_remove(metadata,'$.sessionId') where id=?").run(f.first.id);
   await recoverDeadRuns(f.ctx as any);
   assert.deepEqual(await f.invokeRecover(), {deferred: true, reason: '3 GB libres, hacen falta 6'});
   assert.equal(f.runs().length, 1);
@@ -71,7 +92,9 @@ test('el runner lo hace solo en su primera pasada, sin esperar a ninguna gracia'
   const { startRunner } = await import('../../service/src/runner.ts');
   const stop = startRunner(f.db, f.handlers, {schedulerIntervalMs: 50, intervalMs: 20, context: f.ctx});
   t.after(async () => { stop(); await stop.drained; });
-  for (const end = Date.now() + 15_000; Date.now() < end && f.runs().length < 2;) await new Promise(r => setTimeout(r, 50));
-  assert.equal(f.runs()[0].summary, 'terminal_handle_stale');
-  assert.equal(f.runs()[1]?.metadata.recoveredFrom, f.first.id);
+  const resumed = () => listEvents(f.db, 0).some(e => e.type === 'worker.session_resumed');
+  for (const end = Date.now() + 15_000; Date.now() < end && !resumed();) await new Promise(r => setTimeout(r, 50));
+  assert.ok(resumed(), 'retoma la conversación');
+  assert.equal(f.runs()[0].state, 'running');
+  assert.notEqual(f.runs()[0].sessionRef, f.first.sessionRef);
 });

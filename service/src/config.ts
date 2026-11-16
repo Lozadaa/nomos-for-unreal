@@ -5,7 +5,8 @@ import { homedir } from 'node:os';
 export type WorkerProvider = 'codex' | 'claude' | 'opencode';
 /** `umgRetries`: fallos umg seguidos sin mejora medible antes de parar en una Decisión (docs/x10/umg-bucles.md). */
 /** `arte`: pasadas del juez de arte por tarea visible (2; 0 lo apaga); no gastan `corrections`. */
-export type Limits = {corrections: number; umgRetries: number; arte: number; silentWarnMinutes?: number; silentActMinutes?: number};
+/** `taskMinutes` (menos vueltas): minutos de implementación sin entregar tras los que Nomos pide «entrega ya» (90; al doble, Decisión). */
+export type Limits = {corrections: number; umgRetries: number; arte: number; silentWarnMinutes?: number; silentActMinutes?: number; taskMinutes?: number};
 export type WorkerModel = 'sonnet' | 'opus' | 'haiku';
 const models=['sonnet','opus','haiku'];
 /** Tiempo muerto: cupo aparte para revisores y QA, que no compiten con los implementadores por `claude`. */
@@ -86,6 +87,9 @@ export const limits = (config: SchedulerConfig): Limits => {
 /** Jam 2026-11-10: minutos sin señal de vida (salida, transcripción o archivos del árbol) para avisar y para reenviar. */
 export const silentMinutes = (config: SchedulerConfig) =>
   ({warn: config.limits?.silentWarnMinutes ?? 10, act: config.limits?.silentActMinutes ?? 20});
+/** Menos vueltas: minutos previstos de implementación; los de la tarea (`planned_minutes`, si la base los tiene) mandan. */
+export const taskMinutes = (config: SchedulerConfig, planned?: unknown) =>
+  Number.isSafeInteger(planned) && Number(planned) > 0 ? Number(planned) : config.limits?.taskMinutes || 90;
 /** Hito 30: brain.py de Second Brain en `SECOND_BRAIN_ROOT` o en `~/Documents/SecondBrain`; sin él, null y la memoria queda apagada. */
 export function defaultMemoryCommand(env: NodeJS.ProcessEnv = process.env): string[] | null {
   const home = env.USERPROFILE || env.HOME || homedir();
@@ -115,7 +119,7 @@ export function readConfig(dataDir:string): SchedulerConfig & {criticalSystems?:
       || Object.entries(config.models).some(([k,v])=>!modelRoles.includes(k) || !models.includes(v as string)))) throw new Error();
     if(config.opencodeModel!==undefined && !isOpencodeModel(config.opencodeModel)) throw new Error();
     if(config.limits!==undefined && (!config.limits || typeof config.limits!=='object' || Array.isArray(config.limits)
-      || Object.entries(config.limits).some(([k,v])=>!['corrections','umgRetries','arte','silentWarnMinutes','silentActMinutes'].includes(k) || !count(v)))) throw new Error();
+      || Object.entries(config.limits).some(([k,v])=>!['corrections','umgRetries','arte','silentWarnMinutes','silentActMinutes','taskMinutes'].includes(k) || !count(v)))) throw new Error();
     if(config.orca!==undefined && (!config.orca || typeof config.orca!=='object' || Array.isArray(config.orca)
       || Object.entries(config.orca).some(([k,v])=>!['graceMinutes','maxWorkerMinutes','createTimeoutMs'].includes(k) || typeof v!=='number'
         || (k==='createTimeoutMs' ? !(v>0 && v<=3_600_000) : !(v>=0 && v<=24*60) || k==='maxWorkerMinutes' && v<=0)))) throw new Error();

@@ -13,6 +13,10 @@ import { moveTask, requireTask } from './repo/tasks.ts';
 import { resumePolicyCommand } from './commands.ts';
 import { afterApproval } from './handlers/review-finish.ts';
 import { requestIntegration } from './routes/task-closing.ts';
+import { enqueue } from './commands.ts';
+import { readConfig, taskMinutes } from './config.ts';
+import { entregaImplicita } from './handlers/worker-deliver.ts';
+import { deliverImplicitly } from './handlers/worker-poll.ts';
 
 /** Estados en los que el servicio (o el director) siempre tiene un paso siguiente encolado o en marcha. */
 const active = ['implementando', 'revisando', 'probando', 'integrando', 'cerrando'];
@@ -99,14 +103,15 @@ function correctionsStep(ctx: WorkerContext, d: Decision): void {
 /** El paso de la opción recomendada, una vez por Decisión resuelta con ella. */
 async function runChosenSteps(ctx: WorkerContext): Promise<void> {
   const {db} = ctx;
-  const chosen = db.prepare(`select * from decisions d where state='resolved' and chosen_option_id in ('pedir_revision','leer_terminal','integrar','review','aceptar')
+  const chosen = db.prepare(`select * from decisions d where state='resolved' and chosen_option_id in ('pedir_revision','leer_terminal','integrar','review','aceptar','aceptar_lo_que_hay')
     and not exists (select 1 from events where type='stall.step_done' and json_extract(payload,'$.decisionId')=d.id)`).all().map(r => decode<Decision>(r))
     // «Revisar» y «Aceptar» solo son pasos en la Decisión del máximo de correcciones
     .filter(d => !['review', 'aceptar'].includes(d.chosenOptionId!) || d.evidence[0]?.kind === 'gate:corrections');
   for (const d of chosen) {
     const ref = d.evidence.find(e => e.kind === 'paso')?.ref ?? '';
     try {
-      if (d.chosenOptionId === 'review' || d.chosenOptionId === 'aceptar') correctionsStep(ctx, d);
+      if (d.chosenOptionId === 'aceptar_lo_que_hay') await acceptWhatThereIs(ctx, d);
+      else if (d.chosenOptionId === 'review' || d.chosenOptionId === 'aceptar') correctionsStep(ctx, d);
       else if (d.chosenOptionId === 'integrar') requestIntegration(db, d.taskId);
       else if (d.chosenOptionId === 'pedir_revision') {
         const commandId = await requestReview(db, ctx.dataDir, ctx.git, d.taskId);
@@ -125,10 +130,57 @@ async function runChosenSteps(ctx: WorkerContext): Promise<void> {
   }
 }
 
+export const deliverNowText = 'Entrega ya lo que tengas, sin pulir capturas ni documentos, y anota lo que falta en tu docs/hecho. '
+  + 'Commitea y termina con NOMOS_DONE.';
+const workerProviders = ['claude', 'codex', 'opencode'];
+/** Desde cuándo implementa sin entregar: el primer mensaje tras su última entrega, o el arranque de la run. */
+function implementingSince(db: DatabaseSync, run: Run): string {
+  const finished = db.prepare(`select max(created_at) at from events where type='run.finished' and json_extract(payload,'$.runId')=?`).get(run.id)?.at as string | null;
+  if (!finished) return run.startedAt;
+  const sent = db.prepare(`select min(created_at) at from events where type='worker.message_sent' and json_extract(payload,'$.runId')=? and created_at>?`)
+    .get(run.id, finished)?.at as string | null;
+  return sent ?? run.startedAt;
+}
+/**
+ * Menos vueltas (Richard, 2026-11-13: «no podemos tener 3 h en una tarea»): a los minutos previstos (`limits.taskMinutes`,
+ * 90, o los de la tarea) implementando sin entregar, Nomos le pide una vez «entrega ya lo que tengas»; al doble, Decisión
+ * con «Aceptar lo que hay» primero. Nunca descarta nada: aceptar da por entregado lo commiteado.
+ */
+export function sweepDeadlines(ctx: WorkerContext, now = Date.now()): void {
+  const {db} = ctx, config = readConfig(ctx.dataDir);
+  for (const run of filtered<Run>(db, 'runs').filter(r => r.state === 'running' && r.role !== 'revisor' && workerProviders.includes(r.provider))) {
+    const task = requireTask(db, run.taskId);
+    if (task.state !== 'implementando') continue;
+    const since = implementingSince(db, run), planned = taskMinutes(config, (task as {plannedMinutes?: unknown}).plannedMinutes);
+    const minutes = Math.floor((now - Date.parse(since)) / 60_000), key = `${run.id}:${since}`;
+    if (minutes < planned) continue;
+    if (!db.prepare(`select 1 from commands where idempotency_key=?`).get(`plazo:${key}`)) {
+      enqueue(db, 'worker.send', {runId: run.id, text: deliverNowText, cierre: true}, `plazo:${key}`);
+      appendEvent(db, 'task.deadline', null, {taskId: task.id, runId: run.id, minutes, planned});
+    }
+    if (minutes < 2 * planned || task.decisionId || db.prepare(`select 1 from decisions d where task_id=? and exists(select 1 from json_each(d.evidence)
+      where json_extract(value,'$.kind')='plazo' and json_extract(value,'$.ref')=?)`).get(task.id, key)) continue;
+    openDecision(db, {taskId: task.id, reason: `${minutes} min implementando sin entregar (previstos ${planned})`,
+      evidence: [{kind: 'plazo', ref: key}],
+      options: [{id: 'aceptar_lo_que_hay', label: 'Aceptar lo que hay', recommended: true,
+        description: 'Dar por entregado lo commiteado (si hay commits nuevos y el árbol está limpio) y pasar a revisión; si no, se le vuelve a pedir que entregue'},
+        {id: 'seguir', label: 'Dejarle seguir', description: 'No hacer nada: el worker sigue con su tarea'}]});
+  }
+}
+/** «Aceptar lo que hay»: entrega implícita si la rama lo permite; si no, otra petición de entrega. */
+async function acceptWhatThereIs(ctx: WorkerContext, d: Decision): Promise<void> {
+  const runId = d.evidence.find(e => e.kind === 'plazo')?.ref.split(':')[0];
+  if (!runId) throw new Error('sin la run del plazo');
+  const run = requireRun(ctx.db, runId), implicit = entregaImplicita(ctx.db, run.id);
+  if (run.state === 'running' && implicit.entrega) { await deliverImplicitly(ctx, run, implicit); return; }
+  enqueue(ctx.db, 'worker.send', {runId: run.id, text: deliverNowText, cierre: true}, `plazo.decision:${d.id}`);
+}
+
 /** Una pasada (cada 5 s, con el planificador): ejecuta lo elegido y, por atasco, pide la revisión sola, espera o abre una Decisión. */
 export async function sweepStalls(ctx: WorkerContext, now = Date.now()): Promise<number> {
   const {db} = ctx;
   await runChosenSteps(ctx);
+  try { sweepDeadlines(ctx, now); } catch { /* sin plazo la pasada sigue */ }
   const stalls = stalledTasks(db, now);
   for (const s of stalls) {
     const step = await nextStep(ctx, s);
