@@ -53,6 +53,12 @@ export interface Task {
   startedAt?: string | null
   /** Qué hace ahora, en una frase de persona (lo calcula el servicio). */
   ahora?: string
+  /** Fecha del cierre (el `task.moved` a `done`); solo en las hechas. Las cifras por día salen de aquí, no de `updatedAt`. */
+  closedAt?: string | null
+  /** Por qué está atascada, en una frase de persona (lo calcula el servicio); el texto interno queda en `blockedReason`. */
+  motivo?: string | null
+  /** Usuario de GitHub de quien la lleva (lo resuelve el servicio). */
+  ownerGithub?: string | null
 }
 
 export interface Decision {

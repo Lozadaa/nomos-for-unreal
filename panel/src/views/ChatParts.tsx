@@ -72,7 +72,7 @@ export function CreatedCards({ links, tasks }: { links: ChatMessage['links']; ta
           const what = link.kind === 'decision' ? 'Decision opened' : link.kind === 'correction' ? 'Fix sent' : null
           return (
             <li key={`${link.kind}-${link.taskId}-${i}`} className="animate-in duration-(--k-dur-standard) ease-k fade-in slide-in-from-bottom-1 motion-reduce:animate-none">
-              <Link to={link.kind === 'decision' ? '/decisiones' : `/?tarea=${encodeURIComponent(link.taskId)}`}
+              <Link to={link.kind === 'decision' ? '/decisiones' : `?tarea=${encodeURIComponent(link.taskId)}`}
                 className="flex items-center gap-3 rounded-lg border border-subtle bg-card px-3 py-2 text-sm transition-colors duration-(--k-dur-micro) hover:border-strong">
                 {task && <span aria-hidden className="inline-flex"><Glyph kind="area" value={task.area} /></span>}
                 <span className="flex min-w-0 flex-col">

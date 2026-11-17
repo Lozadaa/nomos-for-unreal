@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useEffect, useRef } from 'react'
 import * as d3 from 'd3'
 import { Avatar } from '@/components/Avatar'
@@ -26,16 +27,17 @@ function Barra({ fila, max }: { fila: MarchaPersona; max: number }) {
 }
 
 /** En marcha ahora por persona: una barra apilada cada una y, debajo, la tarea más antigua señalada. */
-export function EnMarchaPorPersona({ filas, masAntigua }: { filas: MarchaPersona[]; masAntigua?: string | null }) {
+export function EnMarchaPorPersona({ filas, masAntigua, pie }: { filas: MarchaPersona[]; masAntigua?: string | null
+  /** La frase de la más antigua con su enlace: va fuera del gráfico (dentro de role=img un enlace no se alcanza). */ pie?: ReactNode }) {
   const max = d3.max(filas, (f) => f.implementando + f.revisando + f.esperaDecision) ?? 0
   const resumen = filas.map((f) => `${f.nombre}: ${f.implementando} implementando, ${f.revisando} en revisión, ${f.esperaDecision} esperan tu decisión`).join('. ')
-  return <div className="flex flex-col gap-2.5" role="img" aria-label={filas.length ? `${resumen}.${masAntigua ? ` ${masAntigua}` : ''}` : 'Nadie tiene tareas en marcha.'}>
+  return <><div className="flex flex-col gap-2.5" role="img" aria-label={filas.length ? `${resumen}.${masAntigua ? ` ${masAntigua}` : ''}` : 'Nadie tiene tareas en marcha.'}>
     {filas.map((f) => <div key={f.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
       <Avatar nombre={f.nombre} github={f.github} />
       <Barra fila={f} max={max} />
       <span className="num dim text-xs">{f.implementando + f.revisando + f.esperaDecision} tareas</span>
     </div>)}
     {!filas.length && <p className="dim text-[13px]">Nadie tiene tareas en marcha.</p>}
-    {masAntigua && <p className="dim text-[13px]">{masAntigua}</p>}
-  </div>
+    {masAntigua && !pie && <p className="dim text-[13px]">{masAntigua}</p>}
+  </div>{pie && <p className="dim text-[13px]">{pie}</p>}</>
 }

@@ -1,4 +1,5 @@
 import type { Area, Task } from '@/lib/tasks'
+import { duracion, sinIso } from '@/lib/time'
 import type { Peer, PeerTask, Team } from '@/views/Equipo'
 
 /** Lo que el product owner lee de cada tarea, sin nombres internos. */
@@ -13,15 +14,16 @@ export type Haciendo = { taskId: string; titulo: string; ahora: string }
 
 export interface Persona { id: string; nombre: string; github?: string | null; frente?: string; yo: boolean
   /** ISO de su última señal (tarjeta de equipo); sin dato, null. */ visto: string | null
-  /** Lo que da el servicio; un Nomos viejo no lo manda y entonces se calcula con `visto`. */ estado?: Estado; haciendo?: Haciendo[] }
+  /** Lo que da el servicio; un Nomos viejo no lo manda y entonces se calcula con `visto`. */ estado?: Estado; haciendo?: Haciendo[]
+  /** Su planificador está en pausa: «En pausa», nunca «Trabajando». */ pausado?: boolean }
 
 /** Tú primero y después el resto del equipo; sin equipo, una sola persona. */
 export function personas(team?: Team | null): Persona[] {
   const me = team?.me
-  const yo: Persona = me ? { id: me.id, nombre: me.name, github: me.github, frente: me.frente, yo: true, visto: null, estado: me.estado, haciendo: me.haciendo }
+  const yo: Persona = me ? { id: me.id, nombre: me.name, github: me.github, frente: me.frente, yo: true, visto: null, estado: me.estado, haciendo: me.haciendo, pausado: me.pausado }
     : { id: 'yo', nombre: 'Tú', yo: true, visto: null }
   return [yo, ...(team?.peers ?? []).map((p: Peer) => ({ id: p.id, nombre: p.name, github: p.github, frente: p.frente, yo: false, visto: p.updatedAt ?? null,
-    estado: p.estado, haciendo: p.haciendo }))]
+    estado: p.estado, haciendo: p.haciendo, pausado: p.pausado }))]
 }
 
 const hace = (iso: string, now: number) => {
@@ -36,10 +38,12 @@ export const estadoTexto: Record<Estado, string> = { trabajando: 'Trabajando', c
  * El `estado` del servicio manda (trabajando, conectado o ausente). Sin él: tú estás aquí y los demás, «Trabajando» si su
  * ficha se movió hace menos de 2 minutos; si no, «Visto hace N minutos».
  */
-export function presencia(p: Persona, now = Date.now()): { estado: Estado; trabajando: boolean; texto: string } {
+export function presencia(p: Persona, now = Date.now()): { estado: Estado; trabajando: boolean; texto: string; chip: string } {
   const estado: Estado = p.estado ?? (p.yo || p.visto && now - Date.parse(p.visto) < 2 * 60_000 ? 'trabajando' : 'ausente')
   const texto = estado === 'ausente' ? (p.visto ? hace(p.visto, now) : p.estado ? 'Ausente' : 'Sin señal todavía') : estadoTexto[estado]
-  return { estado, trabajando: estado === 'trabajando', texto }
+  // el chip de su tarjeta: «En pausa» manda (Elsefall: decía «Trabajando» con el planificador parado y nada corriendo)
+  const chip = p.pausado && estado !== 'ausente' ? 'En pausa' : texto
+  return { estado: p.pausado && estado === 'trabajando' ? 'conectado' : estado, trabajando: !p.pausado && estado === 'trabajando', texto: chip, chip }
 }
 
 export type ClaseEstado = 'e-run' | 'e-rev' | 'e-toca' | 'e-cola' | 'e-ok' | 'e-mal'
@@ -47,6 +51,8 @@ export interface Fila {
   id: string; titulo: string; ahora: string; categoria: string; estado: { clase: ClaseEstado; texto: string }
   prioridad: number | null; dueno: Persona; minutos: number | null; previstos: number | null
   creada: string; abierta: boolean; que: string; task?: Task; ajena?: PeerTask
+  /** Atascada: por qué, en una frase («No pudo preparar su copia de trabajo»); si no, null. */
+  motivo: string | null
 }
 
 /** Estado de persona: lo que espera tu decisión primero; después atascos; después la etapa. */
@@ -78,16 +84,17 @@ export function filas(tasks: Task[], team: Team | null | undefined, esperan: Rea
   const gente = personas(team)
   const yo = gente[0]
   const propias = tasks.filter((t) => !t.id.startsWith('tmp-')).map((t): Fila => {
-    const minutos = t.startedAt ? minutosEntre(t.startedAt, t.state === 'done' ? Date.parse(t.updatedAt) : now) : null
+    const minutos = t.startedAt ? minutosEntre(t.startedAt, t.state === 'done' ? Date.parse(t.closedAt ?? t.updatedAt) : now) : null
     return {
-      id: t.id, titulo: t.title, ahora: t.ahora ?? '', categoria: categoria[t.area] ?? t.area, estado: estadoDe(t, esperan.has(t.id)),
+      id: t.id, titulo: t.title, ahora: sinIso(t.ahora ?? '', now), categoria: categoria[t.area] ?? t.area, estado: estadoDe(t, esperan.has(t.id)),
       prioridad: t.priority ? t.priority : null, dueno: yo, minutos, previstos: t.plannedMinutes ?? null,
       creada: t.createdAt, abierta: t.state !== 'done', que: queSePidio(t.spec), task: t,
+      motivo: t.blockedReason && !t.decisionId ? t.motivo ?? 'Se quedó parada' : null,
     }
   })
   const ajenas = (team?.peers ?? []).flatMap((p) => p.tasks.map((t): Fila => ({
-    id: `${p.id}:${t.id}`, titulo: t.title, ahora: t.ahora ?? '', categoria: categoria[t.area as Area] ?? t.area, estado: estadoDe(t, false),
-    prioridad: null, dueno: gente.find((g) => g.id === p.id)!, minutos: null, previstos: null, creada: '', abierta: t.state !== 'done', que: '', ajena: t,
+    id: `${p.id}:${t.id}`, titulo: t.title, ahora: sinIso(t.ahora ?? '', now), categoria: categoria[t.area as Area] ?? t.area, estado: estadoDe(t, false),
+    prioridad: null, dueno: { ...gente.find((g) => g.id === p.id)!, github: t.ownerGithub ?? p.github }, minutos: null, previstos: null, creada: '', abierta: t.state !== 'done', que: '', ajena: t, motivo: null,
   })))
   return [...propias, ...ajenas]
 }
@@ -104,11 +111,16 @@ export function niveles(lista: Fila[]): Map<number, 1 | 2 | 3> {
   return new Map(distintas.map((p, i) => [p, Math.min(3, i + 1) as 1 | 2 | 3]))
 }
 
-/** «40 de 90 min», «130 de 90 min» (pasada) o «40 min» (sin previsión); la barra en proporción. */
+/**
+ * «40 de 90 min», «130 de 90 min» (pasada) o, pasadas tres horas, «26 h» (la barra y el color dicen que se pasó);
+ * sin previsión, «40 min», «2 h 10 min», «3 días». La barra en proporción.
+ */
 export function tiempo(f: Pick<Fila, 'minutos' | 'previstos'>): { texto: string; largo: string; pasa: boolean; pct: number } {
   const min = f.minutos ?? 0
-  if (!f.previstos) return { texto: `${min} min`, largo: `${min} minutos, sin tiempo previsto`, pasa: false, pct: 0 }
-  return { texto: `${min} de ${f.previstos} min`, largo: `${min} de ${f.previstos} minutos previstos`, pasa: min > f.previstos, pct: Math.min(100, (min / f.previstos) * 100) }
+  if (!f.previstos) return { texto: duracion(min), largo: `${duracion(min)}, sin tiempo previsto`, pasa: false, pct: 0 }
+  const corto = min < 180
+  return { texto: corto ? `${min} de ${f.previstos} min` : duracion(min), largo: corto ? `${min} de ${f.previstos} minutos previstos` : `${duracion(min)} de ${duracion(f.previstos)} previstos`,
+    pasa: min > f.previstos, pct: Math.min(100, (min / f.previstos) * 100) }
 }
 
 /** Filtro del buscador: título, qué se pidió, frase de ahora, categoría e identificador. */

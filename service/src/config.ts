@@ -164,6 +164,8 @@ export function readConfig(dataDir:string): SchedulerConfig & {criticalSystems?:
       : ['name','frente','branch','github'].includes(k) ? typeof v!=='string' || !v.trim()
       : k==='invitados' ? !Array.isArray(v) || v.some((i:unknown)=>!object(i) || typeof (i as {github?:unknown}).github!=='string')
       : k==='fuera' ? !Array.isArray(v) || v.some((i:unknown)=>typeof i!=='string')
+      // ajustes post-Elsefall: nombre → usuario de GitHub de quien no lo trae en su ficha (`nomos team github <nombre> <usuario>`)
+      : k==='personas' ? !object(v) || Object.values(v as object).some((u:unknown)=>typeof u!=='string' || !/^[a-z\d](?:[a-z\d-]{0,38})$/i.test(u))
       : k!=='pullSeconds' || typeof v!=='number' || !(v>=10 && v<=3600)))) throw new Error();
     if(config.github!==undefined && (!object(config.github) || Object.entries(config.github).some(([k,v])=>k==='enabled' ? typeof v!=='boolean'
       : k!=='pollSeconds' || typeof v!=='number' || !(v>=5 && v<=3600)))) throw new Error();

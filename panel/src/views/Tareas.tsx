@@ -8,7 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useNow } from '@/hooks/time'
 import { useResource } from '@/hooks/useResource'
-import { coincide, filas, niveles, ordenar, personas, presencia, type Fila } from '@/lib/filas'
+import { coincide, filas, niveles, ordenar, personas, presencia, type Fila, type Persona } from '@/lib/filas'
+import { usePistaTarea, useTareaAbierta, type PistaTarea } from '@/hooks/useTareaAbierta'
 import { useStore } from '@/store'
 import type { Team } from './Equipo'
 import { useLatestCaptures } from './Produccion'
@@ -27,27 +28,22 @@ export function useFilas() {
   const lista = useMemo(() => ordenar(filas(tasks, team.data, esperan, now)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [tasks, team.data, clave, now])
-  return { lista, nivel: niveles(lista.filter((f) => f.abierta)), gente: personas(team.data), toca, team: team.data }
+  const loaded = useStore((s) => s.loaded)
+  return { lista, nivel: niveles(lista.filter((f) => f.abierta)), gente: personas(team.data), toca, team: team.data, cargando: !loaded || team.loading }
 }
 
-/** Abrir una tarea (modal), moverla delante de otra y sus acciones: lo comparten Tareas, Inicio y Equipo. */
-export function useTareaAbierta(lista: Fila[], nivel: Map<number, 1 | 2 | 3>) {
-  const [params, setParams] = useSearchParams()
-  const thumbs = useLatestCaptures()
-  const [corregir, setCorregir] = useState(false)
+/**
+ * Abrir una fila (en el modal único de Layout), moverla delante de otra y sus acciones de clic derecho: lo comparten
+ * Tareas, Inicio y Equipo. `modales` es solo el «¿Delante de cuál va?».
+ */
+export function useAccionesFila(lista: Fila[], nivel: Map<number, 1 | 2 | 3>) {
+  const [, abrirId] = useTareaAbierta()
   const [moviendo, setMoviendo] = useState<Fila | null>(null)
-  const id = params.get('tarea')
-  const abierta = id ? lista.find((f) => f.id === id) ?? null : null
-  const abrir = (f: Fila, conCorreccion = false) => {
-    setCorregir(conCorreccion)
-    const next = new URLSearchParams(params); next.set('tarea', f.id); setParams(next)
-  }
-  const cerrar = () => { const next = new URLSearchParams(params); next.delete('tarea'); setParams(next) }
+  const abrir = (f: Fila, corregir = false) => abrirId(f.id, { corregir, titulo: f.titulo, hecha: !f.abierta })
   const a = acciones(lista)
   const entradas = (f: Fila) => entradasTarea(f, a, abrir, setMoviendo)
   const nivelDe = (f: Fila) => (f.prioridad === null ? null : nivel.get(f.prioridad) ?? null)
   const modales = <>
-    {abierta && <TareaModal fila={abierta} nivel={nivelDe(abierta)} captura={thumbs.get(abierta.id)} corregir={corregir} acciones={a} onClose={cerrar} />}
     {moviendo && <Dialog open onOpenChange={(o) => { if (!o) setMoviendo(null) }}>
       <DialogContent className="dlg-po" showCloseButton={false}>
         <div className="cu">
@@ -65,6 +61,32 @@ export function useTareaAbierta(lista: Fila[], nivel: Map<number, 1 | 2 | 3>) {
   return { abrir, entradas, nivelDe, modales }
 }
 
+/** Una tarea que no está en la lista (de otra persona, o ya fuera de su ficha): solo lectura, con lo que dejó el enlace. */
+function filaDesconocida(id: string, pista: PistaTarea, gente: Persona[]): Fila {
+  const dueno = gente.find((g) => !g.yo && id.startsWith(`${g.id}:`)) ?? { id: '?', nombre: 'Otra persona', yo: false, visto: null }
+  const raw = id.slice(dueno.id === '?' ? 0 : dueno.id.length + 1)
+  return { id, titulo: pista.titulo ?? raw, ahora: '', categoria: '', estado: pista.hecha ? { clase: 'e-ok', texto: 'Hecha' } : { clase: 'e-cola', texto: 'Sin más datos' },
+    prioridad: null, dueno, minutos: null, previstos: null, creada: '', abierta: !pista.hecha, que: '', motivo: null,
+    ajena: { id: raw, title: pista.titulo ?? raw, state: pista.hecha ? 'done' : 'pendiente', area: '' } }
+}
+
+/** El modal de la tarea abierta (`?tarea=`), montado una sola vez en Layout: se abre desde cualquier sección. */
+export function TareaGlobal() {
+  const [id] = useTareaAbierta()
+  return id ? <TareaGlobalAbierta id={id} /> : null
+}
+function TareaGlobalAbierta({ id }: { id: string }) {
+  const { lista, nivel, gente, team, cargando } = useFilas()
+  const [, , cerrar] = useTareaAbierta()
+  const pista = usePistaTarea()
+  const [params] = useSearchParams()
+  const thumbs = useLatestCaptures()
+  const fila = lista.find((f) => f.id === id) ?? (cargando || (id.includes(':') && !team) ? null : filaDesconocida(id, pista, gente))
+  if (!fila) return null
+  const nv = fila.prioridad === null ? null : nivel.get(fila.prioridad) ?? null
+  return <TareaModal key={fila.id} fila={fila} nivel={nv} captura={thumbs.get(fila.id)} corregir={params.get('corregir') === '1'} acciones={acciones(lista)} lista={lista} onClose={cerrar} />
+}
+
 /**
  * Tareas: todas en texto, por prioridad, con la cara de quien la lleva, lo que hace ahora y cuánto lleva de lo previsto.
  * «Te toca a ti» reúne lo que espera tu decisión. Clic abre la tarea en un modal; clic derecho, sus acciones.
@@ -75,7 +97,7 @@ export function Tareas() {
   const navigate = useNavigate()
   const [quien, setQuien] = useState<string | null>(null)
   const [q, setQ] = useState('')
-  const { abrir, entradas, nivelDe, modales } = useTareaAbierta(lista, nivel)
+  const { abrir, entradas, nivelDe, modales } = useAccionesFila(lista, nivel)
   const now = useNow(60_000)
   const pestana = params.get('ver') === 'toca' ? 'toca' : 'todas'
   const visibles = lista.filter((f) => (q.trim() ? coincide(f, q) : f.abierta) && (!quien || f.dueno.id === quien))

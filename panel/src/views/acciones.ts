@@ -17,6 +17,8 @@ export interface AccionesTarea {
   parar: (f: Fila) => void
   /** Pone `f` justo delante de `otra` en la cola. */
   moverAntes: (f: Fila, otra: Fila) => void
+  /** Atascada: la recuperación que ya existe (reintentar el cierre, reconciliar el worker) o, si no hay, pedírsela al director. */
+  reintentar: (f: Fila) => void
 }
 
 const ruta = (id: string, que: string) => `/tasks/${encodeURIComponent(id)}/${que}`
@@ -33,6 +35,13 @@ export function acciones(todas: Fila[]): AccionesTarea {
     },
     parar: (f) => void hacer(() => api(ruta(f.id, 'hold'), { method: 'POST', body: { reason: 'Parada desde el panel' } }), 'La tarea se detiene sin perder el trabajo'),
     moverAntes: (f, otra) => prioridad(f, (otra.prioridad ?? 0) + 1),
+    reintentar: (f) => {
+      const estado = f.task?.state ?? ''
+      void hacer(() => estado === 'cerrando' ? api(ruta(f.id, 'finalize'), { method: 'POST', body: {} })
+        : ['pendiente', 'preparada', 'implementando'].includes(estado) ? api(ruta(f.id, 'reconcile'), { method: 'POST', body: {} })
+          : api('/messages', { method: 'POST', body: { text: `Reintenta «${f.titulo}» (${f.id}): ${f.motivo ?? 'se quedó parada'}.` } }),
+      'Se vuelve a intentar')
+    },
   }
 }
 

@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router'
 import { Avatar } from '@/components/Avatar'
+import { EnlaceTarea } from '@/components/EnlaceTarea'
+import { cuando } from '@/lib/time'
 import { CabeceraTareas, FilaTarea } from '@/components/FilaTarea'
 import { CerradasPorDia } from '@/charts/CerradasPorDia'
 import { EnMarchaPorPersona } from '@/charts/EnMarchaPorPersona'
@@ -8,14 +10,15 @@ import { COLOR_PERSONA } from '@/charts/useAncho'
 import { useAuthedSrc } from '@/hooks/artifact'
 import { useNow } from '@/hooks/time'
 import { useResource } from '@/hooks/useResource'
-import { cerradasPorDia, enMarchaPorPersona, horaDeFin, type TareaCifra } from '@/lib/cifras'
+import { cerradasPorDia, cerradasPublicadas, diaClave, enMarchaPorPersona, horaDeFin, type TareaCifra } from '@/lib/cifras'
+import { BRAND } from '@/lib/brand'
 import { tiempo, type Persona } from '@/lib/filas'
 import type { Task } from '@/lib/tasks'
 import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import { useLatestCaptures } from './Produccion'
 import { TeToca } from './TeToca'
-import { useFilas, useTareaAbierta } from './Tareas'
+import { useAccionesFila, useFilas } from './Tareas'
 
 /** Lo que da `GET /proveedores` (service/src/routes/proveedores.ts). */
 export interface Proveedor { id: string; nombre: string; para: string; queda: number | null; total: number | null; unidad: string; renueva: string | null; apagado?: boolean }
@@ -51,11 +54,10 @@ function LineaProveedor({ p }: { p: Proveedor }) {
 function Hecho({ t, quien, captura }: { t: Task; quien: Persona; captura?: string }) {
   const src = useAuthedSrc(captura ?? null)
   const [rota, setRota] = useState(false)
-  const cuando = new Date(t.updatedAt)
   const con = !!src && !rota
   return <div className="hecho">
     {con && <img className="th" src={src} alt="" loading="lazy" onError={() => setRota(true)} />}
-    <div><b>{t.title}</b><small>{quien.nombre}, {mismoDia(cuando, new Date()) ? 'hoy' : cuando.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} a las {hora(cuando)}{con ? ', con captura' : ''}</small></div>
+    <div><EnlaceTarea id={t.id} titulo={t.title} hecha className="tt" /><small>{quien.nombre}, {cuando(t.closedAt)}{con ? ', con captura' : ''}</small></div>
     <Avatar nombre={quien.nombre} github={quien.github} />
   </div>
 }
@@ -74,31 +76,33 @@ function InicioVista() {
   const tasks = useStore((s) => s.tasks)
   const loaded = useStore((s) => s.loaded)
   const { lista, nivel, gente, toca, team } = useFilas()
-  const { abrir, entradas, nivelDe, modales } = useTareaAbierta(lista, nivel)
+  const { abrir, entradas, nivelDe, modales } = useAccionesFila(lista, nivel)
   const proveedores = useResource<Proveedor[]>('/proveedores')
   const thumbs = useLatestCaptures()
   const now = new Date(useNow(30_000))
   const yo = gente[0]
 
   const propias = tasks.filter((t) => !t.id.startsWith('tmp-'))
-  // las cifras cuentan también lo que el resto del equipo publica en su tarjeta (sus cerradas y sus abiertas)
+  // las abiertas del resto del equipo salen de su ficha; sus cerradas, de lo que publica cada día (`cerradasPorDia`)
   const cifras: TareaCifra[] = useMemo(() => [
     ...propias.map((t) => ({ ...t, persona: yo.id })),
-    ...(team?.peers ?? []).flatMap((p) => [
-      ...(p.done ?? []).map((d) => ({ state: 'done' as const, updatedAt: d.at, persona: p.id })),
-      ...p.tasks.map((t) => ({ state: t.state as Task['state'], updatedAt: '', persona: p.id })),
-    ]),
+    ...(team?.peers ?? []).flatMap((p) => p.tasks.map((t) => ({ state: t.state as Task['state'], persona: p.id }))),
   ], [propias, team, yo.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const { publicadas, sinDatos } = cerradasPublicadas(team)
   const marcha = lista.filter((f) => f.abierta && enMarcha.includes(f.task?.state ?? f.ajena?.state ?? ''))
   const cola = propias.filter((t) => t.state === 'pendiente' || t.state === 'preparada').length
-  const hoy = propias.filter((t) => t.state === 'done' && mismoDia(new Date(t.updatedAt), now)).length
-    + (team?.peers ?? []).reduce((n, p) => n + (p.done ?? []).filter((d) => mismoDia(new Date(d.at), now)).length, 0)
+  const cierre = (t: Task) => t.closedAt ?? ''
+  const hoy = propias.filter((t) => t.state === 'done' && !!t.closedAt && mismoDia(new Date(cierre(t)), now)).length
+    + Object.values(publicadas).reduce((n, serie) => n + (serie.find((d) => d.dia === diaClave(now))?.n ?? 0), 0)
   const fin = horaDeFin(propias, now)
-  const hechas = propias.filter((t) => t.state === 'done').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3)
-  const semana = cerradasPorDia(cifras, 7, now)
+  const hechas = propias.filter((t) => t.state === 'done').sort((a, b) => cierre(b).localeCompare(cierre(a))).slice(0, 3)
+  const semana = cerradasPorDia(cifras, 7, now, publicadas)
+  // quien no publica sus cifras (Nomos antiguo) no sale en el gráfico con ceros: sale en la leyenda «sin datos»
+  const conDatos = gente.filter((g) => !sinDatos.has(g.id))
   const porPersona = enMarchaPorPersona(cifras).map((f) => ({ ...f, ...(gente.find((g) => g.id === f.persona) ?? { nombre: f.persona }), id: f.persona }))
   const antigua = marcha.filter((f) => f.minutos !== null).sort((a, b) => (b.minutos ?? 0) - (a.minutos ?? 0))[0]
   const masAntigua = antigua ? `La más antigua es «${antigua.titulo}»: lleva ${tiempo(antigua).largo}.` : null
+  const pie = antigua ? <>La más antigua es «<EnlaceTarea id={antigua.id} titulo={antigua.titulo} />»: lleva {tiempo(antigua).largo}.</> : null
   const n = toca.items.length
 
   return <>
@@ -133,12 +137,13 @@ function InicioVista() {
       </section>
       <section className="panel" aria-label="Cerradas por día">
         <div className="sech"><h2>Cerradas por día</h2><span>última semana</span></div>
-        <CerradasPorDia datos={semana} gente={gente.map((g) => ({ id: g.id, nombre: g.nombre }))} />
-        <div className="ley">{gente.map((g, i) => <span key={g.id}><i style={{ background: COLOR_PERSONA[i % COLOR_PERSONA.length] }} />{g.nombre}</span>)}</div>
+        <CerradasPorDia datos={semana} gente={conDatos.map((g) => ({ id: g.id, nombre: g.nombre }))} />
+        <div className="ley">{conDatos.map((g, i) => <span key={g.id}><i style={{ background: COLOR_PERSONA[i % COLOR_PERSONA.length] }} />{g.nombre}</span>)}
+          {gente.filter((g) => sinDatos.has(g.id)).map((g) => <span key={g.id} className="dim">{g.nombre}: sin datos, su {BRAND.short} aún no los publica</span>)}</div>
       </section>
       <section className="panel" aria-label="En marcha por persona">
         <div className="sech"><h2>En marcha por persona</h2></div>
-        <EnMarchaPorPersona filas={porPersona} masAntigua={masAntigua} />
+        <EnMarchaPorPersona filas={porPersona} masAntigua={masAntigua} pie={pie} />
         <div className="ley"><span><i className="bg-run" />Implementando</span><span><i className="bg-rev" />En revisión</span><span><i className="bg-attn" />Espera decisión</span></div>
       </section>
       <section className="panel" aria-label="Proveedores">

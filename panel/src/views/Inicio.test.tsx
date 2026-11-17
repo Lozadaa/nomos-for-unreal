@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import type { Task } from '@/lib/tasks'
 
@@ -7,6 +8,8 @@ vi.mock('@/api', () => ({ token: 'tok', ApiError: class extends Error { status =
 import { api } from '@/api'
 import { refresh, resetStore } from '@/store'
 import { esperanTexto, Inicio, saludo } from './Inicio'
+import { diaClave } from '@/lib/cifras'
+import { TareaGlobal } from './Tareas'
 
 const ahora = Date.now()
 const hace = (min: number) => new Date(ahora - min * 60_000).toISOString()
@@ -21,14 +24,14 @@ const base = (path: string): unknown => {
   if (path === '/tasks') return [
     task('Salto', { startedAt: hace(40), plannedMinutes: 90, ahora: 'Compilando y comprobando' }),
     task('HUD', { state: 'preparada' }),
-    task('Estatua', { state: 'done', updatedAt: hace(1) }),
+    task('Estatua', { state: 'done', updatedAt: hace(1), closedAt: hace(1) }),
     task('Puerta', { state: 'revisando', startedAt: hace(130), plannedMinutes: 90 }),
     task('Personaje', { state: 'probando', decisionId: 'd1' }),
   ]
   if (path === '/decisions') return decisiones
   if (path === '/approvals') return { pending: 0, items: [], general: [] }
   if (path === '/team') return { me: { id: 'r', name: 'Richard', frente: 'interfaz' }, peers: [{ id: 'g', name: 'German', frente: 'personajes', updatedAt: hace(4), tasks: [], leases: [], build: null,
-    done: [{ id: 'x', title: 'Heavy y Light', summary: '', at: hace(2) }] }] }
+    done: [{ id: 'x', title: 'Heavy y Light', summary: '', at: hace(2) }], cerradasPorDia: [{ dia: diaClave(new Date(ahora - 2 * 60_000)), n: 1 }], cerradasTotal: 1 }] }
   if (path === '/proveedores') return proveedores
   if (path === '/artifacts' || path === '/messages' || path.startsWith('/runs')) return []
   throw new Error(`sin simular: ${path}`)
@@ -50,7 +53,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 const mount = async () => {
-  render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <Inicio /> }, { path: '/chat', element: <p>chat</p> }])} />)
+  render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <><Inicio /><TareaGlobal /></> }, { path: '/chat', element: <p>chat</p> }])} />)
   await act(async () => { await refresh() })
   await screen.findByText('Salto')
 }
@@ -76,9 +79,17 @@ describe('Inicio', () => {
     expect(resumen).toHaveTextContent('hora a la que termina lo abierto')
     cleanup(); resetStore()
     vi.mocked(api).mockImplementation(async (path: string) => (path === '/tasks' ? [task('Sin plan')] : base(path)) as never)
-    render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <Inicio /> }])} />)
+    render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <><Inicio /><TareaGlobal /></> }])} />)
     await act(async () => { await refresh() })
     expect(screen.getByLabelText('Resumen')).not.toHaveTextContent('hora a la que termina')
+  })
+
+  it('«cerradas hoy» cuenta por la fecha de cierre: una cerrada hace tres días y tocada hoy no suma', async () => {
+    vi.mocked(api).mockImplementation(async (path: string) => (path === '/tasks'
+      ? [task('Salto'), task('Vieja', { state: 'done', updatedAt: hace(1), closedAt: hace(3 * 24 * 60) })] : base(path)) as never)
+    await mount()
+    // la de German (publicada hoy) sí; la vieja, no
+    expect(screen.getByLabelText('Resumen')).toHaveTextContent('1cerradas hoy')
   })
 
   it('«Te toca a ti», tabla «En marcha», «Lo último hecho» y los dos gráficos con su conclusión', async () => {
@@ -89,12 +100,48 @@ describe('Inicio', () => {
     expect(within(marcha).getByText('Salto')).toBeInTheDocument()
     expect(within(marcha).getByText('130 de 90 min')).toHaveClass('pasa')
     expect(within(marcha).queryByText('HUD')).toBeNull()
-    expect(within(screen.getByRole('region', { name: 'Lo último hecho' })).getByText('Estatua')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Lo último hecho' })).getByRole('link', { name: 'Estatua' })).toHaveAttribute('href', '?tarea=Estatua')
     const cerradas = within(screen.getByRole('region', { name: 'Cerradas por día' })).getByRole('img')
     expect(cerradas.getAttribute('aria-label')).toMatch(/Richard 1, German 1\. Hoy: Richard 1, German 1\./)
     expect(cerradas.querySelectorAll('rect').length).toBe(14)
-    const porPersona = within(screen.getByRole('region', { name: 'En marcha por persona' })).getByRole('img', { name: /Richard: 1 implementando, 1 en revisión, 1 esperan tu decisión/ })
-    expect(porPersona).toHaveTextContent('La más antigua es «Puerta»: lleva 130 de 90 minutos previstos.')
+    const region = screen.getByRole('region', { name: 'En marcha por persona' })
+    within(region).getByRole('img', { name: /Richard: 1 implementando, 1 en revisión, 1 esperan tu decisión\. La más antigua es «Puerta»/ })
+    expect(region).toHaveTextContent('La más antigua es «Puerta»: lleva 130 de 90 minutos previstos.')
+    expect(within(region).getByRole('link', { name: 'Puerta' })).toHaveAttribute('href', '?tarea=Puerta')
+  })
+
+  it('cerradas por día: las de un compañero salen de lo que publica (no de sus cinco últimas); con una ficha vieja, «sin datos», no ceros', async () => {
+    const equipo = (german: object) => ({ me: { id: 'r', name: 'Richard', frente: 'interfaz' }, peers: [{ id: 'g', name: 'German', frente: 'personajes', updatedAt: hace(4), tasks: [], leases: [], build: null,
+      done: [{ id: 'x', title: 'Heavy y Light', summary: '', at: hace(2) }], ...german }] })
+    vi.mocked(api).mockImplementation(async (path: string) => (path === '/team' ? equipo({ cerradasPorDia: [{ dia: diaClave(new Date()), n: 23 }, { dia: diaClave(new Date(ahora - 86_400_000)), n: 31 }] }) : base(path)) as never)
+    await mount()
+    const region = screen.getByRole('region', { name: 'Cerradas por día' })
+    expect(within(region).getByRole('img').getAttribute('aria-label')).toMatch(/German 54\. Hoy: Richard 1, German 23\./)
+    expect(screen.getByLabelText('Resumen')).toHaveTextContent('24cerradas hoy')
+    cleanup(); resetStore()
+    vi.mocked(api).mockImplementation(async (path: string) => (path === '/team' ? equipo({}) : base(path)) as never)
+    await mount()
+    const vieja = screen.getByRole('region', { name: 'Cerradas por día' })
+    expect(within(vieja).getByRole('img').getAttribute('aria-label')).not.toMatch(/German/)
+    expect(vieja).toHaveTextContent('German: sin datos, su Nomos aún no los publica')
+    expect(screen.getByLabelText('Resumen')).toHaveTextContent('1cerradas hoy')
+  })
+
+  it('cada tarea nombrada es un enlace que abre su modal sin salir de Inicio; cerrar quita ?tarea', async () => {
+    let router!: ReturnType<typeof createMemoryRouter>
+    const montar = () => { router = createMemoryRouter([{ path: '/', element: <><Inicio /><TareaGlobal /></> }]); render(<RouterProvider router={router} />) }
+    montar()
+    await act(async () => { await refresh() })
+    // la carta de «Te toca a ti» nombra su tarea con enlace
+    expect(await within(screen.getByRole('region', { name: 'Te toca a ti' })).findByRole('link', { name: 'Personaje' })).toBeInTheDocument()
+    await userEvent.click(within(screen.getByRole('region', { name: 'Lo último hecho' })).getByRole('link', { name: 'Estatua' }))
+    expect(await screen.findByRole('dialog', { name: 'Estatua' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
+    expect(router.state.location.search).toBe('?tarea=Estatua')
+    // atrás del navegador lo cierra
+    await act(async () => { await router.navigate(-1) })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(router.state.location.search).toBe('')
   })
 
   it('proveedores: barra de lo que queda sobre el total, ámbar por debajo de un cuarto, «apagado» y «sin dato»', async () => {
@@ -110,10 +157,10 @@ describe('Inicio', () => {
   })
 
   it('?nueva=1 lleva al chat; ?tarea abre la tarea en un modal', async () => {
-    render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <Inicio /> }, { path: '/chat', element: <p>chat</p> }], { initialEntries: ['/?nueva=1'] })} />)
+    render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <><Inicio /><TareaGlobal /></> }, { path: '/chat', element: <p>chat</p> }], { initialEntries: ['/?nueva=1'] })} />)
     expect(await screen.findByText('chat')).toBeInTheDocument()
     cleanup()
-    render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <Inicio /> }], { initialEntries: ['/?tarea=Salto'] })} />)
+    render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <><Inicio /><TareaGlobal /></> }], { initialEntries: ['/?tarea=Salto'] })} />)
     await act(async () => { await refresh() })
     expect(await screen.findByRole('dialog', { name: 'Salto' })).toBeInTheDocument()
   })

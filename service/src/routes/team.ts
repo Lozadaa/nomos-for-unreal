@@ -1,10 +1,11 @@
 import { body, json } from '../http.ts';
 import { appendEvent } from '../store.ts';
 import { dirname } from 'node:path';
-import { behindCounts, listPeers, teamConfig, identity } from '../team.ts';
+import { behindCounts, listPeers, teamConfig, identity, usuarioGithub } from '../team.ts';
 import { text, type Context } from './context.ts';
-import { estado, haciendo, presenciaDe } from '../presencia.ts';
+import { estado, haciendo, pausado, presenciaDe } from '../presencia.ts';
 import { githubDe, personas, recadoPara, resolverPersona, tareaPara } from '../cli-equipo.ts';
+import { githubConfig } from '../github-sync.ts';
 
 /** Hito 29: `GET /team` (yo y los peers) y `POST /team/ask` (petición a otra persona; viaja en mi tarjeta). */
 export async function team({db, req, res, url, dataDir}: Context): Promise<boolean> {
@@ -14,9 +15,12 @@ export async function team({db, req, res, url, dataDir}: Context): Promise<boole
     const peers = listPeers(db), behind = config ? await behindCounts(dataDir!, dirname(dataDir!), peers) : {};
     // fase 1 post-jam: `estado` (trabajando, conectado, ausente) y `haciendo` por persona
     const now = new Date(), mine = haciendo(db);
-    json(res, 200, {me: config ? {id: identity(dataDir!).id, name: config.name, frente: config.frente, ...(config.github ? {github: config.github} : {}),
-      estado: estado(now.toISOString(), now, mine.length > 0), haciendo: mine} : null,
-      peers: peers.map(p => ({...p, behind: behind[p.id] ?? null, ...presenciaDe(p, now)}))});
+    // `github` resuelto (ficha, si no `team.personas`, si no null) y copiado en cada tarea como `ownerGithub`
+    // `github`: con la sincronización encendida, el panel crea tareas y recados por GitHub (POST /team/tareas y /team/recados)
+    json(res, 200, {github: !!dataDir && githubConfig(dataDir).enabled, me: config ? {id: identity(dataDir!).id, name: config.name, frente: config.frente, github: usuarioGithub(config, config.name, config.github),
+      estado: estado(now.toISOString(), now, mine.length > 0), haciendo: mine, pausado: pausado(db)} : null,
+      peers: peers.map(p => { const github = usuarioGithub(config, p.name, p.github);
+        return {...p, github, tasks: p.tasks.map(t => ({...t, ownerGithub: github})), behind: behind[p.id] ?? null, ...presenciaDe(p, now)}; })});
     return true;
   }
   // fase 1 post-jam: tarea para otra persona (issue asignado) y recado (comentario que la menciona)

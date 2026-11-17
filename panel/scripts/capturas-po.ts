@@ -2,10 +2,15 @@
 // No arranca ningún servicio de Nomos: un servidor local sirve panel/dist y responde la API con datos inventados; las
 // imágenes salen de la propia maqueta. Las fotos de GitHub se interceptan en el navegador (no sale nada a la red).
 //   npm run build && node scripts/capturas-po.ts [carpeta]   (por defecto docs/design/hecho)
+// GITHUB_REAL=1: deja pasar github.com y avatars.githubusercontent.com, tu ficha usa el usuario público `octocat`, el
+// servidor manda la misma Content-Security-Policy que el servicio y las capturas salen como `avatares-*` (solo Tareas).
 import { createServer, type ServerResponse } from 'node:http'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 import { chromium } from '@playwright/test'
+import { CSP } from '../../service/src/http.ts'
+
+const real = process.env.GITHUB_REAL === '1'
 
 const raiz = resolve(import.meta.dirname, '..'), dist = join(raiz, 'dist')
 const salida = resolve(process.argv[2] ?? join(raiz, '../docs/design/hecho'))
@@ -19,7 +24,11 @@ const imagen = (k: string) => Buffer.from(IMG[k].split(',')[1], 'base64')
 const ahora = Date.now(), min = (m: number) => new Date(ahora - m * 60_000).toISOString()
 const dia = (d: number, h = 12) => { const x = new Date(ahora); x.setDate(x.getDate() - d); x.setHours(h, 0, 0, 0); return x.toISOString() }
 const base = { spec: '', acceptance: [], blockedReason: null, decisionId: null, assigneeRole: null, assigneeProvider: null, parentTaskId: null, dependsOn: [], worktreeId: null, budgetId: null }
-const tarea = (id: string, title: string, over: Record<string, unknown>) => ({ ...base, id, title, createdAt: min(600), updatedAt: min(2), state: 'implementando', area: 'gameplay', ...over })
+// las hechas llevan closedAt (fecha del cierre, lo que da el servicio): las cifras por día salen de ahí
+const tarea = (id: string, title: string, over: Record<string, unknown>) => ({ ...base, id, title, createdAt: min(600), updatedAt: min(2), state: 'implementando', area: 'gameplay', ...over,
+  ...(over.state === 'done' ? { closedAt: over.updatedAt ?? min(2) } : {}) })
+// ELSEFALL=1: como lo vio Richard en Elsefall (cinco tareas en marcha suyas, una atascada de más de un día, una de German, planificador en pausa)
+const elsefall = process.env.ELSEFALL === '1'
 
 const HECHAS = ['El cofre temático suena al abrirse', 'La barra de vida parpadea al recibir daño', 'Las arañas saltan desde las paredes', 'El jefe cambia de fase al 50 %',
   'Los atajos del inventario funcionan con mando', 'El minimapa marca las escaleras', 'La extracción espera a los dos jugadores']
@@ -32,13 +41,22 @@ const tareas = [
   tarea('A110', 'Escaleras y posición', { priority: 1, plannedMinutes: 60, state: 'preparada', ahora: 'Espera turno', area: 'escenarios', spec: '## Qué\nEl piso que toca y cada jugador donde está.' }),
   tarea('H1', 'Del lobby a la partida sin mapa en blanco', { state: 'done', updatedAt: min(60), startedAt: min(140), plannedMinutes: 90 }),
   tarea('H2', 'Los rayos del colapso avisan antes de caer', { state: 'done', updatedAt: min(200), area: 'vfx' }),
+  ...(elsefall ? [
+    tarea('R109', 'R109 La cámara sigue al jugador al bajar escaleras', { startedAt: min(130), state: 'revisando', ahora: 'El revisor mira el trabajo', area: 'camara' }),
+    tarea('R112', 'R112 El minimapa marca las salidas', { startedAt: min(3000), state: 'integrando', ahora: 'Integrando en main', area: 'ui' }),
+    tarea('R117', 'R117 Sonido de los cofres temáticos', { startedAt: min(1568), blockedReason: 'orca: cli_error: git worktree add: Preparing worktree (new branch)', motivo: 'No pudo preparar su copia de trabajo', area: 'audio' }),
+  ] : []),
   ...[4, 6, 5, 7, 3, 2, 4].flatMap((n, i) => Array.from({ length: n }, (_, j) => tarea(`C${i}${j}`, HECHAS[(i * 7 + j) % HECHAS.length], { state: 'done', updatedAt: dia(6 - i, 9 + j) }))).slice(0, 29),
 ]
-const equipo = { me: { id: 'r', name: 'Richard', frente: 'Interfaz y mapa', github: 'richard-maqueta' }, peers: [{
-  id: 'g', name: 'German', frente: 'Personajes', present: true, updatedAt: min(1), github: 'german-maqueta', leases: [], build: null,
-  tasks: [{ id: 'R114', title: 'ADVENTURER no se cae al cambiar de cuerpo', state: 'revisando', area: 'gameplay' }, { id: 'R111', title: 'Los drones se pueden golpear', state: 'implementando', area: 'ia' }],
+const equipo = { me: { id: 'r', name: 'Richard', frente: 'Interfaz y mapa', github: real ? 'octocat' : 'richard-maqueta', ...(elsefall ? { estado: 'conectado', haciendo: [], pausado: true } : {}) }, peers: [{
+  id: 'g', name: 'German', frente: 'Personajes', present: true, updatedAt: min(1), github: real ? null : 'german-maqueta', leases: [], build: null,
+  tasks: elsefall ? [{ id: 'R111', title: 'R111 Los drones se pueden golpear', state: 'implementando', area: 'ia', ahora: 'Implementando' }]
+    : [{ id: 'R114', title: 'ADVENTURER no se cae al cambiar de cuerpo', state: 'revisando', area: 'gameplay' }, { id: 'R111', title: 'Los drones se pueden golpear', state: 'implementando', area: 'ia' }],
   done: [{ id: 'g1', title: 'Heavy y Light con animación de caída', summary: '', at: min(100) }, { id: 'g2', title: 'B', summary: '', at: dia(1) }, { id: 'g3', title: 'C', summary: '', at: dia(2) },
-    { id: 'g4', title: 'D', summary: '', at: dia(3) }, { id: 'g5', title: 'E', summary: '', at: dia(4) }] }] }
+    { id: 'g4', title: 'D', summary: '', at: dia(3) }, { id: 'g5', title: 'E', summary: '', at: dia(4) }],
+  // lo que publica su ficha nueva: lo que cerró cada día de los últimos 14 (Elsefall: German cerró muchas más que cinco)
+  cerradasPorDia: Array.from({ length: 14 }, (_, i) => { const d = new Date(dia(13 - i)); const n = [9, 14, 11, 17, 8, 12, 15, 21, 26, 30, 22, 18, 27, 20][i]
+    return { dia: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, n } }), cerradasTotal: 412 }] }
 const decisiones = [
   { id: 'd-guante', taskId: 'R116', state: 'open', reason: 'Elige el modelo del guantelete', evidence: [], createdAt: min(20), chosenOptionId: null,
     options: [{ id: 'a', label: 'Este modelo vale', description: '', recommended: true }, { id: 'b', label: 'Otro modelo', description: '' }] },
@@ -123,6 +141,8 @@ function api(path: string): unknown {
   if (path === '/artifacts') return artefactos
   if (path === '/play') return play
   if (path === '/projects') return [{ name: 'Elsefall', dir: 'x', port: 1, alive: true, current: true }]
+  // ESTUDIO_VACIO=1: el Estudio sin ningún tablero (Elsefall: la captura sin ventana no terminaba)
+  if (path === '/tableros' && process.env.ESTUDIO_VACIO === '1') return []
   if (path === '/tableros') return Object.entries(tableros).map(([id, t]) => ({ id, titulo: t.titulo, vista: t.vista, descripcion: t.descripcion, fuente: 'Content/Mundo/Botin/Objetos.csv',
     vistaPrevia: previas[id] ?? null }))
   if (path === '/tableros/vistas') return vistas
@@ -134,7 +154,7 @@ function api(path: string): unknown {
 }
 
 const tipos: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webp': 'image/webp' }
-const enviar = (res: ServerResponse, code: number, type: string, body: string | Buffer) => { res.writeHead(code, { 'Content-Type': type }); res.end(body) }
+const enviar = (res: ServerResponse, code: number, type: string, body: string | Buffer) => { res.writeHead(code, { 'Content-Type': type, ...(real ? { 'Content-Security-Policy': CSP } : {}) }); res.end(body) }
 const servidor = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://x'), path = url.pathname
   if (path === '/events') { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.write(': hola\n\n'); return }
@@ -153,12 +173,12 @@ const origen = `http://127.0.0.1:${(servidor.address() as { port: number }).port
 
 const pantallas: [string, string][] = [['inicio', '/'], ['tareas', '/tareas'], ['modal', '/tareas?tarea=R113'], ['toca', '/tareas?ver=toca'], ['equipo', '/equipo'], ['estudio', '/estudio'],
   ['red', '/estudio/armas'], ['calor', '/estudio/botin'], ['fichas', '/estudio/fichas'], ['galeria', '/estudio/animaciones'], ['lienzo', '/estudio/guantelete']]
-const solo = process.env.SOLO?.split(',')
+const solo = real ? ['tareas'] : process.env.SOLO?.split(',')
 const browser = await chromium.launch()
 for (const [nombre, viewport] of [['1440', { width: 1440, height: 1000 }], ['375', { width: 375, height: 812 }]] as const) {
   for (const tema of ['oscuro', 'claro'] as const) {
     const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, colorScheme: tema === 'oscuro' ? 'dark' : 'light' })
-    await ctx.route('https://github.com/**', (route) => route.fulfill({ contentType: 'image/webp', body: imagen(route.request().url().includes('german') ? 'av_G' : 'av_R') }))
+    if (!real) await ctx.route('https://github.com/**', (route) => route.fulfill({ contentType: 'image/webp', body: imagen(route.request().url().includes('german') ? 'av_G' : 'av_R') }))
     await ctx.addInitScript((m) => { try { localStorage.setItem('nomos.tour.v1', '1'); localStorage.setItem('nomos.tema', m); sessionStorage.setItem('nomos.token', 'falso') } catch { /* sin almacenamiento */ } }, tema)
     const page = await ctx.newPage()
     for (const [pantalla, ruta] of pantallas.filter(([p]) => !solo || solo.includes(p))) {
@@ -169,7 +189,8 @@ for (const [nombre, viewport] of [['1440', { width: 1440, height: 1000 }], ['375
       const alto = await page.evaluate(() => { const c = document.querySelector('.cuerpo'); return c ? c.scrollHeight - c.clientHeight : 0 })
       const entera = !['lienzo', 'modal'].includes(pantalla) && alto > 0
       if (entera) { await page.setViewportSize({ width: viewport.width, height: viewport.height + alto }); await page.waitForTimeout(400) }
-      await page.screenshot({ path: join(salida, `${pantalla}-${nombre}-${tema}.png`) })
+      if (real) await page.waitForFunction(() => [...document.querySelectorAll('img.av')].every((i) => (i as HTMLImageElement).complete), null, { timeout: 15_000 }).catch(() => {})
+      await page.screenshot({ path: join(salida, `${real ? 'avatares' : process.env.ESTUDIO_VACIO === '1' ? `${pantalla}-vacio` : elsefall ? `${pantalla}-legible` : pantalla}-${nombre}-${tema}.png`) })
       if (entera) await page.setViewportSize(viewport)
     }
     await ctx.close()

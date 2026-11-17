@@ -9,7 +9,8 @@ import { migratePlannedMinutes } from '../../service/src/migrations.ts';
 import { createTask, requireTask } from '../../service/src/repo/tasks.ts';
 import { startRun } from '../../service/src/repo/runs.ts';
 import { enqueue } from '../../service/src/commands.ts';
-import { ahora } from '../../service/src/ahora.ts';
+import { ahora, motivo } from '../../service/src/ahora.ts';
+import { appendEvent } from '../../service/src/store.ts';
 import { myCard, teamCli } from '../../service/src/team.ts';
 import { fixture } from './route-fixture.ts';
 import { removeDir } from '../remove-dir.ts';
@@ -94,5 +95,32 @@ test('panel PO: team init --github lo guarda y sale en la ficha del equipo y en 
     writeFileSync(join(f.dir, 'config.json'), JSON.stringify({team: {enabled: true, name: 'Ana', frente: 'arena', github: 'ana'}}));
     const team = await (await f.request('/team')).json() as any;
     assert.equal(team.me.name, 'Ana'); assert.equal(team.me.github, 'ana');
+  } finally { await f.close(); }
+});
+
+test('panel PO: motivo() traduce cada atasco interno a una frase; lo desconocido, «Se quedó parada»', () => {
+  assert.equal(motivo(null), null);
+  assert.equal(motivo('orca: cli_error: git worktree add: Preparing worktree (new branch nomos/r116)'), 'No pudo preparar su copia de trabajo');
+  assert.equal(motivo('orca: cli_error: Terminal proc:abc cerrado o desconocido'), 'Se cortó al caerse Nomos');
+  assert.equal(motivo('Commits no recuperables en main'), 'Falta poner al día tu main para cerrarla');
+  assert.equal(motivo('Máximo de tres correcciones alcanzado'), 'Llegó al tope de vueltas');
+  assert.equal(motivo('archive_no_space'), 'Sin espacio en disco');
+  assert.equal(motivo('ENOSPC: no space left on device'), 'Sin espacio en disco');
+  assert.equal(motivo('Algo que nadie previó'), 'Se quedó parada');
+});
+
+test('panel PO: GET /tasks trae motivo de las atascadas y closedAt del cierre (no de updated_at)', async () => {
+  const f = await fixture(true);
+  try {
+    const a = await (await f.request('/tasks', {title: 'Atascada', area: 'qa', spec: '', acceptance: []})).json() as any;
+    const b = await (await f.request('/tasks', {title: 'Hecha', area: 'qa', spec: '', acceptance: []})).json() as any;
+    f.db.prepare("update tasks set blocked_reason='orca: cli_error: git worktree add: Preparing worktree' where id=?").run(a.id);
+    f.db.prepare("update tasks set state='done',updated_at=? where id=?").run(new Date().toISOString(), b.id);
+    appendEvent(f.db, 'task.moved', null, {taskId: b.id, from: 'cerrando', state: 'done', reason: null});
+    f.db.prepare("update events set created_at='2026-11-13T10:00:00.000Z' where type='task.moved'").run();
+    const list = await (await f.request('/tasks')).json() as any[];
+    const x = list.find(t => t.id === a.id), y = list.find(t => t.id === b.id);
+    assert.equal(x.motivo, 'No pudo preparar su copia de trabajo'); assert.equal(x.closedAt, null);
+    assert.equal(y.motivo, null); assert.equal(y.closedAt, '2026-11-13T10:00:00.000Z');
   } finally { await f.close(); }
 });

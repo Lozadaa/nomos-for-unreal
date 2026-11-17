@@ -4,7 +4,7 @@ import { cerradasPorDia, enMarchaPorPersona, horaDeFin, rotuloDia, type TareaCif
 // fechas en hora local: el día de una tarea es el del reloj de quien mira el panel
 const local = (y: number, mo: number, d: number, h = 12, mi = 0) => new Date(y, mo - 1, d, h, mi)
 const hoy = local(2026, 11, 16, 15, 0) // lunes
-const done = (cuando: Date, persona: string): TareaCifra => ({ state: 'done', updatedAt: cuando.toISOString(), persona })
+const done = (cuando: Date, persona: string): TareaCifra => ({ state: 'done', closedAt: cuando.toISOString(), persona })
 
 describe('cifras de Inicio', () => {
   it('cerradasPorDia: siete días hasta hoy, por persona, y el corte del día en hora local', () => {
@@ -23,6 +23,13 @@ describe('cifras de Inicio', () => {
     expect(dias[0].porPersona).toEqual({ g: 1 })
     expect(dias.reduce((n, d) => n + Object.values(d.porPersona).reduce((a, b) => a + b, 0), 0)).toBe(4)
     expect(rotuloDia(local(2026, 11, 16, 0, 0), hoy)).toBe('hoy')
+  })
+
+  it('cerradasPorDia: una tarea cerrada hace tres días y tocada hoy cuenta en el día de su cierre', () => {
+    const tocada: TareaCifra = { state: 'done', closedAt: local(2026, 11, 13, 10).toISOString(), updatedAt: local(2026, 11, 16, 14).toISOString(), persona: 'r' }
+    const dias = cerradasPorDia([tocada], 7, hoy)
+    expect(dias.at(-1)!.porPersona).toEqual({})
+    expect(dias.find((d) => d.dia === 'vie')!.porPersona).toEqual({ r: 1 })
   })
 
   it('enMarchaPorPersona: implementando, en revisión y esperando decisión; las de cola y las hechas no cuentan', () => {

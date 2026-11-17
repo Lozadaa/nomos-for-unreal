@@ -6,6 +6,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { useAuthedSrc } from '@/hooks/artifact'
 import { cn } from '@/lib/utils'
 import { hacer } from '@/views/acciones'
+import { EnlaceTarea } from '@/components/EnlaceTarea'
+import { useStore } from '@/store'
 import { rutaMedio, type Celda, type DatosGaleria, type Medio } from './tipos'
 
 /** Sello de estado sobre la casilla: Bien, Con error o Sin revisar (y Arreglándose si hay una tarea con su reporte). */
@@ -47,7 +49,10 @@ export function Galeria({ tablero, datos, celdas = {}, onCambio }: { tablero: st
   const todas = datos.filas.flatMap((f) => f.celdas.map((c) => c.id))
   const errores = todas.filter((id) => estado(id) === 'error').length
   const revisadas = todas.filter((id) => estado(id) !== 'sin revisar').length
-  const enviar = () => void hacer(() => api(`/tableros/${encodeURIComponent(tablero)}/reportes`, { method: 'POST', body: {} }),
+  // la tarea que sale de los reportes queda nombrada con su enlace: se abre su detalle sin salir del tablero
+  const [creada, setCreada] = useState<string | null>(null)
+  const titulo = useStore((s) => s.tasks.find((t) => t.id === creada)?.title)
+  const enviar = () => void hacer(() => api<{ taskId: string | null }>(`/tableros/${encodeURIComponent(tablero)}/reportes`, { method: 'POST', body: {} }).then((r) => setCreada(r?.taskId ?? null)),
     errores === 1 ? 'Se crea una tarea con el reporte' : `Se crea una sola tarea con los ${errores} reportes`).then(onCambio)
   const entradas = (c: Casilla): Entradas => [
     { label: 'Está bien', onSelect: () => void marcar(c.celda.id, 'bien') },
@@ -59,6 +64,7 @@ export function Galeria({ tablero, datos, celdas = {}, onCambio }: { tablero: st
       <p className="dim" role="status">{`${revisadas} de ${todas.length} revisadas${errores ? `, ${errores} con errores` : ''}.`}</p>
       {errores > 0 && <div className="der"><Button onClick={enviar}>{errores === 1 ? 'Enviar 1 reporte' : `Enviar ${errores} reportes`}</Button></div>}
     </div>
+    {creada && <p className="dim -mt-2">Los reportes van en la tarea <EnlaceTarea id={creada} titulo={titulo ?? 'de los reportes'} />.</p>}
     <section className="panel gap-0" aria-label="Galería">
       {datos.filas.map((f) => <div key={f.id} className="anim-fila">
         <div className="anim-quien"><b>{f.titulo}</b>{f.sub && <small>{f.sub}</small>}

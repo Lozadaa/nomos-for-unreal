@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { ahora, ultimasOrdenes } from './ahora.ts';
 
 /**
  * Fase 1 post-jam: presencia. Cada Nomos publica en su ficha de equipo un `latido` y lo que tiene `haciendo`; cada 30 s
@@ -18,12 +19,22 @@ export function estado(latido: string, now: Date, conTareas = true): Presencia {
   return conTareas && edad < TRABAJANDO_MS ? 'trabajando' : 'conectado';
 }
 
-/** Mis tareas en marcha (no las ajenas que son espejo de GitHub), con la hora de su último movimiento. */
+/**
+ * Mis tareas con algo ejecutándose ahora (un run vivo: worker, revisor, pruebas), no las ajenas que son espejo de GitHub,
+ * con lo que hacen en una frase. Elsefall: contaba las de etapa «en marcha» aunque el planificador estuviera en pausa y
+ * nada corriera («Trabajando» falso), y `ahora` era su updated_at en ISO, que el panel pintaba tal cual.
+ */
 export function haciendo(db: DatabaseSync): Haciendo[] {
-  return db.prepare(`select id,title,updated_at from tasks where state in (${enMarcha.map(() => '?').join(',')})
-    and (owner is null or owner not like 'github:%') order by updated_at desc`).all(...enMarcha)
-    .map(r => ({taskId: r.id as string, titulo: r.title as string, ahora: r.updated_at as string}));
+  const ordenes = ultimasOrdenes(db);
+  return db.prepare(`select id,title,state,wait_reason from tasks t where state in (${enMarcha.map(() => '?').join(',')})
+    and (owner is null or owner not like 'github:%') and exists(select 1 from runs r where r.task_id=t.id and r.state='running')
+    order by updated_at desc`).all(...enMarcha)
+    .map(r => ({taskId: r.id as string, titulo: r.title as string,
+      ahora: ahora({state: r.state as string, waitReason: r.wait_reason as string | null}, ordenes.get(r.id as string))}));
 }
+
+/** El planificador está en pausa (`nomos director pause` o el botón del panel). */
+export const pausado = (db: DatabaseSync) => !!db.prepare('select paused from director where id=1').get()?.paused;
 
 /** Cada cuánto se publica la ficha aunque no cambie. */
 export const intervaloLatido = (h: Haciendo[]) => h.length ? LATIDO_ACTIVO_MS : LATIDO_REPOSO_MS;

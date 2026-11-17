@@ -47,7 +47,31 @@ export function comienzos(db: DatabaseSync): Map<string, string> {
   return new Map(rows.map(r => [r.task as string, r.at as string]));
 }
 
-/** Los tres datos que el panel de product owner añade a cada tarea. */
-export function conAhora<T extends {id: string; state: string; waitReason?: string | null}>(task: T, ordenes: Map<string, {type: string; state: string}>, inicios: Map<string, string>) {
-  return {...task, startedAt: inicios.get(task.id) ?? null, ahora: ahora(task, ordenes.get(task.id))};
+/** Motivos internos de atasco → frase de persona; el original solo se enseña en «Detalle técnico». */
+const motivos: [RegExp, string][] = [
+  [/git worktree add/i, 'No pudo preparar su copia de trabajo'],
+  [/Terminal proc.*cerrad/i, 'Se cortó al caerse Nomos'],
+  [/Commits no recuperables en /i, 'Falta poner al día tu main para cerrarla'],
+  [/M[áa]ximo de .*correcciones/i, 'Llegó al tope de vueltas'],
+  [/disco|ENOSPC|no space left|disk is full|no_space/i, 'Sin espacio en disco'],
+];
+/** Por qué está atascada una tarea, en una frase; null si no lo está. */
+export function motivo(blockedReason: string | null | undefined): string | null {
+  const r = blockedReason?.trim();
+  if (!r) return null;
+  return motivos.find(([p]) => p.test(r))?.[1] ?? 'Se quedó parada';
+}
+
+/** Cuándo se cerró cada tarea: el último `task.moved` a `done` (el `updated_at` lo mueve cualquier cambio posterior). */
+export function cierres(db: DatabaseSync): Map<string, string> {
+  const rows = db.prepare(`select json_extract(payload,'$.taskId') task, max(created_at) at from events
+    where type='task.moved' and json_extract(payload,'$.state')='done' group by task`).all();
+  return new Map(rows.map(r => [r.task as string, r.at as string]));
+}
+
+/** Lo que el panel de product owner añade a cada tarea; `closedAt` solo en las hechas (sin evento, su `updatedAt`). */
+export function conAhora<T extends {id: string; state: string; updatedAt?: string; waitReason?: string | null; blockedReason?: string | null}>(task: T, ordenes: Map<string, {type: string; state: string}>,
+  inicios: Map<string, string>, cerradas: Map<string, string> = new Map()) {
+  return {...task, startedAt: inicios.get(task.id) ?? null, ahora: ahora(task, ordenes.get(task.id)),
+    closedAt: task.state === 'done' ? cerradas.get(task.id) ?? task.updatedAt ?? null : null, motivo: motivo(task.blockedReason)};
 }
