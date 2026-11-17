@@ -8,6 +8,7 @@ vi.mock('@/api', () => ({ token: 'tok', ApiError: class extends Error { status =
 import { api } from '@/api'
 import { refresh, resetStore } from '@/store'
 import { esperanTexto, Inicio, saludo } from './Inicio'
+import { diaClave } from '@/lib/cifras'
 import { TareaGlobal } from './Tareas'
 
 const ahora = Date.now()
@@ -30,7 +31,7 @@ const base = (path: string): unknown => {
   if (path === '/decisions') return decisiones
   if (path === '/approvals') return { pending: 0, items: [], general: [] }
   if (path === '/team') return { me: { id: 'r', name: 'Richard', frente: 'interfaz' }, peers: [{ id: 'g', name: 'German', frente: 'personajes', updatedAt: hace(4), tasks: [], leases: [], build: null,
-    done: [{ id: 'x', title: 'Heavy y Light', summary: '', at: hace(2) }] }] }
+    done: [{ id: 'x', title: 'Heavy y Light', summary: '', at: hace(2) }], cerradasPorDia: [{ dia: diaClave(new Date(ahora - 2 * 60_000)), n: 1 }], cerradasTotal: 1 }] }
   if (path === '/proveedores') return proveedores
   if (path === '/artifacts' || path === '/messages' || path.startsWith('/runs')) return []
   throw new Error(`sin simular: ${path}`)
@@ -107,6 +108,23 @@ describe('Inicio', () => {
     within(region).getByRole('img', { name: /Richard: 1 implementando, 1 en revisión, 1 esperan tu decisión\. La más antigua es «Puerta»/ })
     expect(region).toHaveTextContent('La más antigua es «Puerta»: lleva 130 de 90 minutos previstos.')
     expect(within(region).getByRole('link', { name: 'Puerta' })).toHaveAttribute('href', '?tarea=Puerta')
+  })
+
+  it('cerradas por día: las de un compañero salen de lo que publica (no de sus cinco últimas); con una ficha vieja, «sin datos», no ceros', async () => {
+    const equipo = (german: object) => ({ me: { id: 'r', name: 'Richard', frente: 'interfaz' }, peers: [{ id: 'g', name: 'German', frente: 'personajes', updatedAt: hace(4), tasks: [], leases: [], build: null,
+      done: [{ id: 'x', title: 'Heavy y Light', summary: '', at: hace(2) }], ...german }] })
+    vi.mocked(api).mockImplementation(async (path: string) => (path === '/team' ? equipo({ cerradasPorDia: [{ dia: diaClave(new Date()), n: 23 }, { dia: diaClave(new Date(ahora - 86_400_000)), n: 31 }] }) : base(path)) as never)
+    await mount()
+    const region = screen.getByRole('region', { name: 'Cerradas por día' })
+    expect(within(region).getByRole('img').getAttribute('aria-label')).toMatch(/German 54\. Hoy: Richard 1, German 23\./)
+    expect(screen.getByLabelText('Resumen')).toHaveTextContent('24cerradas hoy')
+    cleanup(); resetStore()
+    vi.mocked(api).mockImplementation(async (path: string) => (path === '/team' ? equipo({}) : base(path)) as never)
+    await mount()
+    const vieja = screen.getByRole('region', { name: 'Cerradas por día' })
+    expect(within(vieja).getByRole('img').getAttribute('aria-label')).not.toMatch(/German/)
+    expect(vieja).toHaveTextContent('German: sin datos, su Nomos aún no los publica')
+    expect(screen.getByLabelText('Resumen')).toHaveTextContent('1cerradas hoy')
   })
 
   it('cada tarea nombrada es un enlace que abre su modal sin salir de Inicio; cerrar quita ?tarea', async () => {

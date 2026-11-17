@@ -53,7 +53,10 @@ const equipo = { me: { id: 'r', name: 'Richard', frente: 'Interfaz y mapa', gith
   tasks: elsefall ? [{ id: 'R111', title: 'R111 Los drones se pueden golpear', state: 'implementando', area: 'ia', ahora: 'Implementando' }]
     : [{ id: 'R114', title: 'ADVENTURER no se cae al cambiar de cuerpo', state: 'revisando', area: 'gameplay' }, { id: 'R111', title: 'Los drones se pueden golpear', state: 'implementando', area: 'ia' }],
   done: [{ id: 'g1', title: 'Heavy y Light con animación de caída', summary: '', at: min(100) }, { id: 'g2', title: 'B', summary: '', at: dia(1) }, { id: 'g3', title: 'C', summary: '', at: dia(2) },
-    { id: 'g4', title: 'D', summary: '', at: dia(3) }, { id: 'g5', title: 'E', summary: '', at: dia(4) }] }] }
+    { id: 'g4', title: 'D', summary: '', at: dia(3) }, { id: 'g5', title: 'E', summary: '', at: dia(4) }],
+  // lo que publica su ficha nueva: lo que cerró cada día de los últimos 14 (Elsefall: German cerró muchas más que cinco)
+  cerradasPorDia: Array.from({ length: 14 }, (_, i) => { const d = new Date(dia(13 - i)); const n = [9, 14, 11, 17, 8, 12, 15, 21, 26, 30, 22, 18, 27, 20][i]
+    return { dia: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, n } }), cerradasTotal: 412 }] }
 const decisiones = [
   { id: 'd-guante', taskId: 'R116', state: 'open', reason: 'Elige el modelo del guantelete', evidence: [], createdAt: min(20), chosenOptionId: null,
     options: [{ id: 'a', label: 'Este modelo vale', description: '', recommended: true }, { id: 'b', label: 'Otro modelo', description: '' }] },

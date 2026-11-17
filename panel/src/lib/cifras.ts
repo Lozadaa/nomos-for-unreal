@@ -14,12 +14,20 @@ export function rotuloDia(dia: Date, hoy: Date): string {
   return diff === 0 ? 'hoy' : diff === 1 ? 'ayer' : DIAS[dia.getDay()]
 }
 
-/** Tareas cerradas por día (hora local) y por persona en los últimos `dias` días; el último es hoy. */
-export function cerradasPorDia(tareas: TareaCifra[], dias: number, hoy: Date): { dia: string; porPersona: Record<string, number> }[] {
+/** `YYYY-MM-DD` en hora local: la clave del día que publica cada ficha (`cerradasPorDia`). */
+export const diaClave = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+/**
+ * Tareas cerradas por día (hora local) y por persona en los últimos `dias` días; el último es hoy. `publicadas`: lo que
+ * cada compañero publica en su ficha (sus cifras enteras, no solo las cinco últimas que caben en `done`).
+ */
+export function cerradasPorDia(tareas: TareaCifra[], dias: number, hoy: Date, publicadas: Record<string, { dia: string; n: number }[]> = {}): { dia: string; fecha: string; porPersona: Record<string, number> }[] {
   const base = inicioDia(hoy)
   const cubos = Array.from({ length: dias }, (_, i) => {
     const d = new Date(base); d.setDate(base.getDate() - (dias - 1 - i))
-    return { desde: d.getTime(), dia: rotuloDia(d, hoy), porPersona: {} as Record<string, number> }
+    const porPersona: Record<string, number> = {}
+    for (const [persona, serie] of Object.entries(publicadas)) { const n = serie.find((x) => x.dia === diaClave(d))?.n; if (n) porPersona[persona] = n }
+    return { desde: d.getTime(), dia: rotuloDia(d, hoy), fecha: diaClave(d), porPersona }
   })
   for (const t of tareas) {
     if (t.state !== 'done' || !t.closedAt) continue
@@ -27,7 +35,7 @@ export function cerradasPorDia(tareas: TareaCifra[], dias: number, hoy: Date): {
     const cubo = cubos.find((c) => c.desde === dia)
     if (cubo) cubo.porPersona[quien(t)] = (cubo.porPersona[quien(t)] ?? 0) + 1
   }
-  return cubos.map(({ dia, porPersona }) => ({ dia, porPersona }))
+  return cubos.map(({ dia, fecha, porPersona }) => ({ dia, fecha, porPersona }))
 }
 
 const implementa = ['implementando', 'integrando', 'cerrando']
@@ -61,4 +69,16 @@ export function horaDeFin(tareas: TareaCifra[], ahora: Date): Date | null {
   }, 0)
   const aLaVez = Math.max(1, abiertas.filter((t) => implementa.includes(t.state) || revisa.includes(t.state)).length)
   return new Date(ahora.getTime() + (queda / aLaVez) * 60_000)
+}
+
+/**
+ * Lo que publica cada compañero de sus cerradas (`cerradasPorDia` de su ficha) y quién no lo publica todavía (un Nomos
+ * antiguo solo manda sus cinco últimas: contarlas pintaría «hizo pocas» cuando no se sabe).
+ */
+export function cerradasPublicadas(team: { peers: { id: string; cerradasPorDia?: { dia: string; n: number }[] }[] } | null | undefined) {
+  const peers = team?.peers ?? []
+  return {
+    publicadas: Object.fromEntries(peers.filter((p) => Array.isArray(p.cerradasPorDia)).map((p) => [p.id, p.cerradasPorDia!])) as Record<string, { dia: string; n: number }[]>,
+    sinDatos: new Set(peers.filter((p) => !Array.isArray(p.cerradasPorDia)).map((p) => p.id)),
+  }
 }

@@ -9,6 +9,7 @@ import { api } from '@/api'
 import { refresh, resetStore } from '@/store'
 import { Equipo, EquipoStrip } from './Equipo'
 import { TareaGlobal } from './Tareas'
+import { diaClave } from '@/lib/cifras'
 
 // Hito 29: «cada nomos de la red se concentre en trabajar en una funcionalidad y en local debe saberlo»
 const team = (): Team => ({ me: { id: 'r1', name: 'Richard', frente: 'combate' }, peers: [
@@ -75,7 +76,8 @@ describe('Equipo (vista)', () => {
     await montar({ me: { id: 'r', name: 'Richard', frente: 'Interfaz y mapa', github: 'richard' }, peers: [
       { id: 'g', name: 'German', frente: 'Personajes', present: true, updatedAt: hace(1), github: null, leases: [], build: null,
         tasks: [{ id: 'x', title: 'Caída de Heavy', state: 'revisando', area: 'animacion' }, { id: 'y', title: 'Luces', state: 'preparada', area: 'escenarios' }],
-        done: [{ id: 'd1', title: 'A', summary: '', at: hace(30) }, { id: 'd2', title: 'B', summary: '', at: hace(60 * 30) }] },
+        done: [{ id: 'd1', title: 'A', summary: '', at: hace(30) }, { id: 'd2', title: 'B', summary: '', at: hace(60 * 30) }],
+        cerradasPorDia: [{ dia: diaClave(new Date(Date.now() - 30 * 60_000)), n: 1 }, { dia: diaClave(new Date(Date.now() - 30 * 3_600_000)), n: 1 }] },
       { id: 'a', name: 'Ana', frente: 'Sonido', present: false, updatedAt: hace(4), leases: [], build: null, tasks: [] }] })
     await waitFor(() => expect(screen.getAllByRole('region')).toHaveLength(3))
     const tarjetas = screen.getAllByRole('region')
@@ -176,6 +178,19 @@ describe('Equipo (vista)', () => {
     await userEvent.click(within(modal).getAllByRole('link', { name: 'R109 Escaleras y posición' })[0])
     expect(await screen.findByRole('dialog', { name: 'R109 Escaleras y posición' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'R114 Aviso de equipo' })).toBeNull()
+  })
+
+  it('cerradas de un compañero: su cifra entera publicada (162 esta semana); con ficha vieja, «sin datos», no «0»', async () => {
+    const serie = Array.from({ length: 14 }, (_, i) => ({ dia: diaClave(new Date(Date.now() - (13 - i) * 86_400_000)), n: i >= 7 ? [20, 25, 30, 22, 18, 27, 20][i - 7] : 5 }))
+    await montar({ me: { id: 'r', name: 'Richard', frente: 'Interfaz' }, peers: [
+      { id: 'g', name: 'German', frente: 'Personajes', present: true, updatedAt: hace(1), leases: [], build: null, tasks: [], cerradasPorDia: serie, cerradasTotal: 400,
+        done: [{ id: 'd1', title: 'A', summary: '', at: hace(30) }] },
+      { id: 'a', name: 'Ana', frente: 'Sonido', present: true, updatedAt: hace(1), leases: [], build: null, tasks: [], done: [{ id: 'd2', title: 'B', summary: '', at: hace(30) }] }] })
+    const german = await screen.findByRole('region', { name: 'German' }), ana = screen.getByRole('region', { name: 'Ana' })
+    expect(german).toHaveTextContent('Ha cerrado 162 tareas esta semana.')
+    expect(ana).toHaveTextContent('Sin datos de lo que cierra: su Nomos aún no los publica.')
+    expect(ana).not.toHaveTextContent('Ha cerrado')
+    expect(within(ana).queryByRole('img', { name: /Tareas cerradas por Ana/ })).toBeNull()
   })
 
   it('una tarea de otra persona abre su modal en modo lectura', async () => {

@@ -12,6 +12,7 @@ import { targetBranch } from './integration/workspace.ts';
 import { advanceLocal } from './handlers/integrate.ts';
 import type { WorkerContext } from './runner.ts';
 import { haciendo, intervaloLatido, pausado, type Haciendo } from './presencia.ts';
+import { cierres } from './ahora.ts';
 
 /**
  * Hito 29: varios Nomos sobre el mismo juego. El estado compartido vive en la rama `nomos/equipo` del remoto `origin`:
@@ -37,6 +38,12 @@ export type Card = {id: string; name: string; frente: string; updatedAt: string;
   latido?: string; haciendo?: Haciendo[];
   /** Ajustes post-Elsefall: su planificador está en pausa (el panel dice «En pausa», no «Trabajando»). */
   pausado?: boolean;
+  /**
+   * Ajustes post-Elsefall («le hizo un montón y en el dashboard solo me sale que hizo pocas»): cuántas cerró cada día de
+   * los últimos 14 (fecha local del cierre, `YYYY-MM-DD`), cuántas lleva cerradas en total y las 30 últimas. Una ficha
+   * antigua no los trae: el panel dice «sin datos», no ceros.
+   */
+  cerradasPorDia?: {dia: string; n: number}[]; cerradasTotal?: number; cerradas?: {id: string; titulo: string; cerrada: string; resumen: string}[];
   /** Fase 1 post-jam: a quién invité (aún sin ficha) y a quién saqué; los demás Nomos los ven. */
   invitados?: {github: string; nombre?: string; frente?: string}[]; fuera?: string[]};
 export type Peer = Card & {present: boolean};
@@ -152,13 +159,36 @@ export function myCard(db: DatabaseSync, dataDir: string, now = new Date(), main
   const since = new Date(now.getTime() - 7 * 86_400_000).toISOString();
   const requests = db.prepare("select payload from events where type='team.ask' and created_at>=? order by seq").all(since)
     .map(r => JSON.parse(r.payload as string) as Card['requests'][number]);
-  // el resumen es el del NOMOS_DONE del implementador (la última run hecha que no es revisión ni prueba)
-  const done = db.prepare(`select t.id,t.title,t.updated_at at,coalesce((select r.summary from runs r where r.task_id=t.id and r.state='done'
-    and r.role not in ('revisor','qa') and r.provider not in ('unreal','nomos') order by r.rowid desc limit 1),'') summary
-    from tasks t where t.state='done' and (t.owner is null or t.owner not like 'github:%') order by t.updated_at desc limit 5`).all() as NonNullable<Card['done']>;
-  return {id, name: team?.name ?? 'Yo', frente: team?.frente ?? '', ...(team?.github ? {github: team.github} : {}), updatedAt: now.toISOString(), tasks, leases, decisions, build: approvedBuild(db, dataDir), requests,
-    done: done.map(d => ({id: d.id, title: d.title, summary: d.summary, at: d.at})), main, latido: now.toISOString(), haciendo: haciendo(db), pausado: pausado(db),
+  const {cerradas, cerradasPorDia, cerradasTotal} = misCerradas(db, now);
+  const card: Card = {id, name: team?.name ?? 'Yo', frente: team?.frente ?? '', ...(team?.github ? {github: team.github} : {}), updatedAt: now.toISOString(), tasks, leases, decisions, build: approvedBuild(db, dataDir), requests,
+    done: [], main, latido: now.toISOString(), haciendo: haciendo(db), pausado: pausado(db), cerradasPorDia, cerradasTotal, cerradas: [],
     ...(team?.invitados?.length ? {invitados: team.invitados.map(({github, nombre, frente}) => ({github, nombre, frente}))} : {}), ...(team?.fuera?.length ? {fuera: team.fuera} : {})};
+  // la ficha viaja por Git cada 30 s: no pasa de 64 KB; si hace falta se recortan los resúmenes, nunca las cifras
+  for (let max = 400; ; max = Math.floor(max / 2)) {
+    const corta = (s: string) => s.length > max ? `${s.slice(0, Math.max(0, max - 1))}…`.slice(0, max) : s;
+    card.cerradas = cerradas.map(c => ({...c, resumen: corta(c.resumen)}));
+    card.done = cerradas.slice(0, 5).map(c => ({id: c.id, title: c.titulo, summary: corta(c.resumen), at: c.cerrada}));
+    if (Buffer.byteLength(JSON.stringify(card, null, 2)) <= FICHA_MAX || max === 0) return card;
+  }
+}
+export const FICHA_MAX = 64 * 1024;
+const diaLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/**
+ * Lo que cerré, por la fecha del cierre (`task.moved` a done; sin evento, updated_at): las 30 últimas con su resumen (el del
+ * NOMOS_DONE del implementador), cuántas cada día de los últimos 14 (día local de este Nomos) y cuántas en total.
+ */
+export function misCerradas(db: DatabaseSync, now = new Date()) {
+  const cierre = cierres(db);
+  const hechas = db.prepare("select id,title,updated_at from tasks where state='done' and (owner is null or owner not like 'github:%')").all()
+    .map(r => ({id: r.id as string, titulo: r.title as string, cerrada: cierre.get(r.id as string) ?? r.updated_at as string}))
+    .sort((a, b) => b.cerrada.localeCompare(a.cerrada));
+  const resumen = db.prepare(`select summary from runs where task_id=? and state='done' and role not in ('revisor','qa')
+    and provider not in ('unreal','nomos') order by rowid desc limit 1`);
+  const cerradas = hechas.slice(0, 30).map(h => ({...h, resumen: (resumen.get(h.id)?.summary as string | null) ?? ''}));
+  const dias = Array.from({length: 14}, (_, i) => { const d = new Date(now); d.setDate(d.getDate() - (13 - i)); return diaLocal(d); });
+  const cuenta = new Map(dias.map(d => [d, 0]));
+  for (const h of hechas) { const d = diaLocal(new Date(h.cerrada)); if (cuenta.has(d)) cuenta.set(d, cuenta.get(d)! + 1); }
+  return {cerradas, cerradasPorDia: dias.map(dia => ({dia, n: cuenta.get(dia)!})), cerradasTotal: hechas.length};
 }
 /** Hito 29 T2: la última build estampada con un «Aprobar» del usuario posterior. */
 function approvedBuild(db: DatabaseSync, dataDir: string): Card['build'] {

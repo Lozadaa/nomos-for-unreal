@@ -7,7 +7,8 @@ import { ConMenu } from '@/components/MenuTarea'
 import { duracion } from '@/lib/time'
 import { useAncho } from '@/charts/useAncho'
 import { useNow } from '@/hooks/time'
-import { cerradasPorDia, type TareaCifra } from '@/lib/cifras'
+import { cerradasPorDia, cerradasPublicadas, type TareaCifra } from '@/lib/cifras'
+import { BRAND } from '@/lib/brand'
 import { presencia, type Estado, type Fila, type Haciendo, type Persona } from '@/lib/filas'
 import { useStore } from '@/store'
 import { hacer } from './acciones'
@@ -35,6 +36,8 @@ export interface Peer { id: string; name: string; frente: string; present: boole
   done?: { id: string; title: string; summary: string; at: string }[]; main?: { commit: string; at: string } | null; behind?: number | null
   /** Fase 1 post-jam: presencia y lo que hace, calculados por el servicio. */
   estado?: Estado; haciendo?: Haciendo[]
+  /** Cuántas cerró cada día de los últimos 14 (`YYYY-MM-DD` local), cuántas en total y las 30 últimas; una ficha vieja no los trae. */
+  cerradasPorDia?: { dia: string; n: number }[]; cerradasTotal?: number; cerradas?: { id: string; titulo: string; cerrada: string; resumen: string }[]
   /** Su planificador está en pausa (ficha nueva; una vieja no lo trae). */ pausado?: boolean }
 export interface Team { /** `github.enabled`: tareas y recados van por GitHub. */ github?: boolean
   me: { id: string; name: string; frente: string; github?: string | null; estado?: Estado; haciendo?: Haciendo[]; pausado?: boolean } | null; peers: Peer[] }
@@ -147,11 +150,9 @@ export function Equipo() {
   const navigate = useNavigate()
   const now = useNow(30_000)
   const [pidiendo, setPidiendo] = useState<{ persona: Persona; tarea: boolean } | null>(null)
-  const cifras: TareaCifra[] = [
-    ...tasks.filter((t) => !t.id.startsWith('tmp-')).map((t) => ({ ...t, persona: gente[0].id })),
-    ...(team?.peers ?? []).flatMap((p) => (p.done ?? []).map((d) => ({ state: 'done' as const, closedAt: d.at, persona: p.id }))),
-  ]
-  const semana = cerradasPorDia(cifras, 7, new Date(now))
+  const cifras: TareaCifra[] = tasks.filter((t) => !t.id.startsWith('tmp-')).map((t) => ({ ...t, persona: gente[0].id }))
+  const { publicadas, sinDatos } = cerradasPublicadas(team)
+  const semana = cerradasPorDia(cifras, 7, new Date(now), publicadas)
   return <>
     <div className="cab"><div><h1>Equipo</h1><p>Quién está, en qué anda y cuánto ha cerrado esta semana.</p></div></div>
     <div className="personas">
@@ -168,8 +169,10 @@ export function Equipo() {
             <div><h2>{p.nombre}</h2>{p.frente && <span className="dim">{p.frente}</span>}</div>
             <span className={pr.estado === 'trabajando' ? 'chip e-ok' : pr.estado === 'conectado' ? 'chip e-cola' : 'chip'} title={pr.texto}><i />{pr.chip}</span>
           </header>
-          <p className="frase">{p.yo ? 'Has cerrado' : 'Ha cerrado'} {total === 1 ? '1 tarea' : `${total.toLocaleString('es-ES')} tareas`} esta semana.</p>
-          <Semana datos={dias} nombre={p.nombre} />
+          {sinDatos.has(p.id) ? <p className="frase dim">Sin datos de lo que cierra: su {BRAND.short} aún no los publica.</p> : <>
+            <p className="frase">{p.yo ? 'Has cerrado' : 'Ha cerrado'} {total === 1 ? '1 tarea' : `${total.toLocaleString('es-ES')} tareas`} esta semana.</p>
+            <Semana datos={dias} nombre={p.nombre} />
+          </>}
           {suyas.length ? <div className="suyas" role="list" aria-label={`Tareas abiertas de ${p.nombre}`}>
             {suyas.map((f) => <ConMenu key={f.id} titulo={f.titulo} entradas={entradas(f)} className="envoltura tp" role="listitem">
               <EnlaceTarea id={f.id} titulo={f.titulo} />
