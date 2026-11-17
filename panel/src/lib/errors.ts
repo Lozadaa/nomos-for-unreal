@@ -8,6 +8,8 @@ export function humanError(e: unknown): string {
   // hito 14: Jugar
   if (message === 'no_build') return 'No playable build yet. One arrives with the next wrap-up.'
   if (message === 'already_running') return 'The game is already running.'
+  if (message === 'ya_abierto') return 'Unreal ya está abierto con este proyecto.'
+  if (message === 'sin_motor' || message === 'sin_uproject') return 'No encuentro el editor de Unreal de este proyecto.'
   if (message === 'invalid_play_config') return 'Check "play" in config.json: the map must start with /Game/ and the arguments must be a list.'
   if (message.startsWith('invalid_') || message === 'unknown_option') return 'The service rejected that input. Check it and try again.'
   if (message.startsWith('unknown_') || message === 'not_found') return 'That no longer exists. Reload the view.'

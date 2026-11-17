@@ -1,6 +1,9 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { Link, useLocation } from 'react-router'
-import { MessageCircle, Search } from 'lucide-react'
+import { Box, MessageCircle, Play, Square, Search } from 'lucide-react'
+import { api } from '@/api'
+import { hacer } from '@/views/acciones'
+import type { usePlay } from './usePlay'
 import type { Status } from '@/api'
 import { Avatar } from '@/components/Avatar'
 import { BRAND } from '@/lib/brand'
@@ -25,7 +28,24 @@ function Miga({ juego, tablero }: { juego: string; tablero?: string }) {
 }
 
 /** Barra superior: miga, buscador (también con «/»), chat con el director, si llegan datos en vivo y quién eres. */
-export function Header({ juego, tablero, status, yo, onCommand }: {
+/** Jugar la última build y abrir el proyecto en Unreal: siempre a mano en la cabecera. */
+function Lanzar({ play }: { play: ReturnType<typeof usePlay> }) {
+  const jugando = !!play.play?.running, hay = !!play.play?.build
+  return <>
+    <button type="button" className="lanzar jugar" disabled={!hay && !jugando} onClick={jugando ? play.onStop : play.onPlay}
+      title={jugando ? 'Cerrar el juego' : hay ? 'Jugar la última build' : play.play?.reason ?? 'Todavía no hay build'}>
+      {jugando ? <Square className="size-3.5" aria-hidden /> : <Play className="size-3.5" aria-hidden />}
+      <span>{jugando ? 'Cerrar juego' : play.starting ? 'Abriendo…' : 'Jugar'}</span>
+    </button>
+    <button type="button" className="lanzar" title="Abrir el proyecto en el editor de Unreal"
+      onClick={() => void hacer(() => api('/unreal/abrir', { method: 'POST', body: {} }), 'Abriendo Unreal: tarda un momento')}>
+      <Box className="size-3.5" aria-hidden /><span>Abrir en Unreal</span>
+    </button>
+  </>
+}
+
+export function Header({ juego, tablero, status, yo, play, onCommand }: {
+  play?: ReturnType<typeof usePlay>
   juego: string; tablero?: string; status: Status | null; yo?: { nombre: string; github?: string | null } | null
   onCommand: (from: HTMLElement | null) => void
 }) {
@@ -52,6 +72,7 @@ export function Header({ juego, tablero, status, yo, onCommand }: {
       <button type="button" className="buscar" aria-label="Buscar tareas y tableros" onClick={(e) => onCommand(e.currentTarget)}>
         <Search className="size-4" aria-hidden /><span>Buscar tareas y tableros</span><kbd aria-hidden>/</kbd>
       </button>
+      {play && <Lanzar play={play} />}
       <Link to="/chat" className="mini" aria-label="Hablar con el director" title="Hablar con el director"><MessageCircle className="size-4" aria-hidden /></Link>
       <span className={caido ? 'vivo caido' : 'vivo'} role="status" data-tour-anchor="director"><i aria-hidden />{estado}</span>
       {yo && <Avatar nombre={yo.nombre} github={yo.github} />}

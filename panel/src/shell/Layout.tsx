@@ -82,7 +82,7 @@ export function Layout({ project }: { project?: string }) {
       <SidebarProvider>
         <Sidebar juego={juego} cuenta={esperan} />
         <div className="principal">
-          <Header juego={juego} tablero={tablero} status={status ?? null} yo={me ? { nombre: me.name, github: me.github } : null} onCommand={onCommand} />
+          <Header juego={juego} tablero={tablero} status={status ?? null} play={play} yo={me ? { nombre: me.name, github: me.github } : null} onCommand={onCommand} />
           <main id="contenido" tabIndex={-1} className="cuerpo px-4 sm:px-6">
             <Pedidos items={status?.pedidos ?? []} />
             <Outlet />

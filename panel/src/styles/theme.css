@@ -280,6 +280,11 @@ svg.ic { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none
 .pie { margin-top: auto; display: flex; gap: 2px; border-top: 1px solid var(--line); padding-top: 10px; }
 .mini { width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--r1); color: var(--faint); }
 .mini:hover { background: var(--s2); color: var(--fg); }
+.lanzar { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r2); background: var(--s1); color: var(--fg); font-size: 13px; font-weight: 500; white-space: nowrap; flex: none; }
+.lanzar:hover:not(:disabled) { background: var(--s2); }
+.lanzar:disabled { color: var(--faint); cursor: not-allowed; }
+.lanzar.jugar:not(:disabled) { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+@media (max-width: 760px) { .lanzar span { display: none; } .lanzar { padding: 0 10px; } }
 .mini:last-child { margin-left: auto; }
 .app[data-plegada] .txt, .app[data-plegada] .cuenta, .app[data-plegada] .juego svg { display: none; }
 .app[data-plegada] .pie { flex-direction: column; }
