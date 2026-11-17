@@ -6,6 +6,7 @@ import { api } from '@/api'
 import { DecisionDetails, DecisionOptions, decisionText, repeatText } from '@/components/DecisionOptions'
 import { EmptyState as VisualEmpty } from '@/visual/art/EmptyState'
 import { StatusDot } from '@/components/StatusDot'
+import { EnlaceTarea } from '@/components/EnlaceTarea'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { animateUpdate, withViewTransition } from '@/feel/transitions'
@@ -105,7 +106,7 @@ export function Decisiones() {
             <div className="flex flex-col gap-1">
               <h3 aria-label={current.reason} title={current.reason} className="text-lg font-semibold">{decisionText(current).reason}</h3>
               <div className="flex items-center gap-3">
-                <span title={task?.title ?? current.taskId} aria-label={`Task: ${task?.title ?? current.taskId}`} className="font-mono text-xs text-muted-foreground">{shortId(current.taskId)}</span>
+                <EnlaceTarea id={current.taskId} titulo={task?.title ?? current.taskId} className="font-mono text-xs text-muted-foreground">{shortId(current.taskId)}</EnlaceTarea>
                 {repeatText(current) && <span className="text-xs text-muted-foreground">{repeatText(current)}</span>}
                 <DecisionDetails decision={current} taskTitle={task?.title} />
               </div>

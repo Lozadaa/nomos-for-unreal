@@ -24,7 +24,11 @@ const imagen = (k: string) => Buffer.from(IMG[k].split(',')[1], 'base64')
 const ahora = Date.now(), min = (m: number) => new Date(ahora - m * 60_000).toISOString()
 const dia = (d: number, h = 12) => { const x = new Date(ahora); x.setDate(x.getDate() - d); x.setHours(h, 0, 0, 0); return x.toISOString() }
 const base = { spec: '', acceptance: [], blockedReason: null, decisionId: null, assigneeRole: null, assigneeProvider: null, parentTaskId: null, dependsOn: [], worktreeId: null, budgetId: null }
-const tarea = (id: string, title: string, over: Record<string, unknown>) => ({ ...base, id, title, createdAt: min(600), updatedAt: min(2), state: 'implementando', area: 'gameplay', ...over })
+// las hechas llevan closedAt (fecha del cierre, lo que da el servicio): las cifras por día salen de ahí
+const tarea = (id: string, title: string, over: Record<string, unknown>) => ({ ...base, id, title, createdAt: min(600), updatedAt: min(2), state: 'implementando', area: 'gameplay', ...over,
+  ...(over.state === 'done' ? { closedAt: over.updatedAt ?? min(2) } : {}) })
+// ELSEFALL=1: como lo vio Richard en Elsefall (cinco tareas en marcha suyas, una atascada de más de un día, una de German, planificador en pausa)
+const elsefall = process.env.ELSEFALL === '1'
 
 const HECHAS = ['El cofre temático suena al abrirse', 'La barra de vida parpadea al recibir daño', 'Las arañas saltan desde las paredes', 'El jefe cambia de fase al 50 %',
   'Los atajos del inventario funcionan con mando', 'El minimapa marca las escaleras', 'La extracción espera a los dos jugadores']
@@ -37,11 +41,17 @@ const tareas = [
   tarea('A110', 'Escaleras y posición', { priority: 1, plannedMinutes: 60, state: 'preparada', ahora: 'Espera turno', area: 'escenarios', spec: '## Qué\nEl piso que toca y cada jugador donde está.' }),
   tarea('H1', 'Del lobby a la partida sin mapa en blanco', { state: 'done', updatedAt: min(60), startedAt: min(140), plannedMinutes: 90 }),
   tarea('H2', 'Los rayos del colapso avisan antes de caer', { state: 'done', updatedAt: min(200), area: 'vfx' }),
+  ...(elsefall ? [
+    tarea('R109', 'R109 La cámara sigue al jugador al bajar escaleras', { startedAt: min(130), state: 'revisando', ahora: 'El revisor mira el trabajo', area: 'camara' }),
+    tarea('R112', 'R112 El minimapa marca las salidas', { startedAt: min(3000), state: 'integrando', ahora: 'Integrando en main', area: 'ui' }),
+    tarea('R117', 'R117 Sonido de los cofres temáticos', { startedAt: min(1568), blockedReason: 'orca: cli_error: git worktree add: Preparing worktree (new branch)', motivo: 'No pudo preparar su copia de trabajo', area: 'audio' }),
+  ] : []),
   ...[4, 6, 5, 7, 3, 2, 4].flatMap((n, i) => Array.from({ length: n }, (_, j) => tarea(`C${i}${j}`, HECHAS[(i * 7 + j) % HECHAS.length], { state: 'done', updatedAt: dia(6 - i, 9 + j) }))).slice(0, 29),
 ]
-const equipo = { me: { id: 'r', name: 'Richard', frente: 'Interfaz y mapa', github: real ? 'octocat' : 'richard-maqueta' }, peers: [{
+const equipo = { me: { id: 'r', name: 'Richard', frente: 'Interfaz y mapa', github: real ? 'octocat' : 'richard-maqueta', ...(elsefall ? { estado: 'conectado', haciendo: [], pausado: true } : {}) }, peers: [{
   id: 'g', name: 'German', frente: 'Personajes', present: true, updatedAt: min(1), github: real ? null : 'german-maqueta', leases: [], build: null,
-  tasks: [{ id: 'R114', title: 'ADVENTURER no se cae al cambiar de cuerpo', state: 'revisando', area: 'gameplay' }, { id: 'R111', title: 'Los drones se pueden golpear', state: 'implementando', area: 'ia' }],
+  tasks: elsefall ? [{ id: 'R111', title: 'R111 Los drones se pueden golpear', state: 'implementando', area: 'ia', ahora: 'Implementando' }]
+    : [{ id: 'R114', title: 'ADVENTURER no se cae al cambiar de cuerpo', state: 'revisando', area: 'gameplay' }, { id: 'R111', title: 'Los drones se pueden golpear', state: 'implementando', area: 'ia' }],
   done: [{ id: 'g1', title: 'Heavy y Light con animación de caída', summary: '', at: min(100) }, { id: 'g2', title: 'B', summary: '', at: dia(1) }, { id: 'g3', title: 'C', summary: '', at: dia(2) },
     { id: 'g4', title: 'D', summary: '', at: dia(3) }, { id: 'g5', title: 'E', summary: '', at: dia(4) }] }] }
 const decisiones = [
@@ -177,7 +187,7 @@ for (const [nombre, viewport] of [['1440', { width: 1440, height: 1000 }], ['375
       const entera = !['lienzo', 'modal'].includes(pantalla) && alto > 0
       if (entera) { await page.setViewportSize({ width: viewport.width, height: viewport.height + alto }); await page.waitForTimeout(400) }
       if (real) await page.waitForFunction(() => [...document.querySelectorAll('img.av')].every((i) => (i as HTMLImageElement).complete), null, { timeout: 15_000 }).catch(() => {})
-      await page.screenshot({ path: join(salida, `${real ? 'avatares' : process.env.ESTUDIO_VACIO === '1' ? `${pantalla}-vacio` : pantalla}-${nombre}-${tema}.png`) })
+      await page.screenshot({ path: join(salida, `${real ? 'avatares' : process.env.ESTUDIO_VACIO === '1' ? `${pantalla}-vacio` : elsefall ? `${pantalla}-legible` : pantalla}-${nombre}-${tema}.png`) })
       if (entera) await page.setViewportSize(viewport)
     }
     await ctx.close()

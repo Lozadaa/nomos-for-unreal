@@ -11,6 +11,7 @@ import type { Approvals } from '@/lib/approvals'
 import type { Decision } from '@/lib/tasks'
 import { startLive, useStore } from '@/store'
 import type { Team } from '@/views/Equipo'
+import { TareaGlobal } from '@/views/Tareas'
 import { CommandMenu, type TaskRef } from './CommandMenu'
 import { Header } from './Header'
 import { Pedidos } from './Pedidos'
@@ -92,6 +93,8 @@ export function Layout({ project }: { project?: string }) {
       <CommandMenu tasks={tasks} open={open} opener={commandOpener.current} onOpenChange={(next) => { if (!next) commandOpener.current = null; setOpen(next) }} paused={status ? paused : undefined} onTogglePause={() => void togglePause.fire()}
         onLegend={showLegend} />
       <LegendSheet open={legend} onOpenChange={setLegend} returnTo={returnTo.current} />
+      {/* el detalle de una tarea (?tarea=): uno solo para todo el panel, se abre desde cualquier sección */}
+      <TareaGlobal />
       <Toaster position="bottom-right" />
     </TooltipProvider>
   )

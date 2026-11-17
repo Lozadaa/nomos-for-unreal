@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api } from '@/api'
 import { Avatar } from '@/components/Avatar'
+import { EnlaceTarea } from '@/components/EnlaceTarea'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useAuthedSrc } from '@/hooks/artifact'
@@ -22,6 +23,7 @@ export function pregunta(reason: string): string {
 
 export interface Toca {
   key: string; taskId: string; titulo: string; pregunta: string; descripcion: string; de: string; imagen: string | null
+  /** Título de la tarea (si está en este Nomos): sale como enlace a su detalle. */ tarea?: string
   decision?: Decision; aprobacion?: ApprovalItem
 }
 
@@ -36,12 +38,12 @@ export function useTeToca() {
   const items: Toca[] = [
     ...(approvals.data?.items ?? []).filter((i) => i.state === 'pending').map((i): Toca => {
       const captura = i.evidence.find((a) => a.kind === 'screenshot' || (a.kind === 'video' && a.previewPath))
-      return { key: `a-${i.id}`, taskId: i.taskId, titulo: `¿Apruebas «${i.title}»?`, pregunta: i.title, descripcion: i.summary, de: de(tarea(i.taskId)),
+      return { key: `a-${i.id}`, taskId: i.taskId, titulo: `¿Apruebas «${i.title}»?`, pregunta: i.title, descripcion: i.summary, de: de(tarea(i.taskId)), tarea: tarea(i.taskId)?.title,
         imagen: captura ? `/artifacts/${encodeURIComponent(captura.id)}/${captura.kind === 'video' ? 'preview' : 'file'}` : thumbs.get(i.taskId) ?? null, aprobacion: i }
     }),
     ...(Array.isArray(decisions.data) ? decisions.data : []).filter((d) => d.state === 'open').map((d): Toca => ({
       key: `d-${d.id}`, taskId: d.taskId, titulo: pregunta(d.reason), pregunta: d.reason, descripcion: d.options.map((o) => o.label).join(', '),
-      de: de(tarea(d.taskId)), imagen: thumbs.get(d.taskId) ?? null, decision: d,
+      de: de(tarea(d.taskId)), tarea: tarea(d.taskId)?.title, imagen: thumbs.get(d.taskId) ?? null, decision: d,
     })),
   ]
   const recargar = () => { decisions.reload(); approvals.reload() }
@@ -66,7 +68,8 @@ function Carta({ item, quien, onHecho }: { item: Toca; quien: Persona; onHecho: 
     <article className="carta" aria-label={item.titulo}>
       {src && !rota && <img src={src} alt={`Imagen de ${item.de}`} loading="lazy" onError={() => setRota(true)} />}
       <div className="in">
-        <div className="quien"><Avatar nombre={quien.nombre} github={quien.github} size="m" /><span>{item.de}</span></div>
+        <div className="quien"><Avatar nombre={quien.nombre} github={quien.github} size="m" />
+          <span>{item.tarea ? <><EnlaceTarea id={item.taskId} titulo={item.tarea} />{item.de.slice(item.tarea.length)}</> : item.de}</span></div>
         <h3>{item.titulo}</h3>
         {item.descripcion && <p className="dim">{d ? `Opciones: ${item.descripcion}.` : item.descripcion}</p>}
         {ajuste !== null && <div className="flex flex-col gap-2">

@@ -26,7 +26,7 @@ function link(label: string, href: string, title: TaskTitle | undefined, key: nu
   const task = /^\/tareas\/([\w-]+)$/.exec(href)?.[1]
   if (task) {
     const shown = title?.(task) ?? (uuid.test(label) || label === task ? 'task' : label)
-    return anchor(key, `/?tarea=${encodeURIComponent(task)}`, uuid.test(label) || label === task ? shown : label)
+    return anchor(key, `?tarea=${encodeURIComponent(task)}`, uuid.test(label) || label === task ? shown : label)
   }
   return /^\/(?!\/)/.test(href) ? anchor(key, href, label) : <Fragment key={key}>{label}</Fragment>
 }

@@ -2,14 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import * as d3 from 'd3'
 import { Avatar } from '@/components/Avatar'
-import { FilaTarea } from '@/components/FilaTarea'
+import { EnlaceTarea } from '@/components/EnlaceTarea'
+import { ConMenu } from '@/components/MenuTarea'
+import { duracion } from '@/lib/time'
 import { useAncho } from '@/charts/useAncho'
 import { useNow } from '@/hooks/time'
 import { cerradasPorDia, type TareaCifra } from '@/lib/cifras'
-import { estadoTexto, presencia, type Estado, type Haciendo, type Persona } from '@/lib/filas'
+import { presencia, type Estado, type Fila, type Haciendo, type Persona } from '@/lib/filas'
 import { useStore } from '@/store'
 import { hacer } from './acciones'
-import { useFilas, useTareaAbierta } from './Tareas'
+import { useAccionesFila, useFilas } from './Tareas'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -32,8 +34,10 @@ export interface Peer { id: string; name: string; frente: string; present: boole
   /** Jam: lo último hecho, su `main` y cuántos commits va por detrás de origin (opcionales: un Nomos viejo no los manda). */
   done?: { id: string; title: string; summary: string; at: string }[]; main?: { commit: string; at: string } | null; behind?: number | null
   /** Fase 1 post-jam: presencia y lo que hace, calculados por el servicio. */
-  estado?: Estado; haciendo?: Haciendo[] }
-export interface Team { /** `github.enabled`: tareas y recados van por GitHub. */ github?: boolean; me: { id: string; name: string; frente: string; github?: string | null; estado?: Estado; haciendo?: Haciendo[] } | null; peers: Peer[] }
+  estado?: Estado; haciendo?: Haciendo[]
+  /** Su planificador está en pausa (ficha nueva; una vieja no lo trae). */ pausado?: boolean }
+export interface Team { /** `github.enabled`: tareas y recados van por GitHub. */ github?: boolean
+  me: { id: string; name: string; frente: string; github?: string | null; estado?: Estado; haciendo?: Haciendo[]; pausado?: boolean } | null; peers: Peer[] }
 
 const working = (t: PeerTask) => t.state !== 'pendiente' && t.state !== 'preparada'
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
@@ -138,7 +142,7 @@ function Pedirle({ persona, tarea, github, onClose }: { persona: Persona; tarea:
  */
 export function Equipo() {
   const { lista, nivel, gente, team } = useFilas()
-  const { abrir, entradas, nivelDe, modales } = useTareaAbierta(lista, nivel)
+  const { entradas, modales } = useAccionesFila(lista, nivel)
   const tasks = useStore((s) => s.tasks)
   const navigate = useNavigate()
   const now = useNow(30_000)
@@ -153,23 +157,30 @@ export function Equipo() {
     <div className="personas">
       {gente.map((p) => {
         const pr = presencia(p, now)
-        const suyas = lista.filter((f) => f.abierta && f.dueno.id === p.id && (f.ajena ? f.ajena.state !== 'pendiente' && f.ajena.state !== 'preparada' : f.task && !['pendiente', 'preparada'].includes(f.task.state)))
+        const abiertas = lista.filter((f) => f.abierta && f.dueno.id === p.id)
+        const enCola = (f: Fila) => ['pendiente', 'preparada'].includes(f.task?.state ?? f.ajena?.state ?? '')
+        const suyas = abiertas.filter((f) => !enCola(f)), cola = abiertas.length - suyas.length
         const dias = semana.map((d) => ({ dia: d.dia, n: d.porPersona[p.id] ?? 0 }))
         const total = dias.reduce((n, d) => n + d.n, 0)
         return <section key={p.id} className="panel persona" aria-label={p.nombre}>
           <header>
             <Avatar nombre={p.nombre} github={p.github} size="g" />
             <div><h2>{p.nombre}</h2>{p.frente && <span className="dim">{p.frente}</span>}</div>
-            <span className={pr.estado === 'trabajando' ? 'chip e-ok' : pr.estado === 'conectado' ? 'chip e-cola' : 'chip'}><i />{estadoTexto[pr.estado]}</span>
+            <span className={pr.estado === 'trabajando' ? 'chip e-ok' : pr.estado === 'conectado' ? 'chip e-cola' : 'chip'} title={pr.texto}><i />{pr.chip}</span>
           </header>
-          <p className="dim text-[13px]">{p.yo ? 'Estás aquí ahora.' : pr.texto.replace('Visto', 'Último movimiento') + '.'} Esta semana ha cerrado {total === 1 ? '1 tarea' : `${total} tareas`}.</p>
-          {!!p.haciendo?.length && <ul className="text-[13px]" aria-label={`Qué hace ${p.nombre}`}>
-            {p.haciendo.map((h) => <li key={h.taskId}><b>{h.titulo}</b>{h.ahora && <span className="dim"> · {h.ahora}</span>}</li>)}
-          </ul>}
+          <p className="frase">{p.yo ? 'Has cerrado' : 'Ha cerrado'} {total === 1 ? '1 tarea' : `${total.toLocaleString('es-ES')} tareas`} esta semana.</p>
           <Semana datos={dias} nombre={p.nombre} />
-          {suyas.length ? <div className="tabla c"><div className="lista-filas">
-            {suyas.map((f) => <FilaTarea key={f.id} fila={f} nivel={nivelDe(f)} entradas={entradas(f)} onOpen={(x) => abrir(x)} />)}
-          </div></div> : <p className="dim text-[13px]">No tiene nada en marcha.</p>}
+          {suyas.length ? <div className="suyas" role="list" aria-label={`Tareas abiertas de ${p.nombre}`}>
+            {suyas.map((f) => <ConMenu key={f.id} titulo={f.titulo} entradas={entradas(f)} className="envoltura tp" role="listitem">
+              <EnlaceTarea id={f.id} titulo={f.titulo} />
+              <span className="linea">
+                <span className={`chip ${f.estado.clase}`}><i />{f.motivo ? `Atascada: ${f.motivo.charAt(0).toLowerCase()}${f.motivo.slice(1)}` : f.estado.texto}</span>
+                {f.ahora && !f.motivo && f.ahora !== f.estado.texto && <span className="dim">{f.ahora}</span>}
+                {f.minutos !== null && <span className="tiempo">{duracion(f.minutos)}</span>}
+              </span>
+            </ConMenu>)}
+          </div> : <p className="dim text-[13px]">No tiene nada en marcha.</p>}
+          {cola > 0 && <p className="dim text-[13px]">{cola === 1 ? '1 más en cola.' : `${cola} más en cola.`}</p>}
           <div className="acc">
             {p.yo ? <Button variant="outline" onClick={() => void navigate('/chat')}>Crear una tarea</Button> : <>
               <Button variant="outline" onClick={() => setPidiendo({ persona: p, tarea: true })}>Crearle una tarea</Button>

@@ -12,11 +12,11 @@ const punto = (x: number, y: number) => ({ getBoundingClientRect: () => DOMRect.
  * El mismo menú por clic derecho sobre el elemento y por su botón «⋯» (para táctil y teclado). Sin filas fijas de
  * botones: las acciones viven aquí. Una entrada sin `onSelect` sale desactivada y su `motivo` va en el `title`.
  */
-export function ConMenu({ titulo, entradas, children, className = 'envoltura' }: { titulo: string; entradas: Entradas; children: ReactNode; className?: string }) {
+export function ConMenu({ titulo, entradas, children, className = 'envoltura', role }: { titulo: string; entradas: Entradas; children: ReactNode; className?: string; role?: string }) {
   const [abierto, setAbierto] = useState(false)
   const [ancla, setAncla] = useState<ReturnType<typeof punto> | undefined>()
   return (
-    <div className={className} onContextMenu={(e) => { e.preventDefault(); setAncla(punto(e.clientX, e.clientY)); setAbierto(true) }}>
+    <div className={className} role={role} onContextMenu={(e) => { e.preventDefault(); setAncla(punto(e.clientX, e.clientY)); setAbierto(true) }}>
       {children}
       <DropdownMenu open={abierto} onOpenChange={(open) => { setAbierto(open); if (!open) setAncla(undefined) }}>
         <DropdownMenuTrigger render={<button type="button" className="mas" aria-label={`Acciones de «${titulo}»`} title="Acciones" />}

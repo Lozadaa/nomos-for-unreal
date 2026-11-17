@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '@/api'
 import { Avatar } from '@/components/Avatar'
+import { ConEnlaces, EnlaceTarea } from '@/components/EnlaceTarea'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { useAuthedSrc } from '@/hooks/artifact'
@@ -24,8 +25,10 @@ function Tecnico({ fila }: { fila: Fila }) {
  * La tarea en un modal: qué se pidió, qué hace ahora, cuánto lleva, quién la lleva, su última captura y cómo
  * corregirla, apurarla o pararla. Lo técnico va plegado al final.
  */
-export function TareaModal({ fila, nivel, captura, corregir = false, acciones, onClose }: {
-  fila: Fila; nivel: 1 | 2 | 3 | null; captura?: string | null; corregir?: boolean; acciones: AccionesTarea; onClose: () => void
+export function TareaModal({ fila, nivel, captura, corregir = false, acciones, lista = [], onClose }: {
+  fila: Fila; nivel: 1 | 2 | 3 | null; captura?: string | null; corregir?: boolean; acciones: AccionesTarea
+  /** Las demás tareas: cualquiera que se nombre aquí («Depende de R109…») es un enlace que salta a ella en este modal. */
+  lista?: Fila[]; onClose: () => void
 }) {
   const src = useAuthedSrc(captura ?? null)
   const [rota, setRota] = useState(false)
@@ -35,6 +38,8 @@ export function TareaModal({ fila, nivel, captura, corregir = false, acciones, o
   const t = tiempo(fila)
   const ajena = !!fila.ajena
   const atascada = !ajena && !!fila.motivo
+  const nombradas = lista.map((f) => ({ id: f.id, titulo: f.titulo, hecha: !f.abierta, ref: f.task?.id ?? f.ajena?.id }))
+  const deps = (fila.task?.dependsOn ?? []).map((d) => lista.find((f) => f.id === d) ?? { id: d, titulo: d, abierta: true })
   useEffect(() => { if (corregir) setTimeout(() => campo.current?.focus(), 50) }, [corregir])
   const enviar = () => void hacer(() => ajena
     ? api('/team/ask', { method: 'POST', body: { to: fila.dueno.nombre, title: fila.titulo, text: texto.trim() } })
@@ -52,9 +57,12 @@ export function TareaModal({ fila, nivel, captura, corregir = false, acciones, o
             <span className="chip">{fila.categoria}</span>
           </DialogDescription>
           <dl>
-            <dt>Qué se pidió</dt><dd>{fila.que || fila.titulo}</dd>
+            <dt>Qué se pidió</dt><dd><ConEnlaces texto={fila.que || fila.titulo} tareas={nombradas} salvo={fila.id} /></dd>
             {fila.motivo ? <><dt>Por qué está parada</dt><dd className="text-bad">{fila.motivo}</dd></>
-              : fila.ahora && <><dt>Ahora mismo</dt><dd>{fila.ahora}</dd></>}
+              : fila.ahora && <><dt>Ahora mismo</dt><dd><ConEnlaces texto={fila.ahora} tareas={nombradas} salvo={fila.id} /></dd></>}
+            {deps.length > 0 && <><dt>Depende de</dt><dd className="flex flex-col gap-1">
+              {deps.map((d) => <span key={d.id}><EnlaceTarea id={d.id} titulo={d.titulo} hecha={!d.abierta} /></span>)}
+            </dd></>}
             {!ajena && <><dt>Tiempo</dt><dd className={cn(t.pasa && 'text-bad')}>{t.largo}</dd></>}
             <dt>La lleva</dt><dd className="flex items-center gap-2"><Avatar nombre={fila.dueno.nombre} github={fila.dueno.github} size="m" />{fila.dueno.nombre}</dd>
           </dl>

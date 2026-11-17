@@ -8,7 +8,7 @@ vi.mock('@/api', () => ({ token: 'tok', ApiError: class extends Error { status =
 import { api } from '@/api'
 import { refresh, resetStore } from '@/store'
 import { filas, ordenar, tiempo } from '@/lib/filas'
-import { Tareas } from './Tareas'
+import { TareaGlobal, Tareas } from './Tareas'
 
 const ahora = Date.now()
 const hace = (min: number) => new Date(ahora - min * 60_000).toISOString()
@@ -47,7 +47,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 const mount = async (url = '/tareas') => {
-  render(<RouterProvider router={createMemoryRouter([{ path: '/tareas', element: <Tareas /> }, { path: '/chat', element: <p>chat</p> }], { initialEntries: [url] })} />)
+  render(<RouterProvider router={createMemoryRouter([{ path: '/tareas', element: <><Tareas /><TareaGlobal /></> }, { path: '/chat', element: <p>chat</p> }], { initialEntries: [url] })} />)
   await act(async () => { await refresh() })
   await screen.findByText('El botín se elige también en los cofres')
 }
@@ -173,7 +173,7 @@ describe('Tareas', () => {
       ? [task('t-r116', { title: 'Munición y cargas', blockedReason: 'orca: cli_error: git worktree add: Preparing worktree', motivo: 'No pudo preparar su copia de trabajo',
         startedAt: hace(1561), ahora: 'Implementando' })]
       : path === '/team' ? team : path === '/decisions' ? [] : path === '/approvals' ? { pending: 0, items: [], general: [] } : path === '/artifacts' ? [] : { ok: true }) as never)
-    render(<RouterProvider router={createMemoryRouter([{ path: '/tareas', element: <Tareas /> }], { initialEntries: ['/tareas'] })} />)
+    render(<RouterProvider router={createMemoryRouter([{ path: '/tareas', element: <><Tareas /><TareaGlobal /></> }], { initialEntries: ['/tareas'] })} />)
     await act(async () => { await refresh() })
     const fila = (await screen.findByText('Munición y cargas')).closest('button')!
     expect(fila).toHaveTextContent('No pudo preparar su copia de trabajo')

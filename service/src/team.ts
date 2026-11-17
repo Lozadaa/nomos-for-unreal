@@ -11,7 +11,7 @@ import { createGit, type Git } from './adapters/git.ts';
 import { targetBranch } from './integration/workspace.ts';
 import { advanceLocal } from './handlers/integrate.ts';
 import type { WorkerContext } from './runner.ts';
-import { haciendo, intervaloLatido, type Haciendo } from './presencia.ts';
+import { haciendo, intervaloLatido, pausado, type Haciendo } from './presencia.ts';
 
 /**
  * Hito 29: varios Nomos sobre el mismo juego. El estado compartido vive en la rama `nomos/equipo` del remoto `origin`:
@@ -35,6 +35,8 @@ export type Card = {id: string; name: string; frente: string; updatedAt: string;
   done?: {id: string; title: string; summary: string; at: string}[]; main?: {commit: string; at: string} | null;
   /** Fase 1 post-jam: presencia (presencia.ts). Opcionales al leer fichas de versiones anteriores. */
   latido?: string; haciendo?: Haciendo[];
+  /** Ajustes post-Elsefall: su planificador está en pausa (el panel dice «En pausa», no «Trabajando»). */
+  pausado?: boolean;
   /** Fase 1 post-jam: a quién invité (aún sin ficha) y a quién saqué; los demás Nomos los ven. */
   invitados?: {github: string; nombre?: string; frente?: string}[]; fuera?: string[]};
 export type Peer = Card & {present: boolean};
@@ -155,7 +157,7 @@ export function myCard(db: DatabaseSync, dataDir: string, now = new Date(), main
     and r.role not in ('revisor','qa') and r.provider not in ('unreal','nomos') order by r.rowid desc limit 1),'') summary
     from tasks t where t.state='done' and (t.owner is null or t.owner not like 'github:%') order by t.updated_at desc limit 5`).all() as NonNullable<Card['done']>;
   return {id, name: team?.name ?? 'Yo', frente: team?.frente ?? '', ...(team?.github ? {github: team.github} : {}), updatedAt: now.toISOString(), tasks, leases, decisions, build: approvedBuild(db, dataDir), requests,
-    done: done.map(d => ({id: d.id, title: d.title, summary: d.summary, at: d.at})), main, latido: now.toISOString(), haciendo: haciendo(db),
+    done: done.map(d => ({id: d.id, title: d.title, summary: d.summary, at: d.at})), main, latido: now.toISOString(), haciendo: haciendo(db), pausado: pausado(db),
     ...(team?.invitados?.length ? {invitados: team.invitados.map(({github, nombre, frente}) => ({github, nombre, frente}))} : {}), ...(team?.fuera?.length ? {fuera: team.fuera} : {})};
 }
 /** Hito 29 T2: la última build estampada con un «Aprobar» del usuario posterior. */

@@ -378,11 +378,29 @@ svg.ic { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none
 .hecho .th { width: 72px; height: 40px; border-radius: 6px; object-fit: cover; flex: none; background: var(--s3); }
 .hecho > div { min-width: 0; flex: 1; }
 .hecho b { font-weight: 500; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hecho small { color: var(--faint); }
+.hecho small { color: var(--faint); display: block; }
+.hecho .tt { font-weight: 500; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* toda tarea nombrada es un enlace a su detalle (Richard, 2026-11-16): se lee como texto, se subraya al pasar */
+.enlace-tarea { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 30%, transparent); text-underline-offset: 3px; border-radius: 3px; }
+.enlace-tarea:hover { text-decoration-color: currentColor; }
+.enlace-tarea:focus-visible { outline: 2px solid var(--run); outline-offset: 2px; }
 
 .personas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 16px; }
 .persona header { display: flex; gap: 12px; align-items: center; }
 .persona header > div { flex: 1; min-width: 0; }
+.persona header h2 { font-size: 16px; }
+.persona .frase { font-size: 15px; margin-top: 2px; }
+/* sus tareas abiertas: una por bloque, el título como único texto fuerte y el estado en palabras debajo */
+.suyas { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.suyas .tp { display: flex; flex-direction: column; gap: 6px; padding: 12px 36px 12px 0; border-bottom: 1px solid var(--line); position: relative; }
+.suyas .tp .enlace-tarea { font-weight: 500; line-height: 1.35; }
+.suyas .tp .linea { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; }
+.suyas .tp .linea .tiempo { margin-left: auto; font-family: inherit; }
+/* en listas el título ya se lee como enlace por su sitio: sin subrayado hasta pasar por encima */
+.suyas .enlace-tarea, .hecho .enlace-tarea { text-decoration-color: transparent; }
+.suyas .enlace-tarea:hover, .hecho .enlace-tarea:hover { text-decoration-color: currentColor; }
+.suyas .tp .mas { position: absolute; top: 10px; right: 0; }
 .tbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 16px; }
 .tbc { border: 1px solid var(--line); border-radius: var(--r3); overflow: hidden; background: var(--s1); display: flex; flex-direction: column; transition: border-color .15s, transform .15s; text-align: left; }
 .tbc:hover { border-color: var(--faint); transform: translateY(-2px); }

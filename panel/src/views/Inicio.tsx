@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router'
 import { Avatar } from '@/components/Avatar'
+import { EnlaceTarea } from '@/components/EnlaceTarea'
+import { cuando } from '@/lib/time'
 import { CabeceraTareas, FilaTarea } from '@/components/FilaTarea'
 import { CerradasPorDia } from '@/charts/CerradasPorDia'
 import { EnMarchaPorPersona } from '@/charts/EnMarchaPorPersona'
@@ -15,7 +17,7 @@ import { cn } from '@/lib/utils'
 import { useStore } from '@/store'
 import { useLatestCaptures } from './Produccion'
 import { TeToca } from './TeToca'
-import { useFilas, useTareaAbierta } from './Tareas'
+import { useAccionesFila, useFilas } from './Tareas'
 
 /** Lo que da `GET /proveedores` (service/src/routes/proveedores.ts). */
 export interface Proveedor { id: string; nombre: string; para: string; queda: number | null; total: number | null; unidad: string; renueva: string | null; apagado?: boolean }
@@ -51,11 +53,10 @@ function LineaProveedor({ p }: { p: Proveedor }) {
 function Hecho({ t, quien, captura }: { t: Task; quien: Persona; captura?: string }) {
   const src = useAuthedSrc(captura ?? null)
   const [rota, setRota] = useState(false)
-  const cuando = new Date(t.closedAt ?? '')
   const con = !!src && !rota
   return <div className="hecho">
     {con && <img className="th" src={src} alt="" loading="lazy" onError={() => setRota(true)} />}
-    <div><b>{t.title}</b><small>{quien.nombre}, {mismoDia(cuando, new Date()) ? 'hoy' : cuando.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} a las {hora(cuando)}{con ? ', con captura' : ''}</small></div>
+    <div><EnlaceTarea id={t.id} titulo={t.title} hecha className="tt" /><small>{quien.nombre}, {cuando(t.closedAt)}{con ? ', con captura' : ''}</small></div>
     <Avatar nombre={quien.nombre} github={quien.github} />
   </div>
 }
@@ -74,7 +75,7 @@ function InicioVista() {
   const tasks = useStore((s) => s.tasks)
   const loaded = useStore((s) => s.loaded)
   const { lista, nivel, gente, toca, team } = useFilas()
-  const { abrir, entradas, nivelDe, modales } = useTareaAbierta(lista, nivel)
+  const { abrir, entradas, nivelDe, modales } = useAccionesFila(lista, nivel)
   const proveedores = useResource<Proveedor[]>('/proveedores')
   const thumbs = useLatestCaptures()
   const now = new Date(useNow(30_000))
@@ -100,6 +101,7 @@ function InicioVista() {
   const porPersona = enMarchaPorPersona(cifras).map((f) => ({ ...f, ...(gente.find((g) => g.id === f.persona) ?? { nombre: f.persona }), id: f.persona }))
   const antigua = marcha.filter((f) => f.minutos !== null).sort((a, b) => (b.minutos ?? 0) - (a.minutos ?? 0))[0]
   const masAntigua = antigua ? `La más antigua es «${antigua.titulo}»: lleva ${tiempo(antigua).largo}.` : null
+  const pie = antigua ? <>La más antigua es «<EnlaceTarea id={antigua.id} titulo={antigua.titulo} />»: lleva {tiempo(antigua).largo}.</> : null
   const n = toca.items.length
 
   return <>
@@ -139,7 +141,7 @@ function InicioVista() {
       </section>
       <section className="panel" aria-label="En marcha por persona">
         <div className="sech"><h2>En marcha por persona</h2></div>
-        <EnMarchaPorPersona filas={porPersona} masAntigua={masAntigua} />
+        <EnMarchaPorPersona filas={porPersona} masAntigua={masAntigua} pie={pie} />
         <div className="ley"><span><i className="bg-run" />Implementando</span><span><i className="bg-rev" />En revisión</span><span><i className="bg-attn" />Espera decisión</span></div>
       </section>
       <section className="panel" aria-label="Proveedores">
