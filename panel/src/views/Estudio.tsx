@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { Flame, LayoutGrid, Network, PlayCircle, Workflow } from 'lucide-react'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { useResource } from '@/hooks/useResource'
 import { useAuthedSrc } from '@/hooks/artifact'
 import { tinte } from '@/tableros/Calor'
@@ -60,7 +61,9 @@ export function Estudio() {
           </span>
         </Link>
       })}
-    </div> : !tableros.loading && <section className="panel" aria-label="Sin tableros">
+    </div> : tableros.loading ? <div className="tbs" role="status" aria-label="Cargando tableros">
+      {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-56 rounded-xl" />)}
+    </div> : <section className="panel" aria-label="Sin tableros">
       <h2>Todavía no hay tableros</h2>
       <p className="dim max-w-[70ch]">Un tablero enseña una parte del juego tal como está en sus archivos: las armas y sus ataques, la rareza del botín, cada
         animación moviéndose. Pide el primero abajo con tus palabras, por ejemplo «las armas con lo que hace cada botón».</p>

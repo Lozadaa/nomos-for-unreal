@@ -11,7 +11,8 @@ const dia = (iso: string, now: Date) => {
 type Dato = { clave: string; texto: string; mal?: boolean }
 
 /** Las piezas de la franja a partir de lo que hay; lo que no se sabe no sale (nunca «undefined»). */
-export function datosSalud({ status, build, unreal, now = new Date() }: { status: Status | null; build?: PlayBuild | null; unreal?: string | null; now?: Date }): Dato[] {
+export function datosSalud({ status, build, unreal, now = new Date() }: { status: Status | null | undefined; build?: PlayBuild | null; unreal?: string | null; now?: Date }): Dato[] {
+  if (status === undefined) return [{ clave: 'Servicio', texto: 'conectando…' }]
   if (!status) return [{ clave: 'Servicio', texto: 'sin respuesta: el panel no recibe datos', mal: true }]
   const datos: Dato[] = []
   const escucha = status.listener ? 'el director escucha' : status.director ? 'el director no escucha' : null
