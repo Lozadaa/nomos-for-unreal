@@ -76,12 +76,14 @@ namespace Nomos.Live
         void OnEnable()
         {
             NomosServicio.Cambio += PintarEstado;
+            NomosVivo.Cambio += PintarFichas;
             EditorApplication.update += Tick;
         }
 
         void OnDisable()
         {
             NomosServicio.Cambio -= PintarEstado;
+            NomosVivo.Cambio -= PintarFichas;
             EditorApplication.update -= Tick;
             if (!docked) Guardar(KPosicion, position);
         }
@@ -143,7 +145,7 @@ namespace Nomos.Live
             teEsperan.CuentaCambio += PintarContador;
 
             Mostrar(Mathf.Clamp(EditorPrefs.GetInt(KSeccion, 0), 0, 2));
-            PintarEstado();
+            PintarFichas();
             NomosServicio.Comprobar();
         }
 
@@ -180,7 +182,33 @@ namespace Nomos.Live
             pausa.tooltip = pausado ? "El director vuelve a repartir trabajo" : "El director deja de repartir trabajo nuevo";
         }
 
-        string FraseConAgentes() => NomosServicio.Frase;
+        string FraseConAgentes()
+        {
+            int n = NomosVivo.Agentes.Count;
+            return NomosServicio.Estado == NomosEstado.Listo && n > 0 ? $"Listo · {n} {(n == 1 ? "agente" : "agentes")}" : NomosServicio.Frase;
+        }
+
+        /// <summary>Una ficha por agente en marcha: punto de su color, nombre y rol, y «en &lt;escena&gt;» si toca otra.</summary>
+        void PintarFichas()
+        {
+            if (fichas == null) return;
+            fichas.Clear();
+            foreach (var a in NomosVivo.Agentes.Values)
+            {
+                var ficha = NomosUI.Fila();
+                ficha.style.marginRight = 8;
+                ficha.Add(NomosIconos.Imagen(NomosIconos.Punto(), 10, a.color));
+                var texto = new Label(NomosVivo.TextoFicha(a));
+                texto.style.marginLeft = 2;
+                ficha.Add(texto);
+                ficha.tooltip = NomosVivo.Tooltip(a);
+                var agente = a;
+                ficha.RegisterCallback<ClickEvent>(_ => NomosVivo.Enfocar(agente));
+                NomosUI.Menu(ficha, m => NomosVivo.Menu(agente, m));
+                fichas.Add(ficha);
+            }
+            PintarEstado();
+        }
 
         void CambiarPausa() =>
             NomosServicio.Post(pausado ? "/director/resume" : "/director/pause", new System.Collections.Generic.Dictionary<string, object>(), (ok, texto) =>
@@ -230,6 +258,9 @@ namespace Nomos.Live
                 default: return Buscar(oscuro ? "d_redLight" : "redLight", "redLight");
             }
         }
+
+        /// <summary>Flecha del editor (apunta a la derecha); el cursor la gira y la tiñe.</summary>
+        public static Texture2D Flecha() => Buscar(EditorGUIUtility.isProSkin ? "d_PlayButton" : "PlayButton", "PlayButton");
 
         /// <summary>Un punto claro del editor que se tiñe con el color del agente.</summary>
         public static Texture2D Punto() => Buscar("sv_icon_dot0_pix16_gizmo", "d_winbtn_mac_inact", "winbtn_mac_inact");
