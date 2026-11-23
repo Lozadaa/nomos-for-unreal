@@ -104,9 +104,9 @@ test('hito 27: pasados 20 min la run falla, el terminal se cierra, command.faile
   assert.equal(f.terms.length, 2);
 });
 
-test('hito 27: en modo sesion (por defecto) no se lanza ningún director', async t => {
+test('hito 27: en modo sesion (por defecto) solo un mensaje de persona lanza director (vivo: tests/vivo-director.test.ts)', async t => {
   const f = setup(t, {});
-  createMessage(f.db, 'Hola', 'web');
+  appendEvent(f.db, 'worker.waiting', null, {runId: 'r', taskId: 'x', question: '¿Sigo?'});
   directorTick(f.ctx, f.later(3600));
   assert.equal(f.pending('director.wake'), 0);
 });

@@ -18,7 +18,7 @@ import { listPeers, teamConfig } from './team.ts';
 import { nomosSkills } from './skills-install.ts';
 import { listarPedidos } from './pedidos.ts';
 import { requiredTypes } from './watcher-cursors.ts';
-import type { EventRow } from './store.ts';
+import { status, type EventRow } from './store.ts';
 
 /** Hito 27: lo que despierta al director (SKILL.md paso 3, Decisiones y «Por aprobar», equipo y conflictos). */
 export const wakeTypes = [...new Set(['message.received', 'run.finished', 'worker.waiting', 'command.failed', 'review.finished', 'test.failed',
@@ -116,16 +116,24 @@ const activeRun = (db: DatabaseSync) => db.prepare("select id,metadata from runs
 const poll = (db: DatabaseSync, runId: string, key = randomUUID()) =>
   enqueue(db, 'director.poll', {runId}, `director.poll:${runId}:${key}`, {notBefore: new Date(Date.now() + pollMs).toISOString()});
 
-/** Pasada del planificador: con `director.mode: "evento"` y sin director en marcha, el primer evento pendiente con
- *  `debounceSeconds` cumplidos encola un despertar (los que llegan en la ventana van en el mismo). */
+/** Lo que escribe una persona (panel o ventana de un motor) despierta al director a los 5 s, también en modo `sesion`. */
+export const ESPERA_PERSONA_MS = 5_000;
+const persona = (e: EventRow) => e.type === 'message.received' && ['web', 'unreal', 'unity'].includes(String(e.payload.origin));
+
+/** Pasada del planificador, sin director en marcha. Un mensaje de una persona pendiente y nadie escuchando
+ *  (`status().listener`) encola un despertar a los `ESPERA_PERSONA_MS`, en cualquier modo. Lo demás, solo con
+ *  `director.mode: "evento"`: el primer evento pendiente con `debounceSeconds` cumplidos (los de la ventana van en el mismo). */
 export function directorTick(ctx: Pick<WorkerContext, 'db' | 'dataDir'>, now = Date.now()): void {
   const {mode, debounceSeconds} = directorConfig(readConfig(ctx.dataDir));
-  if (mode !== 'evento') return;
   const active = activeRun(ctx.db);
   // si su sondeo se perdió (Orca sin responder), un sondeo pasado el plazo la cierra
   if (active) { if (now > Date.parse(JSON.parse(active.metadata as string).deadlineAt)) poll(ctx.db, active.id as string, 'plazo'); return; }
-  const first = pendingWake(ctx.db, ctx.dataDir)[0];
-  if (first && now - Date.parse(first.createdAt) >= debounceSeconds * 1000) enqueue(ctx.db, 'director.wake', {}, `director.wake:${first.seq}`);
+  const pending = pendingWake(ctx.db, ctx.dataDir);
+  // en modo sesion los eventos se acumulan (nadie mueve wake_seq): se busca el mensaje, no solo el primero
+  const message = status(ctx.db).listener ? undefined : pending.find(persona);
+  if (message && now - Date.parse(message.createdAt) >= ESPERA_PERSONA_MS) { enqueue(ctx.db, 'director.wake', {}, `director.wake:${message.seq}`); return; }
+  const first = pending[0];
+  if (mode === 'evento' && first && now - Date.parse(first.createdAt) >= debounceSeconds * 1000) enqueue(ctx.db, 'director.wake', {}, `director.wake:${first.seq}`);
 }
 
 /** Lanza una sesión corta de Claude Code en la raíz del juego con el mismo lanzador que los workers (Orca o proceso). */

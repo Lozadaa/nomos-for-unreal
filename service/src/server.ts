@@ -52,6 +52,18 @@ const capacity = (db: DatabaseSync, dataDir?: string) => { try { return dataDir 
 const disco = (dataDir?: string) => { if (!dataDir) return null; let c = {}; try { c = readConfig(dataDir); } catch { /* por defecto */ }
   return estadoDisco(dataDir, diskConfig(c).minFreeGb); };
 
+/** Lo que acompaña a un mensaje escrito en un motor: «\n[Unreal] nivel: L · selección: a, b y 3 más» (vacío sin contexto). */
+function lineaMotor(origin: string, contexto: unknown): string {
+  if (origin === "web" || !contexto || typeof contexto !== "object") return "";
+  const { nivel, seleccion } = contexto as { nivel?: unknown; seleccion?: unknown };
+  const nombres = Array.isArray(seleccion) ? seleccion.filter(s => typeof s === "string" && s.trim()) as string[] : [];
+  const partes = [
+    typeof nivel === "string" && nivel.trim() ? `${origin === "unity" ? "escena" : "nivel"}: ${nivel.trim()}` : "",
+    nombres.length ? `selección: ${nombres.slice(0, 5).join(", ")}${nombres.length > 5 ? ` y ${nombres.length - 5} más` : ""}` : "",
+  ].filter(Boolean);
+  return partes.length ? `\n[${origin === "unity" ? "Unity" : "Unreal"}] ${partes.join(" · ")}` : "";
+}
+
 /** Siempre levantado: fallos que escaparon a todo `try` (Elsefall murió seis veces así). Se anotan y el servicio sigue. */
 let errores = 0;
 export function survive(dataDir: string): void {
@@ -137,7 +149,11 @@ export function createServer(db: DatabaseSync, token: string, webDir: string, da
       const data = await body(req);
       if (path === "/messages" || (parts[1] === "messages" && parts[3] === "reply")) {
         if (typeof data.text !== "string" || !data.text.trim()) return json(res, 400, { error: "empty_text" });
-        if (path === "/messages") return json(res, 201, createMessage(db, data.text, "web"));
+        if (path === "/messages") {
+          const origin = data.origin ?? "web";
+          if (!["web", "unreal", "unity"].includes(origin as string)) return json(res, 400, { error: "invalid_origin" });
+          return json(res, 201, createMessage(db, data.text + lineaMotor(origin as string, data.contexto), origin as string));
+        }
         if (parts.length === 4) return json(res, 201, publishReply(db, parts[2], data.text));
       }
       // hito 10: el director avisa de que empieza a redactar la respuesta
