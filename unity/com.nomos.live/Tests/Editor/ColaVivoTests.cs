@@ -66,7 +66,7 @@ namespace Nomos.Live.Tests
             var go = new GameObject("Movible");
             NomosColaVivo.UsarCarpetaDePruebas(Dir);
             Encolar("mover", nameof(Paso_NomosPruebaMover));
-            yield return Hasta(() => File.Exists(Salida("mover")), 20);
+            yield return Hasta(() => File.Exists(Salida("mover")) && File.Exists(Path.Combine(Dir, "latido.json")), 20);   // el latido sale una vez por segundo
 
             Assert.IsTrue(File.Exists(Salida("mover")), "sin resultado");
             var r = Json.Parse(File.ReadAllText(Salida("mover")));
@@ -77,25 +77,33 @@ namespace Nomos.Live.Tests
             Assert.IsTrue(File.Exists(Path.Combine(Dir, "latido.json")));
         }
 
+        const string ClaseMal = "Paso_NomosPruebaMal";
+        static string ScriptMal => Path.Combine(Path.GetDirectoryName(Application.dataPath), NomosColaVivo.CarpetaPasos, ClaseMal + ".cs");
+
+        /// <summary>
+        /// Recompila de verdad: Unity aplaza con las pruebas en marcha la compilación que pide AssetDatabase.Refresh, así que se
+        /// fuerza con RecompileScripts. Al borrar el script roto, Unity recompila y recarga a mitad de la prueba: tras la recarga
+        /// las variables locales del enumerador se pierden, por eso todo sale de propiedades estáticas.
+        /// </summary>
         [UnityTest]
         public IEnumerator ColaVivo_ErrorDeSintaxis_OkFalseConElErrorYSinScript()
         {
             Vaciar();
-            const string clase = "Paso_NomosPruebaMal";
-            string carpeta = Path.Combine(Path.GetDirectoryName(Application.dataPath), NomosColaVivo.CarpetaPasos);
-            Directory.CreateDirectory(carpeta);
-            File.WriteAllText(Path.Combine(carpeta, clase + ".cs"), "public static class " + clase + " { public static void Ejecutar() { esto no compila } }");
+            Directory.CreateDirectory(Path.GetDirectoryName(ScriptMal));
+            File.WriteAllText(ScriptMal, "public static class " + ClaseMal + " { public static void Ejecutar() { esto no compila } }");
+            LogAssert.ignoreFailingMessages = true;   // el compilador escribe sus errores en la consola
             NomosColaVivo.UsarCarpetaDePruebas(Dir);
-            Encolar("mal", clase);
-            yield return Hasta(() => File.Exists(Salida("mal")), 120);
+            Encolar("mal", ClaseMal);
+            yield return Hasta(() => File.Exists(Path.Combine(Dir, "en-curso.json")), 10);
+            yield return new RecompileScripts(true, false);
+            yield return Hasta(() => File.Exists(Salida("mal")) && !EditorApplication.isCompiling, 60);
 
+            NomosColaVivo.UsarCarpetaDePruebas(null);
             Assert.IsTrue(File.Exists(Salida("mal")), "sin resultado");
             var r = Json.Parse(File.ReadAllText(Salida("mal")));
             Assert.IsFalse(Json.Bool(r, "ok"));
-            Assert.IsNotEmpty(Json.Str(r, "error"));
-            Assert.IsFalse(File.Exists(Path.Combine(carpeta, clase + ".cs")), "el script roto sigue en el proyecto");
-            NomosColaVivo.UsarCarpetaDePruebas(null);
-            yield return new WaitForDomainReload();   // quitar el script roto recompila y recarga
+            StringAssert.Contains("CS1002", Json.Str(r, "error"));
+            Assert.IsFalse(File.Exists(ScriptMal), "el script roto sigue en el proyecto");
         }
 
         [UnityTest]

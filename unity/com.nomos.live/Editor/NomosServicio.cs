@@ -139,7 +139,7 @@ namespace Nomos.Live
             Fallo();
         }
 
-        /// <summary>Lanza `nomos start --data .nomos` en la raíz del proyecto, sin ventana.</summary>
+        /// <summary>Lanza `nomos start --data .nomos --no-open` en la raíz del proyecto, sin ventana.</summary>
         public static void Iniciar()
         {
             if (Estado == NomosEstado.SinNomos || Estado == NomosEstado.Arrancando) return;
@@ -147,8 +147,8 @@ namespace Nomos.Live
             {
                 bool windows = Application.platform == RuntimePlatform.WindowsEditor;
                 var info = windows
-                    ? new ProcessStartInfo("cmd.exe", "/c \"\"" + Path.Combine(Raiz, "nomos.cmd") + "\" start --data .nomos\"")
-                    : new ProcessStartInfo("/bin/sh", "\"" + Path.Combine(Raiz, "nomos.sh") + "\" start --data .nomos");
+                    ? new ProcessStartInfo("cmd.exe", "/c \"\"" + Path.Combine(Raiz, "nomos.cmd") + "\" start --data .nomos --no-open\"")
+                    : new ProcessStartInfo("/bin/sh", "\"" + Path.Combine(Raiz, "nomos.sh") + "\" start --data .nomos --no-open");
                 info.WorkingDirectory = Raiz;
                 info.UseShellExecute = false;
                 info.CreateNoWindow = true;

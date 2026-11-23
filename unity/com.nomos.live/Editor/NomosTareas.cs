@@ -99,7 +99,7 @@ namespace Nomos.Live
             detalle.style.display = DisplayStyle.Flex;
             detalle.Clear();
             var volver = new Button(Volver) { tooltip = "Volver a la lista" };
-            volver.Add(NomosIconos.Imagen(NomosIconos.Buscar(EditorGUIUtility.isProSkin ? "d_back" : "back", "back", "d_tab_prev", "tab_prev"), 16));
+            volver.Add(NomosIconos.Imagen(NomosIconos.Buscar(EditorGUIUtility.isProSkin ? "d_back" : "back", "back"), 16));
             volver.style.alignSelf = Align.FlexStart;
             detalle.Add(volver);
             var t = ultimas.FirstOrDefault(x => Json.Str(x, "id") == abierta);

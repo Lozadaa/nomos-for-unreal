@@ -174,7 +174,8 @@ namespace Nomos.Live
             bool hay = e != NomosEstado.SinNomos;
             sinNomos.style.display = hay ? DisplayStyle.None : DisplayStyle.Flex;
             cuerpo.style.display = hay ? DisplayStyle.Flex : DisplayStyle.None;
-            punto.image = NomosIconos.Estado(e);
+            punto.image = NomosIconos.Punto();
+            punto.tintColor = NomosIconos.Estado(e);
             frase.text = e == NomosEstado.SinNomos ? "" : FraseConAgentes();
             iniciar.style.display = e == NomosEstado.Parado ? DisplayStyle.Flex : DisplayStyle.None;
             pausa.style.display = e == NomosEstado.Listo ? DisplayStyle.Flex : DisplayStyle.None;
@@ -248,22 +249,15 @@ namespace Nomos.Live
             return null;
         }
 
-        public static Texture2D Estado(NomosEstado e)
-        {
-            bool oscuro = EditorGUIUtility.isProSkin;
-            switch (e)
-            {
-                case NomosEstado.Listo: return Buscar(oscuro ? "d_greenLight" : "greenLight", "greenLight");
-                case NomosEstado.Arrancando: return Buscar(oscuro ? "d_orangeLight" : "orangeLight", "orangeLight");
-                default: return Buscar(oscuro ? "d_redLight" : "redLight", "redLight");
-            }
-        }
+        /// <summary>Color del punto de estado (verde listo, ámbar arrancando, rojo parado).</summary>
+        public static Color Estado(NomosEstado e) =>
+            e == NomosEstado.Listo ? new Color(0.3f, 0.8f, 0.35f) : e == NomosEstado.Arrancando ? new Color(0.95f, 0.7f, 0.2f) : new Color(0.9f, 0.3f, 0.25f);
 
         /// <summary>Flecha del editor (apunta a la derecha); el cursor la gira y la tiñe.</summary>
         public static Texture2D Flecha() => Buscar(EditorGUIUtility.isProSkin ? "d_PlayButton" : "PlayButton", "PlayButton");
 
         /// <summary>Un punto claro del editor que se tiñe con el color del agente.</summary>
-        public static Texture2D Punto() => Buscar("sv_icon_dot0_pix16_gizmo", "d_winbtn_mac_inact", "winbtn_mac_inact");
+        public static Texture2D Punto() => Buscar("sv_icon_dot0_pix16_gizmo", "winbtn_mac_inact");
 
         public static Image Imagen(Texture2D t, float tam, Color? tinte = null)
         {
