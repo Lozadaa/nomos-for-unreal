@@ -1,0 +1,80 @@
+# Nomos dentro del motor: cómo se ve y cómo se usa
+
+Palabras de Richard (2026-11-23): «a nivel de UI quiero que el plugin esté a un nivel alto, y de UX también; la IA de por sí olvida que los que usan esto son humanos y tiene que ser entendible y bonito», «mismo estilo que teníamos en la web, el último».
+
+Vale igual para el plugin de Unreal (Slate) y el paquete de Unity (UI Toolkit). Las dos ventanas se tienen que ver como hermanas del panel web, no como un panel más del editor. Sigue siendo interfaz nativa: no hay nada web dentro.
+
+## De dónde sale el estilo
+
+Del panel de product owner (`panel/src/styles/theme.css`, maqueta aprobada el 2026-11-16): negro real, superficies en tres alturas, texto claro, y color solo cuando informa. La acción principal es clara sobre oscuro; no hay color de marca en los botones.
+
+Las ventanas del plugin van siempre en oscuro, con estos valores y ninguno más. Cada motor los declara una sola vez (un `FSlateStyleSet` propio en Unreal, una hoja USS en Unity); ningún otro archivo lleva un color, un radio o un tamaño de letra escrito a mano.
+
+| Para qué | Nombre | Valor |
+|---|---|---|
+| Fondo de la ventana | `bg` | `#0A0A0A` |
+| Tarjeta, fila, burbuja | `s1` | `#111111` |
+| Fila al pasar el ratón, campo de texto | `s2` | `#171717` |
+| Fila pulsada o elegida | `s3` | `#212121` |
+| Línea fina | `line` | `#242424` |
+| Borde de campo y de foco apagado | `line2` | `#333333` |
+| Texto | `fg` | `#EDEDED` |
+| Texto secundario | `dim` | `#A3A3A3` |
+| Texto de apoyo (horas, contadores) | `faint` | `#808080` |
+| Texto sobre un botón principal | `inv` | `#0A0A0A` |
+| Te espera a ti, atención | `attn` | `#F5A524` |
+| En marcha | `run` | `#5AA2FF` |
+| En revisión | `rev` | `#A78BFA` |
+| Hecho, bien, conectado | `ok` | `#3ECF8E` |
+| Falló, error | `bad` | `#FF6166` |
+
+- **Radios:** 6 px en chips y botones, 10 px en tarjetas y campos, 14 px en la ventana de detalle.
+- **Espacios:** solo 4, 8, 12, 16 y 24 px. Margen de la ventana 16; entre tarjetas 8; dentro de una tarjeta 12.
+- **Letra:** Geist si está empaquetada con el plugin; si no, la del editor. Tamaños: 12 apoyo, 13 texto, 15 título de sección, 18 título de ventana. Dos pesos: normal y seminegrita. Nada en mayúsculas sostenidas.
+- **Números y atajos** (horas, contadores, teclas): la variante monoespaciada.
+- **Movimiento:** 120 ms al pasar el ratón, 180 ms al abrir o cambiar de sección. Nada rebota ni parpadea.
+- **Sombras:** ninguna. La altura se da con la superficie (`s1` sobre `bg`) y una línea.
+
+## Los colores de estado solo informan
+
+- Un punto de 8 px o un chip con el color, y siempre con su palabra al lado («En marcha», «Te espera»). El color nunca va solo.
+- El color de un agente (el de su cursor) aparece en su punto, en el borde izquierdo de su ficha y en su cursor; no tiñe fondos.
+- El botón principal de cada vista es claro sobre oscuro (`fg` de fondo, `inv` de texto). Como mucho uno por vista. Los demás son de contorno (`line2`) o solo texto.
+
+## Reglas de uso: quien lo usa es una persona
+
+1. **Lo primero que se lee es qué pasa y qué puedes hacer.** Cada ventana abre con una frase en lenguaje llano («Nomos está trabajando en 3 tareas», «Nomos está parado»), no con ids, rutas ni nombres de estados internos.
+2. **Ninguna palabra interna a la vista.** Nada de `runId`, `taskId`, hashes, nombres de ramas ni estados en inglés. Los estados salen con sus palabras del panel web. Los ids, solo en el tooltip, para quien los busque.
+3. **Cada fila contesta tres cosas en orden:** qué es (título, en `fg`), cómo va (estado, con su punto) y quién lo lleva (nombre y color del agente o la persona). Lo demás, al pasar el ratón.
+4. **Los vacíos enseñan el siguiente paso.** «Todavía no le has pedido nada a Nomos. Escribe abajo qué quieres hacer.» Nunca una ventana en blanco ni un «Sin datos».
+5. **Cargar no mueve nada.** Mientras llega la respuesta se ven filas fantasma del mismo alto que las reales; al refrescar cada 3 s no hay parpadeo ni salto, y la fila bajo el ratón no cambia de sitio.
+6. **Un error dice qué pasó y qué hacer,** en una línea y en el sitio donde ocurrió: «No pude enviar el mensaje. Nomos no responde: pulsa Iniciar.» Nunca un código ni un volcado.
+7. **Lo que pulsas responde al momento.** Enviar vacía la caja y enseña tu mensaje ya en la lista como «Enviando…»; resolver una Decisión marca la opción elegida antes de que conteste el servicio, y la deshace con aviso si falla.
+8. **Lo que te espera a ti se ve desde cualquier sección:** el segmento «Te esperan» lleva su contador en `attn`, y la fila de estado lo dice («2 cosas te esperan»).
+9. **Teclado:** Enter envía, Mayús+Enter salta de línea, Esc vuelve atrás o cierra el detalle, las flechas recorren las filas, y el foco se ve siempre (contorno de 2 px en `fg`).
+10. **Nada se corta sin avisar.** Un título largo acaba en puntos suspensivos y se lee entero al pasar el ratón; los textos largos (lo que pide una tarea, una respuesta del director) hacen salto de línea.
+11. **Tamaños para una mano con ratón:** filas de 36 px como mínimo, botones de 28, y 8 px entre dos cosas pulsables.
+12. **La regla de siempre:** sin franjas fijas de instrucciones ni filas fijas de botones por elemento; información al pasar el ratón, acciones en el clic derecho. Las opciones de una Decisión son la excepción: son el contenido.
+
+## Cómo queda cada pieza
+
+- **Fila de estado:** punto y frase a la izquierda, botones a la derecha (Iniciar o Parar/Seguir; Iniciar es el principal cuando Nomos está parado). Debajo, las fichas de los agentes: chip de 24 px de alto con su punto de color, nombre y rol.
+- **Conmutador de secciones:** tres segmentos del mismo ancho; el elegido en `s3` con texto `fg`, los demás en `dim`.
+- **Conversación:** tus mensajes a la derecha en `s2`, los de Nomos a la izquierda en `s1`, radio 10, ancho máximo del 80 %. Bajo tu mensaje, en `faint`, su estado («Leído», «Respondiendo…» con tres puntos que laten). Lo que Nomos creó a partir de él sale debajo como chips que abren la tarea. La caja de escribir, pegada abajo, crece hasta 5 líneas; dentro, a la derecha, el botón de enviar.
+- **Tareas:** tarjetas `s1` de una fila: punto de estado, título, y a la derecha el chip del agente. Agrupadas con un rótulo en `dim`: «Te esperan», «En marcha», «En cola», «Hechas» (esta última plegada). El detalle entra desde la derecha en 180 ms y trae arriba un «Volver».
+- **Te esperan:** una tarjeta por cosa, con una línea de contexto en `dim` (de qué tarea viene), la pregunta en `fg` a 15 px y debajo las opciones. La recomendada es el botón principal y lleva «Recomendada» en `faint` debajo; las demás, de contorno. Una aprobación con imagen enseña la miniatura, y un clic la abre grande.
+- **Equipo:** fila de 52 px por persona: punto de estado, nombre en seminegrita, frente en `dim`; segunda línea con lo que hace ahora; a la derecha, en `faint`, hace cuánto dio señal. Tú vas primero, con «(tú)». Un choque de reservas sale como una línea en `attn` dentro de su fila.
+- **Cursor de un agente:** flecha de 16 px de su color con un borde de 1 px en `bg` para que se lea sobre cualquier fondo; pegada a ella, una etiqueta con fondo de su color, texto `inv`, radio 6 y el nombre en seminegrita seguido del rol. Debajo, en una pastilla `s1` con texto `fg`, lo que hace ahora. El tooltip es una tarjeta `s1` con línea `line2`, radio 10 y 12 px de margen: título de la tarea, qué hace, cuánto lleva, y dos listas cortas (qué toca, qué tiene reservado).
+- **Caja de contorno:** línea de 2 px en pantalla del color del agente (no en unidades del mundo: tiene que verse igual de fina de cerca y de lejos), con las esquinas marcadas.
+
+## Cómo se da por buena
+
+No vale con que compile. Cada ventana se abre con datos de mentira que cubran sus estados y se captura:
+
+- Nomos: parado, arrancando, y listo con cada una de las tres secciones (vacía, con contenido normal, con un error).
+- Equipo: tres personas en tres estados, con un choque de reservas.
+- Presencia: dos agentes a la vez en la escena, uno con el tooltip abierto.
+
+Las capturas van a `docs/capturas/vivo/` (y `docs/capturas/vivo/unity/`), a 480×720 y 960×1080 las ventanas y a 1920×1080 la escena. Quien las hace las abre y las compara con esta página y con el panel web antes de entregar: que se lea de un vistazo qué pasa, que nada se vea plano, apretado, cortado o con el aspecto por defecto del editor, y que el contraste del texto pase 4,5:1.
+
+Ninguna pieza lleva iconos dibujados a mano con formas o caracteres: se usan los del motor, teñidos con `fg` o `dim`.
