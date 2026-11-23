@@ -17,7 +17,7 @@ import { dbFile } from '../legacy.ts';
 import { enCache, plantillasRecetas, recordar, validarReceta } from './recetas.ts';
 import { carpetasCrash, ultimoCrash } from './crash.ts';
 import { mcpConnect, type Mcp } from './mcp.ts';
-import { runVivo } from './vivo.ts';
+import { runEnMarcha, runVivo } from './vivo.ts';
 import { motorDe } from '../motor.ts';
 
 /**
@@ -288,18 +288,6 @@ async function conTurno<T>(turno: {info: ServiceInfo; tarea: string} | null, upr
  * `nomos ue parar` lo cierra y `nomos ue estado` dice si está abierto. Sale con 1 si el script o algún test falla.
  * En pruebas `NOMOS_UE_FAKE` es el editor falso (se lanza con node).
  */
-/** La run de quien llama, para que el cursor lleve su nombre: la de `--tarea` o la del director en marcha; sin run, 'director'. */
-function runEnMarcha(dataDir: string, tarea?: string): string {
-  if (!existsSync(dbFile(dataDir))) return 'director';
-  try {
-    const db = openDb(dbFile(dataDir));
-    try {
-      const row = tarea ? db.prepare("select id from runs where state='running' and task_id=? order by started_at desc limit 1").get(tarea)
-        : db.prepare("select id from runs where state='running' and role='director' order by started_at desc limit 1").get();
-      return (row?.id as string | undefined) ?? 'director';
-    } finally { db.close(); }
-  } catch { return 'director'; }
-}
 /** El UnrealEditor-Cmd que pide el `.uproject` de `dir`, si está instalado. */
 const engineCmd = (dir: string) => { const e = gameEngine(dir); return e && 'cmd' in e ? e.cmd : undefined; };
 export async function ueCli(argv: string[]): Promise<boolean> {

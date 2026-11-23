@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { WarmResult } from './caliente.ts';
 import { MAX_TEXTO } from '../vivo/toques.ts';
+import { openDb } from '../db.ts';
+import { dbFile } from '../legacy.ts';
 
 /**
  * Trabajo en vivo: un paso en el editor que tiene abierto la persona. Misma cola de archivos que el editor caliente
@@ -28,7 +30,7 @@ export const editorDePersona = (uproject: string) => latidoVivo(vivoDir(uproject
 export async function encolar(dir: string, trabajo: Record<string, unknown>, timeoutMs: number): Promise<WarmResult> {
   if (!latidoVivo(dir)) throw new Error('editor_cerrado');
   const pid = latido(dir)?.pid;
-  const id = randomUUID(), entrada = join(dir, 'entrada', `${id}.json`), hecho = join(dir, 'salida', `${id}.json`);
+  const id = typeof trabajo.id === 'string' ? trabajo.id : randomUUID(), entrada = join(dir, 'entrada', `${id}.json`), hecho = join(dir, 'salida', `${id}.json`);
   mkdirSync(join(dir, 'entrada'), {recursive: true});
   writeFileSync(`${entrada}.tmp`, JSON.stringify({...trabajo, id}));
   renameSync(`${entrada}.tmp`, entrada);
@@ -51,4 +53,17 @@ export function runVivo(uproject: string, file: string, paso: {runId: string; te
   const timeoutMs = opts.timeoutMs ?? 10 * 60_000;
   return encolar(vivoDir(uproject), {script: file.replace(/\\/g, '/'), limite: timeoutMs / 1000,
     env: {NOMOS_PASO_RUN: paso.runId, NOMOS_PASO_TEXTO: paso.texto.slice(0, MAX_TEXTO)}}, timeoutMs);
+}
+
+/** La run de quien llama, para que el cursor lleve su nombre: la de `--tarea` o la del director en marcha; sin run, 'director'. */
+export function runEnMarcha(dataDir: string, tarea?: string): string {
+  if (!existsSync(dbFile(dataDir))) return 'director';
+  try {
+    const db = openDb(dbFile(dataDir));
+    try {
+      const row = tarea ? db.prepare("select id from runs where state='running' and task_id=? order by started_at desc limit 1").get(tarea)
+        : db.prepare("select id from runs where state='running' and role='director' order by started_at desc limit 1").get();
+      return (row?.id as string | undefined) ?? 'director';
+    } finally { db.close(); }
+  } catch { return 'director'; }
 }

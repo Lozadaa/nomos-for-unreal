@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { pasoUnity, unityCli, vivoDirUnity } from '../service/src/unity/vivo.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { motorDe, versionUnity } from '../service/src/motor.ts';
@@ -68,4 +70,63 @@ test('nomos start arranca en un proyecto de Unity: /status dice unity y POST /me
     if (started.status === 0) assert.match(stop.stdout, /DETENIDO/, stop.stderr);
     removeDir(u);
   }
+});
+
+const pasoCs = 'using UnityEditor;\npublic static class Paso\n{\n    public static void Ejecutar() { }\n}\n';
+const pasosEn = (u: string) => { const d = join(u, 'Assets', 'Editor', 'NomosPasos'); return existsSync(d) ? readdirSync(d) : []; };
+
+test('unity paso sin latido: editor_cerrado en menos de 5 s y ningún .cs nuevo en Assets/', async () => {
+  const u = unity();
+  try {
+    writeFileSync(join(u, 'mover.cs'), pasoCs);
+    const t0 = Date.now();
+    await assert.rejects(pasoUnity(u, join(u, 'mover.cs'), {runId: 'r1', texto: 'prueba'}), /editor_cerrado/);
+    assert.ok(Date.now() - t0 < 5000);
+    assert.deepEqual(pasosEn(u), []);
+  } finally { removeDir(u); }
+});
+
+test('unity paso con latido: copia el script como Paso_<id> y el trabajo lleva clase, runId y texto', async () => {
+  const u = unity(), cola = vivoDirUnity(u);
+  try {
+    writeFileSync(join(u, 'mover.cs'), pasoCs);
+    mkdirSync(cola, {recursive: true});
+    writeFileSync(join(cola, 'latido.json'), JSON.stringify({pid: process.pid, en: Date.now() / 1000}));
+    let visto: any = null, cs = '';
+    const consumidor = (async () => {
+      for (let i = 0; i < 100 && !visto; i++, await sleep(20)) {
+        const [f] = existsSync(join(cola, 'entrada')) ? readdirSync(join(cola, 'entrada')).filter(n => n.endsWith('.json')) : [];
+        if (!f) continue;
+        visto = JSON.parse(readFileSync(join(cola, 'entrada', f), 'utf8'));
+        cs = readFileSync(join(u, 'Assets', 'Editor', 'NomosPasos', `${visto.clase}.cs`), 'utf8');
+        rmSync(join(cola, 'entrada', f));
+        mkdirSync(join(cola, 'salida'), {recursive: true});
+        writeFileSync(join(cola, 'salida', `${visto.id}.json`), JSON.stringify({ok: true, salida: '', error: null, ms: 9}));
+      }
+    })();
+    const r = await pasoUnity(u, join(u, 'mover.cs'), {runId: 'r1', texto: 'baja la cámara'});
+    await consumidor;
+    assert.equal(r.ok, true);
+    assert.equal(visto.clase, `Paso_${visto.id}`);
+    assert.match(visto.clase, /^Paso_[0-9a-f]{32}$/);
+    assert.deepEqual([visto.runId, visto.texto], ['r1', 'baja la cámara']);
+    assert.match(cs, new RegExp(`public static class ${visto.clase}\\b`));
+    assert.doesNotMatch(cs, /class Paso\s*\n/);
+  } finally { removeDir(u); }
+});
+
+test('unity paso: un script sin `class Paso` con Ejecutar se rechaza antes de tocar Assets/', async () => {
+  const u = unity(), cola = vivoDirUnity(u);
+  try {
+    writeFileSync(join(u, 'malo.cs'), 'public static class Otra { public static void Hacer() {} }');
+    mkdirSync(cola, {recursive: true});
+    writeFileSync(join(cola, 'latido.json'), JSON.stringify({pid: process.pid, en: Date.now() / 1000}));
+    await assert.rejects(pasoUnity(u, join(u, 'malo.cs'), {runId: 'r1', texto: 'x'}), /class Paso/);
+    assert.deepEqual(pasosEn(u), []);
+  } finally { removeDir(u); }
+});
+
+test('nomos unity paso sin --texto: error de uso que nombra --texto', async () => {
+  await assert.rejects(unityCli(['unity', 'paso', 'mover.cs']), /--texto/);
+  assert.equal(await unityCli(['status']), false, 'otra orden no es esta');
 });
