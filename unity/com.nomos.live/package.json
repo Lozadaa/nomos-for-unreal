@@ -1,0 +1,7 @@
+{
+  "name": "com.nomos.live",
+  "version": "0.1.0",
+  "displayName": "Nomos Live",
+  "description": "Nomos dentro del editor de Unity: ventana nativa, pasos en vivo del director y presencia de los agentes.",
+  "unity": "6000.0"
+}

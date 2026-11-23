@@ -3,6 +3,7 @@ import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs
 import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { gameSkills, nomosSkills } from './skills-install.ts';
+import { motorDe } from './motor.ts';
 
 /** Hito 30: Nomos viaja dentro del repo del juego (`Tools/Nomos`, `.claude/skills`, envoltorios y sección en CLAUDE.md). */
 const own = resolve(import.meta.dirname, '..', '..');
@@ -23,10 +24,21 @@ Nomos for Unreal viaja en este repo: servicio y panel en \`Tools/Nomos/\` (versi
 - \`.nomos/\` son datos locales de cada persona y quedan fuera de Git.
 - No edites \`Tools/Nomos/\` a mano: se renueva con \`nomos embed <juego> --update\` desde el repo de Nomos.
 `;
+/** La misma sección en un juego de Unity: sin Unreal y con la línea del paquete. */
+export const claudeSectionUnity = claudeSection.replace('Nomos for Unreal viaja', 'Nomos viaja').replace(', Claude Code, Unreal)', ', Claude Code)')
+  + '- Este juego es de Unity: el paquete `com.nomos.live` (ventana de Nomos y pasos en vivo) está en `Packages/com.nomos.live`; '
+  + 'lo que cambie la escena con la persona delante va con `nomos unity paso`.\n';
 
-/** Copia Nomos al juego; no hace commit. Sin `update`, un `Tools/Nomos` existente es un error. */
+/** Copia `from` a `to` (borrando la copia anterior) sin lo que compila el motor ni Python compilado. */
+function copia(from: string, to: string, fuera = /^(Binaries|Intermediate)([\\/]|$)/) {
+  rmSync(to, {recursive: true, force: true});
+  cpSync(from, to, {recursive: true, filter: path => !fuera.test(relative(from, path)) && !compilado.test(path)});
+}
+
+/** Copia Nomos al juego; no hace commit. Sin `update`, un `Tools/Nomos` existente es un error. En un juego de Unity
+ *  lleva el paquete `com.nomos.live` a `Packages/` en vez del plugin `NomosLive` y deja fuera las skills `ue-*`. */
 export function embed(game: string, {update = false, source = own, skills = nomosSkills} = {}): string[] {
-  const tools = join(game, 'Tools', 'Nomos');
+  const tools = join(game, 'Tools', 'Nomos'), unity = motorDe(game) === 'unity';
   if (existsSync(tools) && !update) throw new Error('Tools/Nomos ya existe: usa --update');
   if (!existsSync(join(source, 'panel', 'dist', 'index.html'))) throw new Error('Falta panel/dist: ejecuta npm run build en Nomos');
   rmSync(tools, {recursive: true, force: true});
@@ -34,27 +46,26 @@ export function embed(game: string, {update = false, source = own, skills = nomo
   for (const part of parts) cpSync(join(source, part), join(tools, part), {recursive: true, filter: path => !compilado.test(path)});
   const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {cwd: source, encoding: 'utf8', windowsHide: true}).trim();
   writeFileSync(join(tools, 'VERSION'), `${commit} ${new Date().toISOString().slice(0, 10)}\n`);
-  for (const name of embeddedSkills) {
+  const skillNames = embeddedSkills.filter(name => !unity || !name.startsWith('ue-'));
+  for (const name of skillNames) {
     const dest = join(game, '.claude', 'skills', name);
     rmSync(dest, {recursive: true, force: true});
     cpSync(join(skills, name), dest, {recursive: true, filter: path => !/[\/]node_modules$/.test(path) && !compilado.test(path)});
   }
-  const plugin = join(source, 'plugin', 'NomosLive'), conPlugin = existsSync(plugin);
-  if (conPlugin) {
-    const dest = join(game, 'Plugins', 'NomosLive');
-    rmSync(dest, {recursive: true, force: true});
-    cpSync(plugin, dest, {recursive: true, filter: path => !/^(Binaries|Intermediate)([\\/]|$)/.test(relative(plugin, path)) && !compilado.test(path)});
-  }
+  // vivo: el plugin de editor del motor del juego; un Nomos embebido antiguo no lo trae y se salta
+  const plugin = unity ? join(source, 'unity', 'com.nomos.live') : join(source, 'plugin', 'NomosLive');
+  const destino = unity ? 'Packages/com.nomos.live' : 'Plugins/NomosLive', conPlugin = existsSync(plugin);
+  if (conPlugin) copia(plugin, join(game, destino), unity ? /^Library([\\/]|$)/ : undefined);
   writeFileSync(join(game, 'nomos.cmd'), '@echo off\r\nnode "%~dp0Tools\\Nomos\\service\\src\\cli.ts" %*\r\n');
   writeFileSync(join(game, 'nomos.sh'), '#!/bin/sh\nexec node "$(dirname "$0")/Tools/Nomos/service/src/cli.ts" "$@"\n', {mode: 0o755});
   const claude = join(game, 'CLAUDE.md'), text = existsSync(claude) ? readFileSync(claude, 'utf8') : '';
-  const section = /^## Nomos[ \t]*\r?\n[\s\S]*?(?=^## |(?![\s\S]))/m;
-  writeFileSync(claude, section.test(text) ? text.replace(section, claudeSection + '\n').replace(/\n+$/, '\n')
-    : (text ? text.replace(/\s*$/, '\n\n') : '') + claudeSection);
+  const section = /^## Nomos[ \t]*\r?\n[\s\S]*?(?=^## |(?![\s\S]))/m, mine = unity ? claudeSectionUnity : claudeSection;
+  writeFileSync(claude, section.test(text) ? text.replace(section, mine + '\n').replace(/\n+$/, '\n')
+    : (text ? text.replace(/\s*$/, '\n\n') : '') + mine);
   const ignore = join(game, '.gitignore'), lines = existsSync(ignore) ? readFileSync(ignore, 'utf8') : '';
-  const faltan = [...ignorados, ...(conPlugin ? pluginIgnorado : [])].filter(l => !lines.split(/\r?\n/).some(x => x.trim().replace(/^\//, '') === l || l === '.nomos/' && /^\/?\.nomos\/?$/.test(x.trim())));
+  const faltan = [...ignorados, ...(conPlugin && !unity ? pluginIgnorado : [])].filter(l => !lines.split(/\r?\n/).some(x => x.trim().replace(/^\//, '') === l || l === '.nomos/' && /^\/?\.nomos\/?$/.test(x.trim())));
   if (faltan.length) writeFileSync(ignore, (lines ? lines.replace(/\s*$/, '\n') : '') + faltan.join('\n') + '\n');
-  return ['Tools/Nomos', ...embeddedSkills.map(name => `.claude/skills/${name}`), ...(conPlugin ? ['Plugins/NomosLive'] : []), 'nomos.cmd', 'nomos.sh', 'CLAUDE.md', '.gitignore'];
+  return ['Tools/Nomos', ...skillNames.map(name => `.claude/skills/${name}`), ...(conPlugin ? [destino] : []), 'nomos.cmd', 'nomos.sh', 'CLAUDE.md', '.gitignore'];
 }
 
 /** `nomos embed <juego> [--update]`. */

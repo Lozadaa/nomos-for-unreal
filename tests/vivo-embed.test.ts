@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { embed, embeddedSkills } from '../service/src/embed.ts';
@@ -48,4 +48,34 @@ test('un Nomos sin plugin/NomosLive (embebido antiguo) se salta sin error', () =
     assert.ok(!embed(f.game, f.opts).includes('Plugins/NomosLive'));
     assert.ok(!existsSync(join(f.game, 'Plugins')));
   } finally { f.close(); }
+});
+
+test('en un proyecto de Unity, embed lleva el paquete com.nomos.live a Packages/ y nada de Unreal', () => {
+  const f = fuente();
+  try {
+    mkdirSync(join(f.game, 'ProjectSettings'));
+    writeFileSync(join(f.game, 'ProjectSettings', 'ProjectVersion.txt'), 'm_EditorVersion: 6000.0.32f1\n');
+    const lista = embed(f.game, f.opts);
+    assert.ok(lista.includes('Packages/com.nomos.live'));
+    assert.ok(existsSync(join(f.game, 'Packages/com.nomos.live/package.json')));
+    assert.ok(existsSync(join(f.game, 'Packages/com.nomos.live/Editor/Nomos.Live.Editor.asmdef')));
+    assert.ok(!existsSync(join(f.game, 'Plugins/NomosLive')));
+    assert.ok(!lista.includes('Plugins/NomosLive'));
+    assert.deepEqual(readdirSync(join(f.game, '.claude', 'skills')).filter(n => n.startsWith('ue-')), []);
+    assert.ok(existsSync(join(f.game, '.claude/skills/nomos/SKILL.md')));
+    const ignore = readFileSync(join(f.game, '.gitignore'), 'utf8');
+    assert.match(ignore, /^\.nomos\/$/m);
+    assert.doesNotMatch(ignore, /NomosLive/);
+    assert.match(readFileSync(join(f.game, 'CLAUDE.md'), 'utf8'), /Unity/);
+    embed(f.game, {...f.opts, update: true});
+    assert.ok(existsSync(join(f.game, 'Packages/com.nomos.live/package.json')), '--update lo renueva');
+  } finally { f.close(); }
+});
+
+test('el paquete del repo se llama com.nomos.live, versión 0.1.0, con un solo ensamblado de editor', () => {
+  const raiz = join(import.meta.dirname, '..', 'unity', 'com.nomos.live');
+  const pkg = JSON.parse(readFileSync(join(raiz, 'package.json'), 'utf8'));
+  assert.deepEqual([pkg.name, pkg.version], ['com.nomos.live', '0.1.0']);
+  const asm = JSON.parse(readFileSync(join(raiz, 'Editor', 'Nomos.Live.Editor.asmdef'), 'utf8'));
+  assert.deepEqual(asm.includePlatforms, ['Editor']);
 });
