@@ -60,15 +60,31 @@ bool FNomosServicio::LeerServiceJson()
 	Puerto = 0;
 	if (!FFileHelper::LoadFileToString(Texto, *FPaths::Combine(Dir, TEXT(".nomos"), TEXT("service.json"))))
 	{
-		return false;
+		// un worker en su worktree: `.git` es un archivo «gitdir: <copia principal>/.git/worktrees/<nombre>» y el
+		// servicio es el de la copia principal
+		FString Git;
+		if (!FFileHelper::LoadFileToString(Git, *FPaths::Combine(Dir, TEXT(".git"))) || !Git.StartsWith(TEXT("gitdir:")))
+		{
+			return false;
+		}
+		FString Principal = Git.Mid(7).TrimStartAndEnd().Replace(TEXT("\\"), TEXT("/"));
+		const int32 Corte = Principal.Find(TEXT("/.git/worktrees/"));
+		if (Corte == INDEX_NONE || !FFileHelper::LoadFileToString(Texto, *FPaths::Combine(Principal.Left(Corte), TEXT(".nomos"), TEXT("service.json"))))
+		{
+			return false;
+		}
 	}
 	TSharedPtr<FJsonObject> Info;
 	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Texto), Info) || !Info.IsValid())
 	{
 		return false;
 	}
-	Puerto = static_cast<int32>(Info->GetNumberField(TEXT("port")));
-	Token = Info->GetStringField(TEXT("token"));
+	int32 Leido = 0;
+	if (!Info->TryGetNumberField(TEXT("port"), Leido) || !Info->TryGetStringField(TEXT("token"), Token))
+	{
+		return false;
+	}
+	Puerto = Leido;
 	return Puerto > 0;
 }
 
