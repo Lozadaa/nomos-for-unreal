@@ -1,0 +1,22 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1.0",
+	"FriendlyName": "Nomos Live",
+	"Description": "Nomos dentro del editor: ventana nativa para pedir y decidir, y el cursor de cada agente sobre lo que toca.",
+	"Category": "Editor",
+	"CreatedBy": "Nomos",
+	"CanContainContent": true,
+	"IsBetaVersion": true,
+	"EnabledByDefault": true,
+	"Modules": [
+		{
+			"Name": "NomosLive",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit"
+		}
+	],
+	"Plugins": [
+		{ "Name": "PythonScriptPlugin", "Enabled": true }
+	]
+}
