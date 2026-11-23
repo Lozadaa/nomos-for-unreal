@@ -1,0 +1,8 @@
+{
+  "name": "com.nomos.live",
+  "version": "0.1.0",
+  "displayName": "Nomos Live",
+  "description": "Nomos dentro del editor: ventana nativa, pasos en vivo y el cursor de cada agente en la vista de escena.",
+  "unity": "6000.0",
+  "author": { "name": "Nomos" }
+}
