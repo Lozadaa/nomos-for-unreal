@@ -17,6 +17,7 @@ import { dbFile } from '../legacy.ts';
 import { enCache, plantillasRecetas, recordar, validarReceta } from './recetas.ts';
 import { carpetasCrash, ultimoCrash } from './crash.ts';
 import { mcpConnect, type Mcp } from './mcp.ts';
+import { runVivo } from './vivo.ts';
 
 /**
  * x10: editor caliente. En Herbalist los workers abrieron UnrealEditor-Cmd en frío 1 090 veces (21 h): la
@@ -285,22 +286,37 @@ async function conTurno<T>(turno: {info: ServiceInfo; tarea: string} | null, upr
  * `nomos ue parar` lo cierra y `nomos ue estado` dice si está abierto. Sale con 1 si el script o algún test falla.
  * En pruebas `NOMOS_UE_FAKE` es el editor falso (se lanza con node).
  */
+/** La run de quien llama, para que el cursor lleve su nombre: la de `--tarea` o la del director en marcha; sin run, 'director'. */
+function runEnMarcha(dataDir: string, tarea?: string): string {
+  if (!existsSync(dbFile(dataDir))) return 'director';
+  try {
+    const db = openDb(dbFile(dataDir));
+    try {
+      const row = tarea ? db.prepare("select id from runs where state='running' and task_id=? order by started_at desc limit 1").get(tarea)
+        : db.prepare("select id from runs where state='running' and role='director' order by started_at desc limit 1").get();
+      return (row?.id as string | undefined) ?? 'director';
+    } finally { db.close(); }
+  } catch { return 'director'; }
+}
 /** El UnrealEditor-Cmd que pide el `.uproject` de `dir`, si está instalado. */
 const engineCmd = (dir: string) => { const e = gameEngine(dir); return e && 'cmd' in e ? e.cmd : undefined; };
 export async function ueCli(argv: string[]): Promise<boolean> {
   // solo si `ue` es la orden (el primer posicional): `nomos reply ID ue …` no es esto
-  const first = argv.find((arg, i) => !arg.startsWith('--') && !['--data', '--env', '--proyecto', '--timeout', '--tarea', '--espera', '--mapa'].includes(argv[i - 1] ?? ''));
+  const first = argv.find((arg, i) => !arg.startsWith('--') && !['--data', '--env', '--proyecto', '--timeout', '--tarea', '--espera', '--mapa', '--texto'].includes(argv[i - 1] ?? ''));
   if (first !== 'ue') return false;
   const {values, positionals} = parseArgs({args: argv, allowPositionals: true, options: {data: {type: 'string'},
     env: {type: 'string', multiple: true}, proyecto: {type: 'string'}, timeout: {type: 'string'}, tarea: {type: 'string'},
-    espera: {type: 'string'}, mapa: {type: 'string'},
+    espera: {type: 'string'}, mapa: {type: 'string'}, vivo: {type: 'boolean'}, texto: {type: 'string'},
     validar: {type: 'boolean'}, forzar: {type: 'boolean'}}});
   const [, action, file, ...extra] = positionals;
   if (!['py', 'test', 'receta', 'recetas', 'parar', 'estado', 'crash', 'compilar', 'captura'].includes(action) || extra.length
     || ['py', 'test', 'receta', 'captura'].includes(action) !== !!file)
-    throw new Error('Uso: nomos ue py SCRIPT.py [--env K=V]… [--proyecto X.uproject] [--timeout S] | ue test FILTRO [--proyecto X] [--timeout S]'
+    throw new Error('Uso: nomos ue py SCRIPT.py [--env K=V]… [--proyecto X.uproject] [--timeout S] | ue py SCRIPT.py --vivo --texto "QUÉ HACE" | ue test FILTRO [--proyecto X] [--timeout S]'
       + ' | ue receta RECETA.json [--validar] [--forzar] | ue recetas | ue parar | ue estado | ue crash [--proyecto X]'
       + ' | ue compilar | ue captura SALIDA.png [--env K=V]… [--espera S] [--mapa /Game/…]');
+  if (values.vivo && action !== 'py') throw new Error('--vivo solo vale con nomos ue py');
+  if (values.vivo && !values.texto?.trim())
+    throw new Error('Uso: nomos ue py SCRIPT.py --vivo --texto "<qué hace, 120 caracteres como mucho>" (falta --texto: la persona lo lee en el cursor)');
   if (action === 'recetas') { console.log(JSON.stringify(plantillasRecetas, null, 2)); return true; }
   if (action === 'receta' && values.validar) {
     const v = validarReceta(JSON.parse(readFileSync(file, 'utf8')));
@@ -309,6 +325,15 @@ export async function ueCli(argv: string[]): Promise<boolean> {
     return true;
   }
   const uproject = resolve(values.proyecto ?? findUproject(process.cwd()));
+  if (values.vivo) {
+    // en el editor de la persona: sin turno, sin abrir ni cerrar nada; cerrado → `editor_cerrado` y el director termina
+    const r = await runVivo(uproject, resolve(file), {runId: runEnMarcha(resolve(values.data ?? '.nomos'), values.tarea), texto: values.texto!.trim()},
+      values.timeout ? {timeoutMs: Number(values.timeout) * 1000} : {});
+    if (r.salida) process.stdout.write(r.salida.endsWith('\n') ? r.salida : r.salida + '\n');
+    if (r.error) console.error(r.error);
+    if (!r.ok) process.exitCode = 1;
+    return true;
+  }
   if (action === 'crash') { console.log(JSON.stringify(ultimoCrash(carpetasCrash(dirname(uproject)), dirname(uproject)), null, 2)); return true; }
   const fake = process.env.NOMOS_UE_FAKE;
   const opts: WarmOpts = fake ? {bin: process.execPath, baseArgs: [fake], startTimeoutMs: 20_000}

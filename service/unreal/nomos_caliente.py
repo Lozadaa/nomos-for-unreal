@@ -9,6 +9,11 @@ o con un trabajo `salir`.
 Un script que necesita varios ticks (tests de automatización, capturas) deja en su módulo `nomos_pendiente`, una
 función sin argumentos: se llama en cada tick hasta que devuelve True (o lanza) y solo entonces se escribe el
 resultado. Mientras, no se toma otro trabajo. Si pasa `limite` segundos (lo pone el cliente), falla por tiempo.
+
+Modo persona (NOMOS_CALIENTE_PERSONA=1, lo pone init_unreal.py del plugin NomosLive en el editor que tiene abierto la
+persona, con NOMOS_CALIENTE=<Proyecto>/Saved/NomosVivo): nunca cierra el editor, ni por inactividad ni con `salir`, y
+un trabajo con NOMOS_PASO_RUN en su env se envuelve en un paso (begin_paso/end_paso de unreal.NomosPasoLibrary) para
+que el plugin lo agrupe en una transacción y publique lo que toca.
 """
 import contextlib
 import glob
@@ -22,11 +27,12 @@ import unreal
 
 DIR = os.environ['NOMOS_CALIENTE']
 INACTIVO = float(os.environ.get('NOMOS_CALIENTE_INACTIVO', '600'))
+PERSONA = os.environ.get('NOMOS_CALIENTE_PERSONA') == '1'
 ENTRADA, SALIDA = os.path.join(DIR, 'entrada'), os.path.join(DIR, 'salida')
 LATIDO = os.path.join(DIR, 'latido.json')
 os.makedirs(ENTRADA, exist_ok=True)
 os.makedirs(SALIDA, exist_ok=True)
-estado = {'ultimo': time.time(), 'latido': 0.0, 'fin': False, 'desde': time.time(), 'trabajos': 0, 'pendiente': None}
+estado = {'ultimo': time.time(), 'latido': 0.0, 'fin': False, 'desde': time.time(), 'trabajos': 0, 'pendiente': None, 'paso': False}
 
 
 def escribe(ruta, datos):
@@ -41,10 +47,11 @@ def ejecuta(ruta):
         trabajo = json.load(f)
     os.remove(ruta)
     if trabajo.get('salir'):
-        estado['fin'] = True
+        estado['fin'] = not PERSONA
         escribe(os.path.join(SALIDA, trabajo['id'] + '.json'), {'ok': True, 'salida': '', 'error': None, 'ms': 0})
         return
     salida, t0 = io.StringIO(), time.time()
+    abre_paso(trabajo.get('env') or {})
     antes = dict(os.environ)
     os.environ.update(trabajo.get('env') or {})
     modulo = {'__name__': '__main__', '__file__': trabajo['script']}
@@ -70,7 +77,27 @@ def paso(salida, fn):
         return None, traceback.format_exc()
 
 
+def abre_paso(env):
+    run = env.get('NOMOS_PASO_RUN')
+    if run and hasattr(unreal, 'NomosPasoLibrary'):
+        try:
+            unreal.NomosPasoLibrary.begin_paso(run, env.get('NOMOS_PASO_TEXTO', ''))
+            estado['paso'] = True
+        except Exception:
+            unreal.log_error('nomos_caliente: begin_paso: ' + traceback.format_exc())
+
+
+def cierra_paso():
+    if estado['paso']:
+        estado['paso'] = False
+        try:
+            unreal.NomosPasoLibrary.end_paso()
+        except Exception:
+            unreal.log_error('nomos_caliente: end_paso: ' + traceback.format_exc())
+
+
 def termina(trabajo, salida, error, t0):
+    cierra_paso()  # también si el script falló: un paso no se queda abierto
     estado['trabajos'] += 1
     escribe(os.path.join(SALIDA, trabajo['id'] + '.json'),
             {'ok': error is None, 'salida': salida.getvalue(), 'error': error, 'ms': round((time.time() - t0) * 1000)})
@@ -100,6 +127,7 @@ def tick(_dt):
         try:
             ejecuta(ruta)
         except Exception:
+            cierra_paso()
             unreal.log_error('nomos_caliente: ' + traceback.format_exc())
         estado['ultimo'] = ahora = time.time()
     if ahora - estado['latido'] >= 1:
@@ -108,7 +136,7 @@ def tick(_dt):
             estado['latido'] = ahora
         except OSError:
             pass  # reemplazo bloqueado (cliente leyendo, antivirus): el siguiente tick
-    if estado['fin'] or ahora - estado['ultimo'] > INACTIVO:
+    if estado['fin'] or (not PERSONA and ahora - estado['ultimo'] > INACTIVO):
         unreal.unregister_slate_post_tick_callback(manejador)
         try:
             os.remove(LATIDO)
