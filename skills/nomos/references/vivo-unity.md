@@ -1,0 +1,57 @@
+# En vivo en Unity: pasos en el editor de la persona
+
+Cuando un mensaje trae una línea `[Unity] nivel: … · selección: …`, la persona lo escribió desde la ventana Nomos de su
+editor de Unity y lo está mirando. Lo que cambie la escena o valores de objetos va con un paso en vivo:
+
+```
+nomos unity paso <archivo.cs> --texto "<qué hace, 120 caracteres como mucho>"
+```
+
+El `--texto` es lo que la persona lee en tu cursor sobre la vista de escena: escríbelo para ella («bajo la cámara 40 cm»),
+no para ti. Lo que no es la escena (código del juego, tareas, assets nuevos) sigue el camino de siempre.
+
+## El script de un paso
+
+Un script de editor con esta forma y nada más, **sin `namespace`**:
+
+```csharp
+using UnityEditor;
+using UnityEngine;
+
+public static class Paso
+{
+    public static void Ejecutar()
+    {
+        var cam = GameObject.Find("Main Camera");
+        Undo.RecordObject(cam.transform, "bajar cámara");
+        cam.transform.position += Vector3.down * 0.4f;
+    }
+}
+```
+
+- Nomos lo copia a `Assets/Editor/NomosPasos/Paso_<id>.cs` (renombrando la clase), Unity lo compila, el paquete llama a
+  `Ejecutar()` dentro de un grupo de Undo `Nomos · <texto>` y luego borra el script.
+- Cambia la escena **con las APIs de Undo** (`Undo.RecordObject`, `Undo.RegisterCreatedObjectUndo`,
+  `Undo.DestroyObjectImmediate`, `Undo.SetTransformParent`, `Undo.AddComponent`): así un solo Ctrl+Z deshace el paso
+  entero y el cursor ve lo que tocas. Un cambio sin Undo ni se deshace ni se ve.
+- Unidades de Unity: metros.
+- No guardes la escena salvo que te lo pidan: la persona decide cuándo.
+- `Debug.Log` sale en la salida del comando. Una excepción da `ok: false` con la pila; un script que no compila da
+  `ok: false` con los errores del compilador, y el script se borra para no dejar el proyecto roto.
+
+## Cada paso recompila
+
+Unity no tiene Python: cada paso es una compilación y una recarga de scripts, varios segundos. Junta en un solo paso los
+cambios que van seguidos («pon las cinco cajas en fila» es un paso, no cinco). Divide solo cuando la persona deba ver
+cada parte por separado o cuando un paso dependa del resultado del anterior.
+
+## Si el editor está cerrado
+
+`editor_cerrado` (sin latido en `Library/NomosVivo/latido.json`) significa que la persona no tiene Unity abierto en este
+proyecto. No lo abras ni esperes: responde «Abre Unity y te lo hago» y termina el turno. Su próximo mensaje te despertará.
+Un editor en modo batch no consume la cola.
+
+## Nadie se queda esperando
+
+Ninguna sesión se queda escuchando ni sondeando: ni `nomos vigila`, ni Monitor, ni bucles de espera. Haces el paso,
+respondes y terminas el turno. Lo que la persona escriba después llega como evento y lanza otro turno.
