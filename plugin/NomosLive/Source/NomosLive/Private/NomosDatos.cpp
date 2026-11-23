@@ -318,6 +318,134 @@ namespace NomosDatos
 		return Texto;
 	}
 
+	static TArray<FNomosHaciendo> LeerHaciendo(const TSharedPtr<FJsonObject>& O)
+	{
+		TArray<FNomosHaciendo> Out;
+		const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
+		if (O.IsValid() && O->TryGetArrayField(TEXT("haciendo"), Items))
+		{
+			for (const TSharedPtr<FJsonValue>& V : *Items)
+			{
+				TSharedPtr<FJsonObject> H = Objeto(V);
+				Out.Add({Cadena(H, TEXT("taskId")), Cadena(H, TEXT("titulo")), Cadena(H, TEXT("ahora"))});
+			}
+		}
+		return Out;
+	}
+
+	static TArray<FString> Rutas(const TArray<TSharedPtr<FJsonValue>>* Items)
+	{
+		TArray<FString> Out;
+		if (Items)
+		{
+			for (const TSharedPtr<FJsonValue>& V : *Items)
+			{
+				const FString Ruta = Cadena(Objeto(V), TEXT("path"));
+				if (!Ruta.IsEmpty())
+				{
+					Out.AddUnique(Ruta);
+				}
+			}
+		}
+		return Out;
+	}
+
+	bool LeerEquipo(const TSharedPtr<FJsonValue>& Valor, const TSharedPtr<FJsonValue>& MisReservas, const FDateTime& Ahora, FNomosEquipo& Out)
+	{
+		Out = FNomosEquipo();
+		TSharedPtr<FJsonObject> O = Objeto(Valor);
+		if (!O.IsValid() || !O->HasField(TEXT("peers")))
+		{
+			return false;
+		}
+		const TSharedPtr<FJsonObject>* Yo = nullptr;
+		if (!O->TryGetObjectField(TEXT("me"), Yo))
+		{
+			return true; // `me: null`: el equipo está apagado
+		}
+		Out.bEncendido = true;
+		const TArray<FString> Mias = Rutas(Lista(MisReservas));
+
+		FNomosPersona& Mi = Out.Personas.AddDefaulted_GetRef();
+		Mi.bYo = true;
+		Mi.Id = Cadena(*Yo, TEXT("id"));
+		Mi.Nombre = Cadena(*Yo, TEXT("name"));
+		Mi.Frente = Cadena(*Yo, TEXT("frente"));
+		Mi.Estado = Cadena(*Yo, TEXT("estado"));
+		Mi.Latido = Ahora;
+		Mi.Haciendo = LeerHaciendo(*Yo);
+		Mi.Reservas = Mias;
+
+		const TArray<TSharedPtr<FJsonValue>>* Peers = nullptr;
+		O->TryGetArrayField(TEXT("peers"), Peers);
+		for (const TSharedPtr<FJsonValue>& V : Peers ? *Peers : TArray<TSharedPtr<FJsonValue>>())
+		{
+			TSharedPtr<FJsonObject> P = Objeto(V);
+			if (!P.IsValid())
+			{
+				continue;
+			}
+			FNomosPersona& Otro = Out.Personas.AddDefaulted_GetRef();
+			Otro.Id = Cadena(P, TEXT("id"));
+			Otro.Nombre = Cadena(P, TEXT("name"));
+			Otro.Frente = Cadena(P, TEXT("frente"));
+			Otro.Estado = Cadena(P, TEXT("estado"));
+			const FString Latido = Cadena(P, TEXT("latido"));
+			Otro.Latido = Fecha(Latido.IsEmpty() ? Cadena(P, TEXT("updatedAt")) : Latido);
+			Otro.Haciendo = LeerHaciendo(P);
+			const TArray<TSharedPtr<FJsonValue>>* Reservas = nullptr;
+			P->TryGetArrayField(TEXT("leases"), Reservas);
+			Otro.Reservas = Rutas(Reservas);
+			for (const FString& Ruta : Otro.Reservas)
+			{
+				if (Mias.Contains(Ruta))
+				{
+					Otro.Choques.Add(Ruta);
+				}
+			}
+			const TSharedPtr<FJsonObject>* Build = nullptr;
+			if (P->TryGetObjectField(TEXT("build"), Build))
+			{
+				Otro.Build = Cadena(*Build, TEXT("commit")).Left(7);
+				Otro.BuildEn = Fecha(Cadena(*Build, TEXT("at")));
+			}
+		}
+		auto Rango = [](const FString& Estado) { return Estado == TEXT("trabajando") ? 0 : Estado == TEXT("conectado") ? 1 : 2; };
+		Out.Personas.StableSort([&Rango](const FNomosPersona& A, const FNomosPersona& B)
+		{
+			if (A.bYo != B.bYo)
+			{
+				return A.bYo;
+			}
+			if (Rango(A.Estado) != Rango(B.Estado))
+			{
+				return Rango(A.Estado) < Rango(B.Estado);
+			}
+			return A.Nombre < B.Nombre;
+		});
+		for (const FNomosPersona& P : Out.Personas)
+		{
+			Out.Conectados += P.Estado != TEXT("ausente") ? 1 : 0;
+		}
+		return true;
+	}
+
+	FText LineaHaciendo(const FNomosPersona& Persona)
+	{
+		if (Persona.Haciendo.IsEmpty())
+		{
+			return LOCTEXT("SinNada", "Sin nada en marcha");
+		}
+		const FNomosHaciendo& Primera = Persona.Haciendo[0];
+		FText Linea = Primera.Ahora.IsEmpty() ? FText::FromString(Primera.Titulo)
+			: FText::Format(LOCTEXT("TituloAhora", "{0} · {1}"), FText::FromString(Primera.Titulo), FText::FromString(Primera.Ahora));
+		if (Persona.Haciendo.Num() > 1)
+		{
+			Linea = FText::Format(LOCTEXT("YMas", "{0} y {1} más"), Linea, FText::AsNumber(Persona.Haciendo.Num() - 1));
+		}
+		return Linea;
+	}
+
 	FText PalabraDeTarea(const FString& Estado)
 	{
 		if (Estado == TEXT("pendiente")) return LOCTEXT("TPendiente", "Pendiente");

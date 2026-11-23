@@ -7,6 +7,7 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "NomosServicio.h"
+#include "SNomosEquipo.h"
 #include "SNomosVentana.h"
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
@@ -20,6 +21,7 @@ IMPLEMENT_MODULE(FNomosLiveModule, NomosLive)
 namespace
 {
 	const FName PestanaNomos(TEXT("NomosLive.Nomos"));
+	const FName PestanaEquipo(TEXT("NomosLive.Equipo"));
 	const TCHAR* Config = TEXT("NomosLive");
 }
 
@@ -48,6 +50,10 @@ void FNomosLiveModule::StartupModule()
 		.SetDisplayName(LOCTEXT("Nomos", "Nomos"))
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Comment"))
 		.SetMenuType(ETabSpawnerMenuType::Hidden);
+	FGlobalTabManager::Get()->RegisterNomadTabSpawner(PestanaEquipo, FOnSpawnTab::CreateRaw(this, &FNomosLiveModule::CrearEquipo))
+		.SetDisplayName(LOCTEXT("NomosEquipo", "Nomos Equipo"))
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.GroupActors"))
+		.SetMenuType(ETabSpawnerMenuType::Hidden);
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FNomosLiveModule::RegistrarMenus));
 	AlSalir = FCoreDelegates::OnEnginePreExit.AddRaw(this, &FNomosLiveModule::GuardarTodo);
 }
@@ -62,6 +68,7 @@ void FNomosLiveModule::ShutdownModule()
 		if (FSlateApplication::IsInitialized())
 		{
 			FGlobalTabManager::Get()->UnregisterNomadTabSpawner(PestanaNomos);
+			FGlobalTabManager::Get()->UnregisterNomadTabSpawner(PestanaEquipo);
 		}
 	}
 	ServicioNomos.Reset();
@@ -76,6 +83,9 @@ void FNomosLiveModule::RegistrarMenus()
 		Seccion.AddMenuEntry("NomosVentana", LOCTEXT("Nomos", "Nomos"), LOCTEXT("NomosTip", "Pídele trabajo a Nomos, mira sus tareas y decide lo que te espera"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Comment"),
 			FUIAction(FExecuteAction::CreateLambda([this] { AbrirVentana(); })));
+		Seccion.AddMenuEntry("NomosEquipo", LOCTEXT("NomosEquipo", "Nomos Equipo"), LOCTEXT("NomosEquipoTip", "Qué hace tu equipo y quién está"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.GroupActors"),
+			FUIAction(FExecuteAction::CreateLambda([this] { AbrirEquipo(); })));
 	}
 	if (UToolMenu* Barra = UToolMenus::Get()->ExtendMenu("LevelEditor.LevelEditorToolBar.User"))
 	{
@@ -101,6 +111,29 @@ TSharedRef<SDockTab> FNomosLiveModule::CrearVentana(const FSpawnTabArgs&)
 	Contenido->PonerPestana(Pestana);
 	Contenido->Refrescar();
 	return Pestana;
+}
+
+TSharedRef<SDockTab> FNomosLiveModule::CrearEquipo(const FSpawnTabArgs&)
+{
+	TSharedRef<SNomosEquipo> Contenido = SNew(SNomosEquipo, ServicioNomos.ToSharedRef());
+	TSharedRef<SDockTab> Pestana = SNew(SDockTab)
+		.TabRole(ETabRole::NomadTab)
+		.Label(LOCTEXT("NomosEquipo", "Nomos Equipo"))
+		[
+			Contenido
+		];
+	Pestana->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda([this](TSharedRef<SDockTab> Cerrada) { GuardarSitio(PestanaEquipo, Cerrada); }));
+	Contenido->PonerPestana(Pestana);
+	Contenido->Refrescar();
+	return Pestana;
+}
+
+void FNomosLiveModule::AbrirEquipo()
+{
+	if (bConVentanas)
+	{
+		AbrirPestana(PestanaEquipo, FVector2D(360.f, 560.f));
+	}
 }
 
 void FNomosLiveModule::AbrirVentana(const FString& TareaId)
@@ -177,7 +210,7 @@ void FNomosLiveModule::GuardarTodo()
 	{
 		return;
 	}
-	for (const FName& Id : {PestanaNomos})
+	for (const FName& Id : {PestanaNomos, PestanaEquipo})
 	{
 		if (TSharedPtr<SDockTab> Pestana = FGlobalTabManager::Get()->FindExistingLiveTab(FTabId(Id)))
 		{

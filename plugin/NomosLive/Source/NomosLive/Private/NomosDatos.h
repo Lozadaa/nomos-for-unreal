@@ -93,6 +93,37 @@ struct FNomosAgente
 	TArray<FString> Archivos;
 };
 
+struct FNomosHaciendo
+{
+	FString TareaId;
+	FString Titulo;
+	FString Ahora;
+};
+
+/** Una persona del equipo (`GET /team`): tú o un compañero. */
+struct FNomosPersona
+{
+	FString Id;
+	FString Nombre;
+	FString Frente;
+	FString Estado;   // trabajando, conectado, ausente
+	bool bYo = false;
+	FDateTime Latido;
+	TArray<FNomosHaciendo> Haciendo;
+	TArray<FString> Reservas;
+	FString Build;
+	FDateTime BuildEn;
+	/** Archivos que reserva y tú también. */
+	TArray<FString> Choques;
+};
+
+struct FNomosEquipo
+{
+	bool bEncendido = false;
+	TArray<FNomosPersona> Personas;
+	int32 Conectados = 0;
+};
+
 namespace NomosDatos
 {
 	/** nullptr si no es JSON. */
@@ -110,6 +141,14 @@ namespace NomosDatos
 	bool LeerAgentes(const TSharedPtr<FJsonValue>& Valor, TArray<FNomosAgente>& Out);
 	/** `GET /vivo/toques`: {n, toques}. */
 	bool LeerToques(const TSharedPtr<FJsonValue>& Valor, int64& N, TArray<FNomosToque>& Out);
+	/**
+	 * `GET /team` y mis reservas (`GET /leases`). Tú primero; luego trabajando, conectado, ausente y por nombre.
+	 * Sin `me`, el equipo está apagado.
+	 */
+	bool LeerEquipo(const TSharedPtr<FJsonValue>& Equipo, const TSharedPtr<FJsonValue>& MisReservas, const FDateTime& Ahora, FNomosEquipo& Out);
+	/** «Título · ahora», con «y 2 más» si hay varias; «Sin nada en marcha» si ninguna. */
+	FText LineaHaciendo(const FNomosPersona& Persona);
+
 	/** «a, b, c y 3 más» con los Max primeros. */
 	FString Lista(const TArray<FString>& Cosas, int32 Max, int32 Extra = 0);
 
