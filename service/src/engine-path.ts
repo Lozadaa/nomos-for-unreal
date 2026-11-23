@@ -69,6 +69,6 @@ export function enginePathFor(uproject: string, opts: EngineOpts = {}): {cmd: st
 /** El motor del juego de `dir` (su carpeta de datos `.nomos` o la del juego). */
 export function gameEngine(dir: string | undefined, opts: EngineOpts = {}) {
   const info = projectInfo(dir);
-  const uproject = info && [join(dirname(dir!), info.uproject), join(dir!, info.uproject)].find(existsSync);
+  const uproject = info?.uproject && [join(dirname(dir!), info.uproject), join(dir!, info.uproject)].find(existsSync);
   return uproject ? enginePathFor(uproject, opts) : null;
 }

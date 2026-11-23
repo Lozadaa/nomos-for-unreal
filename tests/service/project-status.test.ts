@@ -29,10 +29,10 @@ test('/status expone el proyecto del .uproject de la carpeta de datos', () => {
       const data = join(root, '.nomos');
       mkdirSync(data);
       // en el padre (lo habitual: .nomos dentro del proyecto)
-      assert.deepEqual((await statusOf(data)).project, {name: 'CrazyPadel', uproject: 'CrazyPadel.uproject'});
+      assert.deepEqual((await statusOf(data)).project, {name: 'CrazyPadel', uproject: 'CrazyPadel.uproject', motor: 'unreal', version: null});
       // en la propia carpeta de datos
       writeFileSync(join(data, 'Otro.uproject'), '{}');
-      assert.deepEqual((await statusOf(data)).project, {name: 'Otro', uproject: 'Otro.uproject'});
+      assert.deepEqual((await statusOf(data)).project, {name: 'Otro', uproject: 'Otro.uproject', motor: 'unreal', version: null});
     } finally { removeDir(root); }
   })();
 });

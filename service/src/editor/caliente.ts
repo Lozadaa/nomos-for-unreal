@@ -18,6 +18,7 @@ import { enCache, plantillasRecetas, recordar, validarReceta } from './recetas.t
 import { carpetasCrash, ultimoCrash } from './crash.ts';
 import { mcpConnect, type Mcp } from './mcp.ts';
 import { runVivo } from './vivo.ts';
+import { motorDe } from '../motor.ts';
 
 /**
  * x10: editor caliente. En Herbalist los workers abrieron UnrealEditor-Cmd en frío 1 090 veces (21 h): la
@@ -249,6 +250,7 @@ export async function runTests(uproject: string, filtro: string, opts: WarmOpts 
 /** El único .uproject de `dir` (la raíz del juego o del worktree). */
 export function findUproject(dir: string): string {
   const found = readdirSync(dir).filter(f => f.toLowerCase().endsWith('.uproject'));
+  if (!found.length && motorDe(dir) === 'unity') throw new Error('solo_unreal');
   if (found.length !== 1) throw new Error(found.length ? `Hay varios .uproject en ${dir}; usa --proyecto` : `No hay .uproject en ${dir}; usa --proyecto`);
   return join(dir, found[0]);
 }

@@ -15,7 +15,8 @@ const vivo = (pid: number) => { try { process.kill(pid, 0); return true; } catch
  */
 export function abrirEnUnreal(dataDir: string | undefined, lanzar: Lanzar = lanzarDeVerdad): {pid: number | undefined; version: string | null} {
   const info = projectInfo(dataDir);
-  const uproject = info && [join(dirname(dataDir!), info.uproject), join(dataDir!, info.uproject)].find(existsSync);
+  if (info?.motor === 'unity') throw new Error('solo_unreal');
+  const uproject = info?.uproject && [join(dirname(dataDir!), info.uproject), join(dataDir!, info.uproject)].find(existsSync);
   if (!uproject) throw new Error('sin_uproject');
   if (abierto && vivo(abierto)) throw new Error('ya_abierto');
   const motor = enginePathFor(uproject);

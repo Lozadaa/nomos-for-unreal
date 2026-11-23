@@ -1,6 +1,6 @@
 import { execFile, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 import { createOrca } from './adapters/orca.ts';
@@ -13,6 +13,7 @@ import { defaultMemoryCommand, pythonBin, readConfig } from './config.ts';
 import { frasesOperacion } from './operacion.ts';
 import { assetConfig } from './catalog/paths.ts';
 import { gameEngine } from './engine-path.ts';
+import { motorDe, versionUnity } from './motor.ts';
 import { launcherMode } from './adapters/process-terminal.ts';
 import { capabilityList, configFs, type CheckResult } from './capability-checks.ts';
 import { readServiceInfo, isAlive } from './service-info.ts';
@@ -102,11 +103,13 @@ export async function necessary(dataDir: string, deps: CheckDeps = {}): Promise<
   const engine = deps.unrealPath === undefined && !own ? gameEngine(dataDir) : null;
   const wanted = engine && 'missing' in engine ? engine.missing : null;
   const [git, claude] = await Promise.all([tool('git', env), tool('claude', env)]);
+  // vivo: un proyecto de Unity no necesita Unreal (el editor lo tiene abierto la persona)
+  const unity = motorDe(dirname(resolve(dataDir))) === 'unity' ? versionUnity(dirname(resolve(dataDir))) : null;
   return [
     {name: 'Git', present: !!git, detail: git ?? 'no está en el PATH', lost: 'sin worktrees, ramas ni integración'},
     {name: 'Node ≥ 25', present: node >= 25, detail: `Node.js ${process.versions.node}`, lost: 'el servicio no arranca'},
     {name: 'Claude Code', present: !!claude, detail: claude ?? '`claude` no está en el PATH', lost: 'sin director ni workers'},
-    {name: 'Unreal', present: !wanted && existsSync(unreal), detail: wanted ? `Este juego pide Unreal ${wanted} y no está instalado` : unreal, lost: 'sin compilar, probar ni capturar el juego (unrealPath en .nomos/config.json)'},
+    unity ? {name: 'Unity', present: true, detail: `Unity ${unity}`, lost: ''} : {name: 'Unreal', present: !wanted && existsSync(unreal), detail: wanted ? `Este juego pide Unreal ${wanted} y no está instalado` : unreal, lost: 'sin compilar, probar ni capturar el juego (unrealPath en .nomos/config.json)'},
   ];
 }
 export async function optional(dataDir: string, deps: CheckDeps = {}): Promise<Requirement[]> {
