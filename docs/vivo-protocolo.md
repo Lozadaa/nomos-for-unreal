@@ -1,0 +1,171 @@
+# Protocolo en vivo: servicio ↔ plugins de motor
+
+Referencia única de lo que cumplen el plugin `NomosLive` de Unreal (`plugin/NomosLive/`) y el paquete `com.nomos.live`
+de Unity (`unity/com.nomos.live/`). Lo implementado en el servicio está en `service/src/routes/vivo.ts`,
+`service/src/vivo/`, `service/src/editor/vivo.ts`, `service/src/unity/vivo.ts` y la rama `/messages` de `service/src/server.ts`.
+
+Regla de fondo: **ninguna IA espera escuchando.** Quien espera es el servicio (Node) o el plugin (C++/C#). El director
+corre solo cuando un mensaje lo despierta y termina su turno.
+
+## Encontrar el servicio
+
+- Carpeta de datos: `<proyecto>/.nomos/`. El servicio vive si existe `.nomos/service.json` y `GET /health` responde.
+- `service.json`: `{"pid": 1234, "port": 8780, "token": "<48 caracteres>", "startedAt": "<ISO>"}`. El puerto y el token
+  cambian al reiniciar el servicio: se releen en cada reintento.
+- Arrancarlo: `<proyecto>/nomos.cmd start --data .nomos --no-open` (Windows) o `./nomos.sh start --data .nomos --no-open`.
+- Solo escucha en `http://127.0.0.1:<port>`. Toda ruta salvo `/health` lleva `Authorization: Bearer <token>`; sin él, `401 {"error":"unauthorized"}`.
+- Cuerpos JSON (`Content-Type: application/json`), 64 KiB como mucho (`413 {"error":"body_too_large"}`).
+- Errores: `{"error":"<código>"}`; `400` para `invalid_*`, `404` para `unknown_*`.
+
+## `GET /health`
+
+Sin token. `200 {"ok": true, "pid": 1234, "uptime": 42, "errores": 0}`.
+
+## `GET /status`
+
+`project` dice el motor del proyecto:
+
+```json
+{"project": {"name": "Juego", "uproject": "Juego.uproject", "motor": "unreal", "version": "5.9"}}
+{"project": {"name": "Juego", "uproject": null, "motor": "unity", "version": "6000.0.32f1"}}
+```
+
+`version` es `EngineAssociation` del `.uproject` en Unreal (o `null`) y `m_EditorVersion` de
+`ProjectSettings/ProjectVersion.txt` en Unity. Sin proyecto reconocible, `project` es `null`.
+
+## `POST /messages`
+
+Lo que escribe la persona en la ventana de Nomos.
+
+```json
+{"text": "bájala 40 cm", "origin": "unreal", "contexto": {"nivel": "/Game/Maps/L_Ring", "seleccion": ["CameraActor", "BP_Trompo"]}}
+```
+
+- `text`: obligatorio, no vacío (`400 empty_text`).
+- `origin`: `"web"` (por defecto), `"unreal"` o `"unity"`. Otro valor: `400 {"error":"invalid_origin"}`.
+- `contexto` (opcional, solo cuenta con `unreal` o `unity`): `nivel` (texto) y `seleccion` (lista de textos). El servicio
+  añade al texto guardado una línea:
+  - Unreal: `\n[Unreal] nivel: <nivel> · selección: <a, b, c, d, e y 3 más>`
+  - Unity: `\n[Unity] escena: <nivel> · selección: <…>`
+  Como mucho 5 nombres y la cuenta del resto; la parte que falte (sin nivel o sin selección) no sale; sin ninguna, no hay línea.
+- Respuesta: `201 {"messageId": "<uuid>", "seq": 17}`. Genera `message.received` con `payload: {text, origin}`.
+- Un mensaje con origen `web`, `unreal` o `unity` despierta al director a los 5 s si no hay ninguna sesión escuchando
+  (`status.listener` falso), en cualquier `director.mode`. Mientras corre un director no se lanza otro.
+
+`GET /messages` (ya existía) devuelve la conversación: cada mensaje con `id`, `text`, `origin`, `state`
+(`recibido`, `leido`, `respondiendo`, `respondido`), `replies: [{text, at}]` y `links: [{kind, taskId, decisionId?, at}]`
+(ver `service/src/chat.ts`).
+
+## `GET /vivo/agentes`
+
+Agentes en marcha (runs con `state = 'running'`), el más reciente primero:
+
+```json
+[{"runId": "…", "nombre": "Director", "color": "#F5A623", "rol": "director", "taskId": "director", "titulo": "",
+  "ahora": "Atendiendo tus mensajes", "desde": "2026-11-23T11:00:00.000Z", "archivos": []},
+ {"runId": "…", "nombre": "Nora", "color": "#4A90E2", "rol": "implementacion", "taskId": "…", "titulo": "Bajar la cámara",
+  "ahora": "Implementando", "desde": "…", "archivos": ["Content/Maps/L_Ring.umap"]}]
+```
+
+- `nombre` y `color` son fijos por run (hash FNV-1a de `runId`): 24 nombres, 8 colores `#RRGGBB`. El director se llama
+  siempre `Director` y lleva el primer color, que nadie más usa.
+- `archivos`: sus reservas, como mucho 8. `ahora`: la frase de `service/src/ahora.ts`.
+- Pedirla cada 5 s y al llegar un toque de un `runId` que no está en la lista.
+
+## `POST /vivo/toque`
+
+Lo que acaba de tocar un agente. Lo publica **cualquier** editor del juego (el de la persona y los desatendidos de los workers).
+
+```json
+{"runId": "…", "nivel": "/Game/Maps/L_Ring", "texto": "bájala 40 cm",
+ "actores": [{"ruta": "/Game/Maps/L_Ring.L_Ring:PersistentLevel.CameraActor_1", "etiqueta": "CameraActor",
+              "centro": [0, 0, 120], "extension": [20, 20, 20]}], "mas": 0}
+```
+
+- `runId`: texto no vacío, si no `400 {"error":"invalid_run"}`.
+- `nivel`, `texto`: texto (opcionales). `texto` se recorta a 120 caracteres.
+- `actores`: lista; cada uno con `ruta` (texto), `centro` y `extension` (tres números) y `etiqueta` (si falta, la ruta).
+  Mal formado: `400 {"error":"invalid_actores"}`. Se guardan 50 como mucho; el resto se suma a `mas`.
+- `mas` (opcional): cuántos más tocó el plugin sin enviarlos (el plugin ya corta a 50; el servicio suma lo que sobre).
+- Unidades de cada motor, sin convertir: centímetros en Unreal, metros en Unity. Un asset que no es actor va con
+  `centro` y `extension` a cero y su ruta de paquete.
+- Respuesta: `201 {"n": 42}`.
+- Cadencia: cada 250 ms con un paso abierto, solo si hubo cambios, y un último lote al cerrar el paso.
+
+## `GET /vivo/toques?desde=<n>&espera=<s>`
+
+Petición larga del editor de la persona. Respuesta `200 {"n": 45, "toques": [Toque, …]}`, con
+
+```json
+{"n": 43, "runId": "…", "nivel": "/Game/Maps/L_Ring", "texto": "bájala 40 cm", "actores": [ActorTocado], "mas": 0, "en": "<ISO>"}
+```
+
+- Devuelve al momento los toques con `n > desde`; si no hay, espera hasta el siguiente o hasta `espera` segundos
+  (acotado a 25 s; sin `espera`, responde al momento). `desde` mal formado: `400 {"error":"invalid_desde"}`.
+- La memoria guarda los últimos 200 toques: un `desde` más viejo devuelve los que quedan.
+- `n` de la respuesta es el último publicado: es el `desde` de la siguiente petición. Si el `desde` enviado es mayor que
+  el último (el servicio se reinició y la cuenta volvió a 0), cuenta como «desde ahora» y la respuesta trae el `n` nuevo.
+- Al parar el servicio (`POST /admin/stop`) las esperas abiertas vuelven vacías al momento.
+- Encadenar: al volver una, lanzar la siguiente. Con el servicio caído, reintentar a los 2, 5 y 15 s y luego cada 15 s.
+- Un toque cuyo `nivel` no es el abierto no crea cursor; la ficha del agente dice dónde está. El contorno se apaga a los 8 s.
+
+## La cola de archivos (pasos en vivo)
+
+El director ejecuta trabajo en el editor que tiene abierto la persona dejando archivos en una carpeta. Nadie abre ni
+cierra ese editor desde Nomos.
+
+| Motor | Carpeta | Orden |
+|---|---|---|
+| Unreal | `<proyecto>/Saved/NomosVivo/` | `nomos ue py <script.py> --vivo --texto "<qué hace>"` |
+| Unity | `<proyecto>/Library/NomosVivo/` | `nomos unity paso <archivo.cs> --texto "<qué hace>"` |
+
+- `latido.json`: lo escribe el plugin **una vez por segundo**, solo en el editor de la persona (Unreal: sin `-unattended`,
+  `-RenderOffscreen` ni `-NullRHI`; Unity: sin `Application.isBatchMode`):
+  `{"pid": <pid del editor>, "en": <segundos Unix, con decimales>}`. Se puede añadir más campos.
+  El servicio da el editor por abierto si `en` tiene menos de 5 s y el proceso `pid` existe.
+- `entrada/<id>.json`: lo escribe el servicio (primero `<id>.json.tmp` y luego lo renombra: el plugin solo lee `*.json`).
+  El plugin lo lee, lo borra y lo ejecuta, uno a la vez y en orden de nombre.
+- `salida/<id>.json`: lo escribe el plugin al terminar (también con `.tmp` y renombrado):
+  `{"ok": true, "salida": "<stdout>", "error": null, "ms": 120}`; con fallo, `ok: false` y `error` con el texto.
+- Sin latido, la orden responde `editor_cerrado` al momento y no deja nada en `entrada/`. Si el proceso del editor
+  desaparece a mitad del paso, responde `editor_cerrado` en menos de 2 s y borra su trabajo de `entrada/`.
+  Sin resultado en el plazo (10 min por defecto, `--timeout S`), `vivo_timeout`.
+- El `runId` del paso es la run de quien llama: la de `--tarea <id>` o, sin ella, la del director en marcha; sin
+  ninguna, `"director"`.
+
+### Trabajo de Unreal
+
+```json
+{"id": "<uuid>", "script": "C:/…/mover.py", "limite": 600, "env": {"NOMOS_PASO_RUN": "<runId>", "NOMOS_PASO_TEXTO": "<texto, ≤ 120>"}}
+```
+
+Lo consume `service/unreal/nomos_caliente.py` en modo persona: `init_unreal.py` del plugin pone
+`NOMOS_CALIENTE=<Proyecto>/Saved/NomosVivo` y `NOMOS_CALIENTE_PERSONA=1` y lo ejecuta. En ese modo nunca llama a
+`quit_editor()` (ni por inactividad ni con un trabajo `{"salir": true}`), y si el trabajo trae `NOMOS_PASO_RUN` y existe
+`unreal.NomosPasoLibrary`, llama a `begin_paso(run, texto)` antes del script y a `end_paso()` después, también si falla.
+El plugin, entre `BeginPaso` y `EndPaso`, abre una transacción `Nomos · <texto>` y publica los toques.
+
+### Trabajo de Unity
+
+```json
+{"id": "<32 hex>", "clase": "Paso_<id>", "runId": "<runId>", "texto": "<texto, ≤ 120>"}
+```
+
+- El director escribe un script de editor con `public static class Paso` y `public static void Ejecutar()`; el servicio
+  lo rechaza si falta alguno. Lo copia a `Assets/Editor/NomosPasos/Paso_<id>.cs` cambiando `class Paso` por
+  `class Paso_<id>` y deja el trabajo en `entrada/`.
+- El paquete espera a que Unity compile, abre el paso (`NomosPaso.Begin(runId, texto)`: grupo de Undo `Nomos · <texto>`),
+  llama a `Paso_<id>.Ejecutar()` por reflexión, cierra el paso (`NomosPaso.End()`), escribe `salida/<id>.json` y borra el
+  `.cs` y su `.meta`. Si no compila: `ok: false` con los errores del compilador de ese archivo, y borra el `.cs`.
+- El trabajo en curso va a `Library/NomosVivo/en-curso.json` y se retoma tras la recarga de scripts (`[InitializeOnLoad]`).
+- Si el servicio se rinde (`editor_cerrado` o `vivo_timeout`), borra él el `.cs` y su `.meta`.
+
+## Qué tiene que hacer un plugin de motor
+
+1. Encontrar el servicio por `.nomos/service.json`; estados `SinNomos` (no hay `Tools/Nomos`), `Parado`, `Arrancando`, `Listo`.
+2. Todas las llamadas asíncronas; con el servicio caído, reintentos a los 2, 5 y 15 s y luego cada 15 s.
+3. En el editor de la persona: escribir `latido.json`, consumir `entrada/` y escribir `salida/`; mandar lo que se
+   escribe en la ventana con `POST /messages` (`origin` y `contexto`); pedir `GET /vivo/agentes` cada 5 s y encadenar
+   `GET /vivo/toques` para dibujar cursores y contornos.
+4. En cualquier editor del juego: entre el inicio y el fin de un paso, publicar `POST /vivo/toque` cada 250 ms con lo tocado.
+5. Un editor desatendido no escribe latido, no consume la cola y no abre ventana.
