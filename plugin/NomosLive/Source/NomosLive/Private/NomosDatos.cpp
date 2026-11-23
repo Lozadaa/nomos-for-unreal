@@ -1,0 +1,283 @@
+#include "NomosDatos.h"
+
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+
+#define LOCTEXT_NAMESPACE "NomosLive"
+
+namespace NomosDatos
+{
+	TSharedPtr<FJsonValue> Parsear(const FString& Texto)
+	{
+		TSharedPtr<FJsonValue> Valor;
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Texto), Valor))
+		{
+			return nullptr;
+		}
+		return Valor;
+	}
+
+	TSharedPtr<FJsonObject> Objeto(const TSharedPtr<FJsonValue>& Valor)
+	{
+		return Valor.IsValid() && Valor->Type == EJson::Object ? Valor->AsObject() : nullptr;
+	}
+
+	static const TArray<TSharedPtr<FJsonValue>>* Lista(const TSharedPtr<FJsonValue>& Valor)
+	{
+		return Valor.IsValid() && Valor->Type == EJson::Array ? &Valor->AsArray() : nullptr;
+	}
+
+	FString Cadena(const TSharedPtr<FJsonObject>& Obj, const TCHAR* Campo)
+	{
+		FString Texto;
+		if (Obj.IsValid())
+		{
+			Obj->TryGetStringField(Campo, Texto);
+		}
+		return Texto;
+	}
+
+	TArray<FString> Cadenas(const TSharedPtr<FJsonObject>& Obj, const TCHAR* Campo)
+	{
+		TArray<FString> Out;
+		const TArray<TSharedPtr<FJsonValue>>* Valores = nullptr;
+		if (Obj.IsValid() && Obj->TryGetArrayField(Campo, Valores))
+		{
+			for (const TSharedPtr<FJsonValue>& V : *Valores)
+			{
+				FString S;
+				if (V.IsValid() && V->TryGetString(S))
+				{
+					Out.Add(S);
+				}
+			}
+		}
+		return Out;
+	}
+
+	bool LeerMensajes(const TSharedPtr<FJsonValue>& Valor, TArray<FNomosMensaje>& Out)
+	{
+		Out.Reset();
+		const TArray<TSharedPtr<FJsonValue>>* Items = Lista(Valor);
+		if (!Items)
+		{
+			return false;
+		}
+		for (const TSharedPtr<FJsonValue>& Item : *Items)
+		{
+			TSharedPtr<FJsonObject> O = Objeto(Item);
+			if (!O.IsValid() || !O->HasTypedField<EJson::String>(TEXT("id")))
+			{
+				return false;
+			}
+			FNomosMensaje& M = Out.AddDefaulted_GetRef();
+			M.Id = Cadena(O, TEXT("id"));
+			M.Texto = Cadena(O, TEXT("text"));
+			M.Estado = Cadena(O, TEXT("state"));
+			M.De = Cadena(O, TEXT("from"));
+			M.Creado = Cadena(O, TEXT("createdAt"));
+			const TArray<TSharedPtr<FJsonValue>>* Respuestas = nullptr;
+			if (O->TryGetArrayField(TEXT("replies"), Respuestas))
+			{
+				for (const TSharedPtr<FJsonValue>& R : *Respuestas)
+				{
+					M.Respuestas.Add(Cadena(Objeto(R), TEXT("text")));
+				}
+			}
+			const TArray<TSharedPtr<FJsonValue>>* Enlaces = nullptr;
+			if (O->TryGetArrayField(TEXT("links"), Enlaces))
+			{
+				for (const TSharedPtr<FJsonValue>& E : *Enlaces)
+				{
+					TSharedPtr<FJsonObject> EO = Objeto(E);
+					M.Enlaces.Add({Cadena(EO, TEXT("kind")), Cadena(EO, TEXT("taskId"))});
+				}
+			}
+		}
+		return true;
+	}
+
+	static bool LeerTareaObjeto(const TSharedPtr<FJsonObject>& O, FNomosTarea& T)
+	{
+		if (!O.IsValid() || !O->HasTypedField<EJson::String>(TEXT("id")) || !O->HasTypedField<EJson::String>(TEXT("state")))
+		{
+			return false;
+		}
+		T.Id = Cadena(O, TEXT("id"));
+		T.Titulo = Cadena(O, TEXT("title"));
+		T.Estado = Cadena(O, TEXT("state"));
+		T.Ahora = Cadena(O, TEXT("ahora"));
+		T.Spec = Cadena(O, TEXT("spec"));
+		T.Creada = Cadena(O, TEXT("createdAt"));
+		T.Criterios = Cadenas(O, TEXT("acceptance"));
+		double Prioridad = 0;
+		O->TryGetNumberField(TEXT("priority"), Prioridad);
+		T.Prioridad = static_cast<int32>(Prioridad);
+		return true;
+	}
+
+	bool LeerTareas(const TSharedPtr<FJsonValue>& Valor, TArray<FNomosTarea>& Out)
+	{
+		Out.Reset();
+		const TArray<TSharedPtr<FJsonValue>>* Items = Lista(Valor);
+		if (!Items)
+		{
+			return false;
+		}
+		for (const TSharedPtr<FJsonValue>& Item : *Items)
+		{
+			if (!LeerTareaObjeto(Objeto(Item), Out.AddDefaulted_GetRef()))
+			{
+				Out.Reset();
+				return false;
+			}
+		}
+		Out.StableSort([](const FNomosTarea& A, const FNomosTarea& B)
+		{
+			if (A.Abierta() != B.Abierta())
+			{
+				return A.Abierta();
+			}
+			if (A.Prioridad != B.Prioridad)
+			{
+				return A.Prioridad > B.Prioridad;
+			}
+			return A.Creada < B.Creada;
+		});
+		return true;
+	}
+
+	bool LeerTarea(const TSharedPtr<FJsonValue>& Valor, FNomosTarea& Out)
+	{
+		TSharedPtr<FJsonObject> O = Objeto(Valor);
+		const TSharedPtr<FJsonObject>* Tarea = nullptr;
+		return O.IsValid() && O->TryGetObjectField(TEXT("task"), Tarea) && LeerTareaObjeto(*Tarea, Out);
+	}
+
+	bool LeerDecisiones(const TSharedPtr<FJsonValue>& Valor, TArray<FNomosDecision>& Out)
+	{
+		Out.Reset();
+		const TArray<TSharedPtr<FJsonValue>>* Items = Lista(Valor);
+		if (!Items)
+		{
+			return false;
+		}
+		for (const TSharedPtr<FJsonValue>& Item : *Items)
+		{
+			TSharedPtr<FJsonObject> O = Objeto(Item);
+			const TArray<TSharedPtr<FJsonValue>>* Opciones = nullptr;
+			if (!O.IsValid() || !O->TryGetArrayField(TEXT("options"), Opciones))
+			{
+				Out.Reset();
+				return false;
+			}
+			if (Cadena(O, TEXT("state")) != TEXT("open") && O->HasField(TEXT("state")))
+			{
+				continue;
+			}
+			FNomosDecision& D = Out.AddDefaulted_GetRef();
+			D.Id = Cadena(O, TEXT("id"));
+			D.TareaId = Cadena(O, TEXT("taskId"));
+			D.Motivo = Cadena(O, TEXT("reason"));
+			for (const TSharedPtr<FJsonValue>& V : *Opciones)
+			{
+				TSharedPtr<FJsonObject> OO = Objeto(V);
+				FNomosOpcion& Op = D.Opciones.AddDefaulted_GetRef();
+				Op.Id = Cadena(OO, TEXT("id"));
+				Op.Etiqueta = Cadena(OO, TEXT("label"));
+				Op.Descripcion = Cadena(OO, TEXT("description"));
+				bool bRecomendada = false;
+				if (OO.IsValid() && OO->TryGetBoolField(TEXT("recommended"), bRecomendada))
+				{
+					Op.bRecomendada = bRecomendada;
+				}
+			}
+		}
+		return true;
+	}
+
+	bool LeerAprobaciones(const TSharedPtr<FJsonValue>& Valor, TArray<FNomosAprobacion>& Out)
+	{
+		Out.Reset();
+		TSharedPtr<FJsonObject> O = Objeto(Valor);
+		const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
+		if (!O.IsValid() || !O->TryGetArrayField(TEXT("items"), Items))
+		{
+			return false;
+		}
+		for (const TSharedPtr<FJsonValue>& Item : *Items)
+		{
+			TSharedPtr<FJsonObject> A = Objeto(Item);
+			if (!A.IsValid() || Cadena(A, TEXT("state")) != TEXT("pending"))
+			{
+				continue;
+			}
+			FNomosAprobacion& Ap = Out.AddDefaulted_GetRef();
+			Ap.Id = Cadena(A, TEXT("id"));
+			Ap.TareaId = Cadena(A, TEXT("taskId"));
+			Ap.Titulo = Cadena(A, TEXT("title"));
+			Ap.Resumen = Cadena(A, TEXT("summary"));
+			Ap.Foco = Cadenas(A, TEXT("focus"));
+		}
+		return true;
+	}
+
+	FText PalabraDeTarea(const FString& Estado)
+	{
+		if (Estado == TEXT("pendiente")) return LOCTEXT("TPendiente", "Pendiente");
+		if (Estado == TEXT("preparada")) return LOCTEXT("TPreparada", "Lista");
+		if (Estado == TEXT("implementando")) return LOCTEXT("TImplementando", "Haciendo");
+		if (Estado == TEXT("revisando")) return LOCTEXT("TRevisando", "Revisión");
+		if (Estado == TEXT("probando")) return LOCTEXT("TProbando", "Pruebas");
+		if (Estado == TEXT("integrando")) return LOCTEXT("TIntegrando", "Integrando");
+		if (Estado == TEXT("cerrando")) return LOCTEXT("TCerrando", "Cerrando");
+		if (Estado == TEXT("done")) return LOCTEXT("TDone", "Hecha");
+		return FText::FromString(Estado);
+	}
+
+	FText PalabraDeMensaje(const FString& Estado)
+	{
+		if (Estado == TEXT("recibido")) return LOCTEXT("MRecibido", "Recibido");
+		if (Estado == TEXT("leido")) return LOCTEXT("MLeido", "Leído");
+		if (Estado == TEXT("respondiendo")) return LOCTEXT("MRespondiendo", "Respondiendo…");
+		if (Estado == TEXT("respondido")) return LOCTEXT("MRespondido", "Respondido");
+		return FText::FromString(Estado);
+	}
+
+	FDateTime Fecha(const FString& Iso)
+	{
+		FDateTime Out;
+		return FDateTime::ParseIso8601(*Iso, Out) ? Out : FDateTime();
+	}
+
+	FText HaceCuanto(const FDateTime& Desde, const FDateTime& Ahora)
+	{
+		const double Minutos = (Ahora - Desde).GetTotalMinutes();
+		if (Minutos < 1)
+		{
+			return LOCTEXT("Ahora", "ahora");
+		}
+		if (Minutos < 60)
+		{
+			return FText::Format(LOCTEXT("HaceMin", "hace {0} min"), FText::AsNumber(FMath::FloorToInt(Minutos)));
+		}
+		if (Minutos < 48 * 60)
+		{
+			return FText::Format(LOCTEXT("HaceH", "hace {0} h"), FText::AsNumber(FMath::FloorToInt(Minutos / 60)));
+		}
+		return FText::Format(LOCTEXT("HaceD", "hace {0} d"), FText::AsNumber(FMath::FloorToInt(Minutos / (60 * 24))));
+	}
+
+	FText Duracion(const FTimespan& Tiempo)
+	{
+		const int32 Minutos = FMath::Max(0, FMath::FloorToInt(Tiempo.GetTotalMinutes()));
+		if (Minutos < 60)
+		{
+			return FText::Format(LOCTEXT("DurMin", "{0} min"), FText::AsNumber(Minutos));
+		}
+		return FText::Format(LOCTEXT("DurH", "{0} h {1} min"), FText::AsNumber(Minutos / 60), FText::AsNumber(Minutos % 60));
+	}
+}
+
+#undef LOCTEXT_NAMESPACE
