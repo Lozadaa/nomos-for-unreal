@@ -42,6 +42,7 @@ import { pendingCount } from './approvals.ts';
 import { listPeers, syncTeam } from './team.ts';
 import { syncGithub } from './github-sync.ts';
 import { listarPedidos } from './pedidos.ts';
+import { soltarEsperas } from './vivo/toques.ts';
 export { readServiceInfo, isAlive } from "./service-info.ts";
 
 /** Hito 17: «cupo lleno: J1.10 corrigiendo» si un worker terminado sigue ocupando hueco; config ilegible = sin nota. */
@@ -124,6 +125,7 @@ export function createServer(db: DatabaseSync, token: string, webDir: string, da
         res.setHeader('Connection','close');
         if(stopping) return json(res,202,{ok:true});
         stopping=true;
+        soltarEsperas();
         const drained=Promise.resolve(onStopping?.());
         appendEvent(db, "director.stopped", null, { session: status(db).director });
         json(res, 202, { ok: true });
