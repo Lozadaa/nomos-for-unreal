@@ -4,6 +4,7 @@
 #include "Containers/Ticker.h"
 #include "Dom/JsonObject.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "NomosDatos.h"
 #include "NomosPaso.generated.h"
 
 class AActor;
@@ -23,14 +24,6 @@ public:
 	/** Cierra la transacción (un Ctrl+Z lo deshace entero) y publica el último lote. */
 	UFUNCTION(BlueprintCallable, Category = "Nomos")
 	static void EndPaso();
-};
-
-struct FNomosActorTocado
-{
-	FString Ruta;
-	FString Etiqueta;
-	FVector Centro = FVector::ZeroVector;
-	FVector Extension = FVector::ZeroVector;
 };
 
 /**

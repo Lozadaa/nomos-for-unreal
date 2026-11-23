@@ -39,6 +39,8 @@ private:
 	void PausarOSeguir();
 	FText Frase() const;
 	FSlateColor ColorDeEstado() const;
+	/** Una ficha por agente en marcha: punto de su color, nombre y rol (o «en <nivel>»). */
+	void RehacerFichas();
 
 	TSharedPtr<FNomosServicio> Servicio;
 	TWeakPtr<SDockTab> MiPestana;
@@ -46,6 +48,8 @@ private:
 	TSharedPtr<SNomosConversacion> Conversacion;
 	TSharedPtr<SNomosTareas> Tareas;
 	TSharedPtr<SNomosTeEsperan> TeEsperan;
+	TSharedPtr<class SWrapBox> Fichas;
+	FDelegateHandle AlCambiarAgentes;
 	FTSTicker::FDelegateHandle Temporizador;
 	FDelegateHandle AlCambiarEstado;
 	int32 SeccionActual = 0;

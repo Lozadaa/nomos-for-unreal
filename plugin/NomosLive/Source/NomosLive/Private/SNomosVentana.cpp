@@ -7,6 +7,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "NomosDatos.h"
 #include "NomosServicio.h"
+#include "NomosVivoSubsystem.h"
 #include "SNomosConversacion.h"
 #include "SNomosTareas.h"
 #include "SNomosTeEsperan.h"
@@ -20,6 +21,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -178,6 +180,14 @@ void SNomosVentana::Construct(const FArguments&, TSharedRef<FNomosServicio> InSe
 					.OnClicked_Lambda([this] { PausarOSeguir(); return FReply::Handled(); })
 				]
 			]
+			// fichas de los agentes en marcha
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
+			[
+				SAssignNew(Fichas, SWrapBox)
+				.UseAllottedSize(true)
+				.InnerSlotPadding(FVector2D(6.f, 4.f))
+				.Visibility_Lambda(SiHayNomos)
+			]
 			// segmentos
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f)
 			[
@@ -206,6 +216,16 @@ void SNomosVentana::Construct(const FArguments&, TSharedRef<FNomosServicio> InSe
 	];
 
 	Conversacion->AlAbrirTarea = [this](const FString& Id) { AbrirTarea(Id); };
+	Tareas->ColorDeTarea = [](const FString& TareaId)
+	{
+		const UNomosVivoSubsystem* Vivo = UNomosVivoSubsystem::Get();
+		return Vivo ? Vivo->ColorDeTarea(TareaId) : TOptional<FLinearColor>();
+	};
+	if (UNomosVivoSubsystem* Vivo = UNomosVivoSubsystem::Get())
+	{
+		AlCambiarAgentes = Vivo->AlCambiarAgentes.AddSP(this, &SNomosVentana::RehacerFichas);
+	}
+	RehacerFichas();
 	AlCambiarEstado = Servicio->AlCambiarEstado.AddSP(this, &SNomosVentana::Refrescar);
 	Temporizador = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(this, &SNomosVentana::AlTick), CadaCuanto);
 }
@@ -216,6 +236,79 @@ SNomosVentana::~SNomosVentana()
 	if (Servicio.IsValid())
 	{
 		Servicio->AlCambiarEstado.Remove(AlCambiarEstado);
+	}
+	if (UNomosVivoSubsystem* Vivo = UNomosVivoSubsystem::Get())
+	{
+		Vivo->AlCambiarAgentes.Remove(AlCambiarAgentes);
+	}
+}
+
+void SNomosVentana::RehacerFichas()
+{
+	Fichas->ClearChildren();
+	const UNomosVivoSubsystem* Vivo = UNomosVivoSubsystem::Get();
+	if (!Vivo)
+	{
+		return;
+	}
+	for (const TPair<FString, FNomosAgenteVivo>& Par : Vivo->Agentes())
+	{
+		const FString RunId = Par.Key;
+		auto Agente = [RunId]() -> const FNomosAgenteVivo*
+		{
+			const UNomosVivoSubsystem* V = UNomosVivoSubsystem::Get();
+			return V ? V->Agente(RunId) : nullptr;
+		};
+		Fichas->AddSlot()
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("Brushes.Panel"))
+			.Padding(FMargin(6.f, 3.f))
+			.ToolTipText_Lambda([Agente]
+			{
+				const FNomosAgenteVivo* A = Agente();
+				const UNomosVivoSubsystem* V = UNomosVivoSubsystem::Get();
+				return A && V ? V->Tooltip(*A) : FText::GetEmpty();
+			})
+			.OnMouseButtonUp_Lambda([this, RunId](const FGeometry&, const FPointerEvent& Evento)
+			{
+				UNomosVivoSubsystem* V = UNomosVivoSubsystem::Get();
+				if (!V)
+				{
+					return FReply::Unhandled();
+				}
+				if (Evento.GetEffectingButton() == EKeys::RightMouseButton)
+				{
+					V->AbrirMenu(RunId, SharedThis(this), Evento);
+				}
+				else
+				{
+					V->IrALoQueToca(RunId);
+				}
+				return FReply::Handled();
+			})
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 4.f, 0.f)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush("Icons.FilledCircle"))
+					.DesiredSizeOverride(FVector2D(8.f, 8.f))
+					.ColorAndOpacity_Lambda([Agente] { const FNomosAgenteVivo* A = Agente(); return FSlateColor(A ? A->Datos.Color : FLinearColor::Gray); })
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Font(FAppStyle::GetFontStyle("SmallFont"))
+					.Text_Lambda([Agente]
+					{
+						const FNomosAgenteVivo* A = Agente();
+						const UNomosVivoSubsystem* V = UNomosVivoSubsystem::Get();
+						return A && V ? V->Ficha(*A) : FText::GetEmpty();
+					})
+				]
+			]
+		];
 	}
 }
 
@@ -296,7 +389,13 @@ void SNomosVentana::PausarOSeguir()
 
 FText SNomosVentana::Frase() const
 {
-	return Servicio->Frase();
+	const UNomosVivoSubsystem* Vivo = UNomosVivoSubsystem::Get();
+	if (Servicio->Estado() != ENomosEstado::Listo || !Vivo || Vivo->Agentes().IsEmpty())
+	{
+		return Servicio->Frase();
+	}
+	const int32 N = Vivo->Agentes().Num();
+	return FText::Format(N == 1 ? LOCTEXT("ListoUno", "Listo · 1 agente") : LOCTEXT("ListoN", "Listo · {0} agentes"), FText::AsNumber(N));
 }
 
 FSlateColor SNomosVentana::ColorDeEstado() const

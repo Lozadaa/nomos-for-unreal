@@ -60,6 +60,39 @@ struct FNomosAprobacion
 	TArray<FString> Foco;
 };
 
+/** Un actor (o un asset, con la caja a cero) que tocó un agente, como viaja en un toque. */
+struct FNomosActorTocado
+{
+	FString Ruta;
+	FString Etiqueta;
+	FVector Centro = FVector::ZeroVector;
+	FVector Extension = FVector::ZeroVector;
+};
+
+struct FNomosToque
+{
+	int64 N = 0;
+	FString RunId;
+	FString Nivel;
+	FString Texto;
+	TArray<FNomosActorTocado> Actores;
+	int32 Mas = 0;
+};
+
+/** Un agente en marcha (`GET /vivo/agentes`). */
+struct FNomosAgente
+{
+	FString RunId;
+	FString Nombre;
+	FString Rol;
+	FString TareaId;
+	FString Titulo;
+	FString Ahora;
+	FLinearColor Color = FLinearColor::Gray;
+	FDateTime Desde;
+	TArray<FString> Archivos;
+};
+
 namespace NomosDatos
 {
 	/** nullptr si no es JSON. */
@@ -73,6 +106,12 @@ namespace NomosDatos
 	bool LeerDecisiones(const TSharedPtr<FJsonValue>& Valor, TArray<FNomosDecision>& Out);
 	/** Solo las pendientes de `GET /approvals` ({pending, items}). */
 	bool LeerAprobaciones(const TSharedPtr<FJsonValue>& Valor, TArray<FNomosAprobacion>& Out);
+
+	bool LeerAgentes(const TSharedPtr<FJsonValue>& Valor, TArray<FNomosAgente>& Out);
+	/** `GET /vivo/toques`: {n, toques}. */
+	bool LeerToques(const TSharedPtr<FJsonValue>& Valor, int64& N, TArray<FNomosToque>& Out);
+	/** «a, b, c y 3 más» con los Max primeros. */
+	FString Lista(const TArray<FString>& Cosas, int32 Max, int32 Extra = 0);
 
 	/** El estado de una tarea en una palabra. */
 	FText PalabraDeTarea(const FString& Estado);

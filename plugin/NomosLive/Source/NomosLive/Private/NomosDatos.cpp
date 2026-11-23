@@ -223,6 +223,101 @@ namespace NomosDatos
 		return true;
 	}
 
+	static FVector Vector(const TSharedPtr<FJsonObject>& O, const TCHAR* Campo)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* V = nullptr;
+		if (!O.IsValid() || !O->TryGetArrayField(Campo, V) || V->Num() != 3)
+		{
+			return FVector::ZeroVector;
+		}
+		return FVector((*V)[0]->AsNumber(), (*V)[1]->AsNumber(), (*V)[2]->AsNumber());
+	}
+
+	bool LeerAgentes(const TSharedPtr<FJsonValue>& Valor, TArray<FNomosAgente>& Out)
+	{
+		Out.Reset();
+		const TArray<TSharedPtr<FJsonValue>>* Items = Lista(Valor);
+		if (!Items)
+		{
+			return false;
+		}
+		for (const TSharedPtr<FJsonValue>& Item : *Items)
+		{
+			TSharedPtr<FJsonObject> O = Objeto(Item);
+			if (!O.IsValid() || !O->HasTypedField<EJson::String>(TEXT("runId")))
+			{
+				Out.Reset();
+				return false;
+			}
+			FNomosAgente& A = Out.AddDefaulted_GetRef();
+			A.RunId = Cadena(O, TEXT("runId"));
+			A.Nombre = Cadena(O, TEXT("nombre"));
+			A.Rol = Cadena(O, TEXT("rol"));
+			A.TareaId = Cadena(O, TEXT("taskId"));
+			A.Titulo = Cadena(O, TEXT("titulo"));
+			A.Ahora = Cadena(O, TEXT("ahora"));
+			A.Desde = Fecha(Cadena(O, TEXT("desde")));
+			A.Archivos = Cadenas(O, TEXT("archivos"));
+			const FString Color = Cadena(O, TEXT("color"));
+			if (!Color.IsEmpty())
+			{
+				A.Color = FLinearColor(FColor::FromHex(Color));
+			}
+		}
+		return true;
+	}
+
+	bool LeerToques(const TSharedPtr<FJsonValue>& Valor, int64& N, TArray<FNomosToque>& Out)
+	{
+		Out.Reset();
+		TSharedPtr<FJsonObject> O = Objeto(Valor);
+		const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
+		if (!O.IsValid() || !O->TryGetNumberField(TEXT("n"), N) || !O->TryGetArrayField(TEXT("toques"), Items))
+		{
+			return false;
+		}
+		for (const TSharedPtr<FJsonValue>& Item : *Items)
+		{
+			TSharedPtr<FJsonObject> T = Objeto(Item);
+			if (!T.IsValid())
+			{
+				continue;
+			}
+			FNomosToque& Toque = Out.AddDefaulted_GetRef();
+			T->TryGetNumberField(TEXT("n"), Toque.N);
+			T->TryGetNumberField(TEXT("mas"), Toque.Mas);
+			Toque.RunId = Cadena(T, TEXT("runId"));
+			Toque.Nivel = Cadena(T, TEXT("nivel"));
+			Toque.Texto = Cadena(T, TEXT("texto"));
+			const TArray<TSharedPtr<FJsonValue>>* Actores = nullptr;
+			if (T->TryGetArrayField(TEXT("actores"), Actores))
+			{
+				for (const TSharedPtr<FJsonValue>& V : *Actores)
+				{
+					TSharedPtr<FJsonObject> A = Objeto(V);
+					FNomosActorTocado& Actor = Toque.Actores.AddDefaulted_GetRef();
+					Actor.Ruta = Cadena(A, TEXT("ruta"));
+					Actor.Etiqueta = Cadena(A, TEXT("etiqueta"));
+					Actor.Centro = Vector(A, TEXT("centro"));
+					Actor.Extension = Vector(A, TEXT("extension"));
+				}
+			}
+		}
+		return true;
+	}
+
+	FString Lista(const TArray<FString>& Cosas, int32 Max, int32 Extra)
+	{
+		TArray<FString> Primeras(Cosas.GetData(), FMath::Min(Cosas.Num(), Max));
+		FString Texto = FString::Join(Primeras, TEXT(", "));
+		const int32 Resto = Cosas.Num() - Primeras.Num() + Extra;
+		if (Resto > 0)
+		{
+			Texto += FString::Printf(TEXT(" y %d más"), Resto);
+		}
+		return Texto;
+	}
+
 	FText PalabraDeTarea(const FString& Estado)
 	{
 		if (Estado == TEXT("pendiente")) return LOCTEXT("TPendiente", "Pendiente");
