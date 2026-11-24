@@ -2,6 +2,8 @@ import type { DatabaseSync } from 'node:sqlite';
 import { appendEvent, createMessage, getMessage } from './store.ts';
 import { pasosAlDia, reglaAlDia, respuestaDeBloque, type Bloque } from './vivo/bloques.ts';
 import { actividad, type Actividad } from './vivo/pasos.ts';
+import { dirname, resolve } from 'node:path';
+import { assetAlDia, cacheAssetStore, inventarioAssets, type Asset } from './unity/assets.ts';
 
 /** Chat en vivo (hito 10): el usuario ve en qué punto está su mensaje y lo que el director creó por él. */
 export const typingTimeoutMs = 3 * 60_000;
@@ -123,7 +125,10 @@ export function linkedMessage(db: DatabaseSync, explicit: unknown, now = new Dat
 }
 
 /** Los mensajes con su estado, sus respuestas (la primera corta y el cierre) y lo que se creó a partir de ellos. */
-export function listMessages(db: DatabaseSync, limit = 200): ChatMessage[] {
+export function listMessages(db: DatabaseSync, limit = 200, dataDir?: string): ChatMessage[] {
+  // `asset`: la caché de la Asset Store se lee una vez por llamada y solo si algún bloque la necesita
+  const projectDir = dataDir ? dirname(resolve(dataDir)) : undefined;
+  let inventario: Asset[] | undefined;
   const rows = db.prepare(`select id,text,origin,created_at,acked_at,typing_at,replied_at,timed_out_at from messages order by created_at desc limit ?`).all(limit).reverse();
   // garantía en vivo: el director arrancando o en marcha (run de director viva o despertar pendiente)
   const vivo = db.prepare("select started_at s from runs where role='director' and state='running' order by started_at desc limit 1").get();
@@ -139,7 +144,8 @@ export function listMessages(db: DatabaseSync, limit = 200): ChatMessage[] {
     const ajustados = new Map(events.filter(e => e.type === 'message.block_adjusted').map(e => { const p = JSON.parse(e.payload as string); return [String(p.bloqueId), p.valor] as const; }));
     const replies = events.filter(e => replyTypes.includes(e.type as string)).map(e => { const p = JSON.parse(e.payload as string);
       const bloques = Array.isArray(p.bloques) ? (p.bloques as Bloque[]).map(b => reglaAlDia(db, pasosAlDia(db, contestados.has(b.id) ? {...b, respuesta: contestados.get(b.id)} : b)))
-        .map(b => ajustados.has(b.id) ? {...b, valorActual: ajustados.get(b.id)} : b) : [];
+        .map(b => ajustados.has(b.id) ? {...b, valorActual: ajustados.get(b.id)} : b)
+        .map(b => b.tipo === 'asset' && projectDir ? assetAlDia(b, projectDir, inventario ??= inventarioAssets(projectDir, cacheAssetStore(), db), db) : b) : [];
       return {text: String(p.text ?? ''), at: e.created_at as string, bloques}; });
     const links = events.filter(e => linkTypes[e.type as string]).map(e => {
       const payload = JSON.parse(e.payload as string) as {taskId: string; decisionId?: string};

@@ -6,6 +6,7 @@ import type { WarmResult } from '../editor/caliente.ts';
 import { encolar, latidoVivo, pasoRegistrado, runEnMarcha } from '../editor/vivo.ts';
 import { motorDe } from '../motor.ts';
 import { MAX_TEXTO } from '../vivo/toques.ts';
+import { assetsCli, importarAsset } from './assets.ts';
 
 /**
  * Un paso en vivo en el editor de Unity de la persona. Unity no tiene Python: el paso es un script de editor en C#
@@ -72,8 +73,17 @@ export async function unityCli(argv: string[]): Promise<boolean> {
   if (argv.find((arg, i) => !arg.startsWith('--') && !conValor.includes(argv[i - 1] ?? '')) !== 'unity') return false;
   const {values, positionals} = parseArgs({args: argv, allowPositionals: true, options: {data: {type: 'string'}, texto: {type: 'string'},
     proyecto: {type: 'string'}, timeout: {type: 'string'}, tarea: {type: 'string'}, repetir: {type: 'boolean'},
-    segundos: {type: 'string'}, objeto: {type: 'string', multiple: true}}});
+    segundos: {type: 'string'}, objeto: {type: 'string', multiple: true}, json: {type: 'boolean'}, si: {type: 'boolean'}}});
   const [, action, file, ...extra] = positionals;
+  // los assets de la Asset Store que ya están en la caché de Unity (unity/assets.ts)
+  if (action === 'assets' || action === 'importar') {
+    if (action === 'assets' ? file !== undefined : !file || extra.length)
+      throw new Error('Uso: nomos unity assets [--json] | nomos unity importar "<nombre>" [--si] [--tarea ID] [--proyecto CARPETA]');
+    const proyecto = resolve(values.proyecto ?? process.cwd()), dataDir = resolve(values.data ?? '.nomos');
+    if (action === 'assets') assetsCli(dataDir, proyecto, !!values.json);
+    else await importarAsset(dataDir, proyecto, file!, {si: values.si, tarea: values.tarea, repetir: values.repetir});
+    return true;
+  }
   if (action === 'probar') {
     const segundos = values.segundos === undefined ? 5 : Number(values.segundos);
     if (file || !Number.isInteger(segundos) || segundos < 2 || segundos > 30)

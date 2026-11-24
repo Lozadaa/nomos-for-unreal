@@ -61,6 +61,14 @@ Antes de `nomos task hecha` en una tarea que cambia algo jugable, corre `nomos u
 (la persona ya está jugando: no la saques), `no_compila` o `editor_cerrado`. Si sale con errores, arréglalos o dilo en tu
 respuesta; no cierres la tarea callando un error. `nomos task hecha` avisa «Sin probar» si no hay prueba tras el último cambio.
 
+## Los assets que ya tiene
+
+`nomos unity assets` lista lo que la persona descargó de la Asset Store (la caché de Unity, no la tienda), con si está
+importado y su nota de uso (`references/assets/<nombre>.md`, léela antes de usarlo). Úsalos antes de escribir a mano lo que
+ya hacen. `nomos unity importar "<nombre>"` lo importa como un paso (sale en la actividad y «Deshacer» lo quita); si pasa
+de 50 MB devuelve `pide_permiso`: pregúntalo antes con un bloque `opciones` y repite con `--si`. Si falta algo, búscalo con
+la búsqueda web normal (nunca dentro de la tienda) y propónlo con un bloque `asset`: el clic lo da la persona.
+
 ## Cada paso recompila
 
 Unity no tiene Python: cada paso es una compilación y una recarga de scripts, varios segundos. Junta en un solo paso los

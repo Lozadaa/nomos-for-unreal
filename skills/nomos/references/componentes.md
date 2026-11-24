@@ -18,6 +18,9 @@ lista de bloques. El servicio rechaza lo que no existe y dice por qué: corríge
 - Para valores de tanteo (campo de visión, velocidad, intensidad, un color), haz el cambio y manda un bloque `ajuste` en
   vez de preguntar cuánto. La persona lo mueve en vivo sin despertarte; en tu siguiente turno, «Lo que ya hay» dice
   «La persona dejó Campo de visión en 52»: ese es el valor bueno, no lo pises.
+- Para proponer un asset de la Asset Store, `asset` con la `url` de su ficha (`https://assetstore.unity.com/packages/…`).
+  Búscalo con la búsqueda web normal, nunca dentro de la tienda, y prefiere los gratuitos; el clic lo da la persona.
+  Si ya está descargado, la tarjeta ofrece «Importar»; los que ya tiene: `nomos unity assets` (ver `references/vivo-unity.md`).
 - Cuando la persona contesta un bloque, te llega como un mensaje suyo con «responde a «pregunta»: lo elegido».
   Terminas tu turno al preguntar; nadie se queda esperando.
 
@@ -41,7 +44,8 @@ lista de bloques. El servicio rechaza lo que no existe y dice por qué: corríge
   {"tipo": "aviso", "id": "b11", "nivel": "atencion", "texto": "Nomos está en pausa", "accion": {"etiqueta": "Seguir", "orden": "seguir"}},
   {"tipo": "prueba", "id": "b12", "titulo": "Prueba el tetris", "objetivo": "Haz una línea", "rutaObjeto": "/Tetris3D"},
   {"tipo": "ajuste", "id": "b13", "rutaObjeto": "/Main Camera", "parametro": "camara.campo", "etiqueta": "Campo de visión", "min": 30, "max": 90, "paso": 1, "unidad": "°"},
-  {"tipo": "comparacion", "id": "b14", "titulo": "La cámara", "antes": {"ruta": "Library/NomosVivo/capturas/<id>-antes.png"}, "despues": {"ruta": "Library/NomosVivo/capturas/<id>-despues.png"}}
+  {"tipo": "comparacion", "id": "b14", "titulo": "La cámara", "antes": {"ruta": "Library/NomosVivo/capturas/<id>-antes.png"}, "despues": {"ruta": "Library/NomosVivo/capturas/<id>-despues.png"}},
+  {"tipo": "asset", "id": "b15", "nombre": "Feel", "autor": "More Mountains", "url": "https://assetstore.unity.com/packages/<ficha>", "motivo": "Temblor y rebote al golpear sin programarlo"}
 ]
 ```
 

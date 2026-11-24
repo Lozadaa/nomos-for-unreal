@@ -21,6 +21,7 @@ import { requiredTypes } from './watcher-cursors.ts';
 import { appendEvent, status, type EventRow } from './store.ts';
 import { motorDe } from './motor.ts';
 import { correccionesAnotadas, reglasActivas } from './reglas.ts';
+import { lineaAssets } from './unity/assets.ts';
 
 /** Hito 27: lo que despierta al director (SKILL.md paso 3, Decisiones y «Por aprobar», equipo y conflictos). */
 export const wakeTypes = [...new Set(['message.received', 'run.finished', 'worker.waiting', 'command.failed', 'review.finished', 'test.failed',
@@ -144,7 +145,9 @@ export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new
       'Unity: no hay workers; las tareas las llevas tú y nacen en marcha. Haz el trabajo en `Assets/` y la escena con `nomos unity paso` (`references/vivo-unity.md`), en pasos chicos que se vean.',
       'Lo que empiezas lo cierras con `nomos task hecha <id> --resumen "<qué quedó y qué no se probó>"` antes de contestar «listo», y la respuesta lleva el bloque `tarea`.',
       'Si el resultado de un paso trae `capturas` y el cambio se ve, cierra tu respuesta con un bloque `comparacion` con esas rutas.',
-      'Antes de `nomos task hecha` en una tarea que cambia algo jugable, corre `nomos unity probar --objeto <lo que creaste>`. Si sale con errores, arréglalos o dilo en tu respuesta; no cierres la tarea callando un error.', ''].join('\n') : ''};
+      'Antes de `nomos task hecha` en una tarea que cambia algo jugable, corre `nomos unity probar --objeto <lo que creaste>`. Si sale con errores, arréglalos o dilo en tu respuesta; no cierres la tarea callando un error.',
+      // los assets que ya tiene la persona (unity/assets.ts): una línea, solo si hay alguno descargado
+      ...(l => l ? [l] : [])(lineaAssets(dirname(resolve(dataDir)), db)), ''].join('\n') : ''};
   const template = readFileSync(join(nomosSkills, 'nomos', 'references', 'brief-director.md'), 'utf8');
   return template.replace(/\{\{(\w+)\}\}/g, (_, key) => values[key] ?? '').split('\n').slice(0, 60).join('\n');
 }

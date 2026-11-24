@@ -5,7 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
  * bloques de un catálogo cerrado que valida el servicio. La IA elige entre lo que existe; no inventa componentes.
  */
 export const TIPOS = ['texto', 'tarea', 'pregunta', 'opciones', 'pasos', 'objeto', 'imagen', 'codigo', 'decision', 'aprobacion', 'aviso', 'prueba', 'regla', 'ajuste',
-  'comparacion'] as const;
+  'comparacion', 'asset'] as const;
 export type TipoBloque = typeof TIPOS[number];
 export type Bloque = {tipo: TipoBloque; id: string; [campo: string]: unknown};
 export const MAX_BLOQUES = 6;
@@ -17,6 +17,8 @@ export const PARAMETROS_AJUSTE = ['camara.campo', 'camara.tamano', 'luz.intensid
   'rotacion.y', 'escala', 'audio.volumen', 'material.color'];
 const COLORES_AJUSTE = ['luz.color', 'material.color'];
 const numero = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+/** `asset`: solo enlaces a una ficha de la tienda (el clic lo da la persona en su navegador). */
+export const URL_TIENDA = 'https://assetstore.unity.com/packages/';
 
 /** Un error que dice qué bloque, por qué y cuáles hay: la IA corrige a la primera. */
 function mal(cual: string, porque: string): never {
@@ -120,6 +122,11 @@ export function validarBloques(db: DatabaseSync, bloques: unknown): Bloque[] {
         if (b.paso !== undefined && !(numero(b.paso) && (b.paso as number) > 0)) mal(cual, '«paso» es un número mayor que 0');
         break;
       }
+      // un asset de la Asset Store: Nomos no entra a la tienda, propone el enlace y el clic lo da la persona
+      case 'asset':
+        for (const k of ['nombre', 'autor', 'motivo']) if (!texto(b[k])) mal(cual, `necesita «${k}»`);
+        if (typeof b.url !== 'string' || !b.url.startsWith(URL_TIENDA)) mal(cual, `«url» empieza por ${URL_TIENDA}`);
+        break;
     }
     return b;
   });

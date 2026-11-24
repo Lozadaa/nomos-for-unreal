@@ -379,6 +379,27 @@ servicio solo cuenta y pregunta. Estados: `anotada` → (segunda vez) `propuesta
 - CLI: `nomos regla anotar "<la regla en una frase>" --cita "<palabras de la persona>" [--mensaje ID]`,
   `nomos regla anotar --id <reglaId> --cita "…"`, `nomos regla lista`, `nomos regla quitar <id>`.
 
+## Los assets que ya tiene la persona (Unity)
+
+Nomos no entra a la Asset Store (sus términos, §3.3, prohíben el acceso automatizado): ni busca, ni añade a la cuenta, ni
+descarga. Solo lee la caché local de Unity, `%APPDATA%/Unity/Asset Store-5.x/<autor>/<categoría>/<nombre>.unitypackage`
+(`NOMOS_ASSET_STORE` la cambia), y propone con un enlace que abre la persona (`service/src/unity/assets.ts`).
+
+- `nomos unity assets [--json]`: `[{nombre, autor, categoria, mb, ruta, importado, nota?}]`, del más reciente al más
+  viejo. `importado`: un `vivo.asset_importado` con ese nombre, o existe `Assets/<nombre>`. `nota`: la ruta de
+  `skills/nomos/references/assets/<nombre>.md` si existe.
+- `nomos unity importar "<nombre>" [--si] [--tarea ID] [--repetir]`: busca el paquete (sin mayúsculas ni signos; si no hay
+  igual, el único que lo contiene) e importa como un paso (texto «Importo <nombre>», hash `importar:<nombre>`, así que
+  repetirlo enseguida da `paso_repetido`). Más de 50 MB sin `--si`: `{"ok":false,"error":"pide_permiso","mb":N}` sin tocar
+  nada. Otros errores: `asset_desconocido`, `editor_cerrado`, `vivo_timeout`, o el de Unity. Bien:
+  `{"ok":true,"importado":"Feel","ms":…,"cambios":{…,"archivos":{"creados":[…]}}}`.
+- Cola: trabajo `{id, tipo:"importar", ruta, nombre, runId, texto}`. Unity lo lleva con `NomosImportar` dentro de un paso
+  (grupo de Undo, `cambios.archivos` y «Deshacer», que manda lo importado a la papelera) y con el estado en `en-curso.json`
+  (importar puede recargar el dominio). Si la recarga corta el paso, el resultado sale sin `cambios`.
+- El cierre del paso lleva `asset: {nombre, ruta}`; `POST /vivo/paso` en `hecho` añade el evento
+  `vivo.asset_importado {nombre, ruta}`.
+- Brief del director (Unity con algo descargado): una línea «Assets: N descargados, importados: …».
+
 ## Qué tiene que hacer un plugin de motor
 
 1. Encontrar el servicio por `.nomos/service.json`; estados `SinNomos` (no hay `Tools/Nomos`), `Parado`, `Arrancando`, `Listo`.

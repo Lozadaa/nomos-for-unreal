@@ -41,7 +41,11 @@ export function registrarPaso(db: DatabaseSync, data: Record<string, unknown>): 
     ...(Array.isArray(data.errores) ? {errores: data.errores.slice(0, 10).map(e => String(e).slice(0, 300))} : {}),
     ...opcional('objetos', v => !!v && typeof v === 'object' && !Array.isArray(v)),
     ...opcional('capturas', v => !!v && typeof v === 'object' && ['antes', 'despues'].every(k => typeof (v as Record<string, unknown>)[k] === 'string'))};
-  return {seq: appendEvent(db, 'vivo.paso', messageId, payload).seq, messageId};
+  const seq = appendEvent(db, 'vivo.paso', messageId, payload).seq;
+  // `nomos unity importar` (unity/assets.ts): el inventario y el bloque `asset` lo dan por importado
+  const asset = data.asset as {nombre?: unknown; ruta?: unknown} | undefined;
+  if (data.estado === 'hecho' && asset && texto(asset.nombre)) appendEvent(db, 'vivo.asset_importado', messageId, {nombre: asset.nombre, ruta: String(asset.ruta ?? '')});
+  return {seq, messageId};
 }
 
 export type Actividad = {at: string; tipo: 'paso' | 'tarea'; texto: string; estado: 'ahora' | 'hecho' | 'error'; taskId?: string;

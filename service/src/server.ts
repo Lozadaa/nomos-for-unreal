@@ -132,7 +132,7 @@ export function createServer(db: DatabaseSync, token: string, webDir: string, da
         if (!Number.isSafeInteger(since) || since < 0) return json(res, 400, { error: "invalid_seq" });
         return streamEvents(db, req, res, since, streams);
       }
-      if (method === "GET" && path === "/messages") return json(res, 200, listMessages(db));
+      if (method === "GET" && path === "/messages") return json(res, 200, listMessages(db, 200, dataDir));
       if (method === "GET" && parts.length === 3 && parts[1] === "messages") {
         const message = getMessage(db, parts[2]);
         return json(res, message ? 200 : 404, message || { error: "unknown_message" });

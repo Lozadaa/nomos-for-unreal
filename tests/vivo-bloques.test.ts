@@ -40,6 +40,7 @@ const ejemplos = (ids: {taskId: string; decisionId: string; approvalId: string; 
   regla: {reglaId: ids.reglaId},
   ajuste: {rutaObjeto: '/Main Camera', parametro: 'camara.campo', etiqueta: 'Campo de visión', min: 30, max: 90, paso: 1, unidad: '°'},
   comparacion: {titulo: 'La cámara', antes: {ruta: 'Library/NomosVivo/capturas/p1-antes.png'}, despues: {ruta: 'Library/NomosVivo/capturas/p1-despues.png', pie: 'Más baja'}},
+  asset: {nombre: 'Feel', autor: 'More Mountains', url: 'https://assetstore.unity.com/packages/tools/particles-effects/feel-183370', motivo: 'Temblor y rebote al golpear'},
 });
 
 function datos(db: any) {
