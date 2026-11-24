@@ -102,7 +102,7 @@ namespace Nomos.Live
             cursor.Q<Image>(className: "flecha").tintColor = a.color;
             cursor.Q(className: "etiqueta").style.backgroundColor = a.color;
             cursor.Q<Label>("nombre").text = a.nombre;
-            cursor.Q<Label>("rol").text = a.rol.Length > 0 ? " · " + a.rol : "";
+            cursor.Q<Label>("rol").text = NomosVivo.RolVisible(a);
             cursor.Q<Label>("texto").text = a.ultimo?.texto ?? "";
             Tarjeta(cursor.Q("tooltip"), a);
             if (TooltipFijo == a.runId) cursor.Q("tooltip").AddToClassList("visible");

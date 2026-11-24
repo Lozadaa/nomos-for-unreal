@@ -105,13 +105,22 @@ namespace Nomos.Live
             string id = Json.Str(t, "id"), titulo = Json.Str(t, "title");
             var (clase, palabra) = NomosUI.EstadoDeTarea(t);
             var fila = NomosUI.Caja("tarjeta", "fila-tarea", "pulsable");
-            var nombre = NomosUI.Texto(titulo, "corta");
-            nombre.style.flexGrow = 1;
+            var nombre = NomosUI.Texto(titulo, "corta", "titulo-tarea");
             fila.Add(nombre);
-            fila.Add(NomosUI.Punto(clase));
-            fila.Add(NomosUI.Texto(palabra, "estado-palabra"));
+            var lado = NomosUI.Fila("lado-tarea");   // estado y agente: bajan juntos a otra línea si el título no cabe
+            var estado = NomosUI.Fila();
+            estado.Add(NomosUI.Punto(clase));
+            estado.Add(NomosUI.Texto(palabra, "estado-palabra"));
+            lado.Add(estado);
             var agente = NomosVivo.Agentes.Values.FirstOrDefault(a => a.taskId == id);
-            if (agente != null) fila.Add(NomosUI.ChipAgente(agente));
+            if (agente != null) lado.Add(NomosUI.ChipAgente(agente));
+            fila.Add(lado);
+            // el título manda: si con el estado y el agente al lado no cabe entero, estos bajan a una segunda línea
+            fila.RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                float titulo = nombre.MeasureTextSize(nombre.text, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x;
+                fila.EnableInClassList("dos-lineas", titulo + lado.layout.width + 8 > fila.contentRect.width);
+            });
             string ahora = Json.Str(t, "ahora"), motivo = Json.Str(t, "motivo", null);
             fila.tooltip = string.Join("\n", new[] { titulo, ahora, motivo, "Clic o Enter: ver el detalle." }.Where(s => !string.IsNullOrEmpty(s)));
             NomosUI.Navegable(fila, () => AbrirDetalle(id));

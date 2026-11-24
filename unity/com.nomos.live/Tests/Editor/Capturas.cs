@@ -53,8 +53,8 @@ namespace Nomos.Live.Tests
 
         // ---------------- datos de mentira ----------------
         const string Agentes = @"[
- {""runId"":""run-director"",""nombre"":""Director"",""color"":""#F5A623"",""rol"":""director"",""taskId"":""director"",""titulo"":"""",""ahora"":""Atendiendo tus mensajes"",""desde"":""2026-11-23T11:40:00Z"",""archivos"":[]},
- {""runId"":""run-nora"",""nombre"":""Nora"",""color"":""#4A90E2"",""rol"":""implementación"",""taskId"":""t2"",""titulo"":""Bajar la cámara del ring"",""ahora"":""Moviendo la cámara 40 cm hacia abajo"",""desde"":""2026-11-23T11:48:00Z"",""archivos"":[""Assets/Scenes/Ring.unity"",""Assets/Scripts/Camara.cs""]}]";
+ {""runId"":""run-director"",""nombre"":""Director"",""color"":""#F5A623"",""rol"":""director"",""taskId"":""director"",""titulo"":"""",""ahora"":""Atendiendo tus mensajes"",""desde"":""{D35}"",""archivos"":[]},
+ {""runId"":""run-nora"",""nombre"":""Nora"",""color"":""#4A90E2"",""rol"":""implementación"",""taskId"":""t2"",""titulo"":""Bajar la cámara del ring"",""ahora"":""Moviendo la cámara 40 cm hacia abajo"",""desde"":""{D12}"",""archivos"":[""Assets/Scenes/Ring.unity"",""Assets/Scripts/Camara.cs""]}]";
 
         const string Tareas = @"[
  {""id"":""t1"",""title"":""Elegir el color del suelo del ring"",""state"":""preparada"",""priority"":3,""createdAt"":""1"",""decisionId"":""d1"",""ahora"":""Espera a que elijas un color"",""spec"":""## Qué\nEl suelo del ring necesita un color que contraste con los luchadores."",""acceptance"":[""El suelo se distingue de los dos luchadores""]},
@@ -84,14 +84,18 @@ namespace Nomos.Live.Tests
    {""taskId"":""t2"",""titulo"":""Bajar la cámara del ring"",""ahora"":""Implementando""},
    {""taskId"":""t3"",""titulo"":""Luz cálida en el ring"",""ahora"":""En revisión""}],""pausado"":false},
  ""peers"":[
-  {""id"":""g"",""name"":""German"",""frente"":""interfaz"",""updatedAt"":""2026-11-23T11:56:00Z"",""latido"":""2026-11-23T11:56:00Z"",""estado"":""conectado"",""haciendo"":[{""taskId"":""x"",""titulo"":""Menú de opciones"",""ahora"":""En cola""}],
-   ""tasks"":[],""leases"":[{""path"":""Assets/Scenes/Ring.unity"",""taskId"":""x"",""until"":"""",""at"":""""}],""decisions"":[],""build"":{""commit"":""abcdef123456"",""at"":""2026-11-23T09:00:00Z""},""requests"":[],""present"":true},
-  {""id"":""a"",""name"":""Ana"",""frente"":""arte"",""updatedAt"":""2026-11-23T09:30:00Z"",""latido"":""2026-11-23T09:30:00Z"",""estado"":""ausente"",""haciendo"":[],
+  {""id"":""g"",""name"":""German"",""frente"":""interfaz"",""updatedAt"":""{D3}"",""latido"":""{D3}"",""estado"":""conectado"",""haciendo"":[{""taskId"":""x"",""titulo"":""Menú de opciones"",""ahora"":""En cola""}],
+   ""tasks"":[],""leases"":[{""path"":""Assets/Scenes/Ring.unity"",""taskId"":""x"",""until"":"""",""at"":""""}],""decisions"":[],""build"":{""commit"":""abcdef123456"",""at"":""{D90}""},""requests"":[],""present"":true},
+  {""id"":""a"",""name"":""Ana"",""frente"":""arte"",""updatedAt"":""{D45}"",""latido"":""{D45}"",""estado"":""ausente"",""haciendo"":[],
    ""tasks"":[],""leases"":[],""decisions"":[],""build"":null,""requests"":[],""present"":false}]}";
 
         const string Reservas = @"[{""path"":""Assets/Scenes/Ring.unity"",""taskId"":""t2"",""runId"":""run-nora""}]";
 
-        static void Servir(string ruta, string json) { lock (falso.Respuestas) falso.Respuestas[ruta] = json; }
+        /// <summary>«{D12}» = hace 12 minutos: los datos parecen de ahora mismo, sea cuando sea la captura.</summary>
+        static string Fechas(string json) => System.Text.RegularExpressions.Regex.Replace(json, @"\{D(\d+)\}",
+            m => DateTime.UtcNow.AddMinutes(-int.Parse(m.Groups[1].Value)).ToString("o"));
+
+        static void Servir(string ruta, string json) { lock (falso.Respuestas) falso.Respuestas[ruta] = Fechas(json); }
 
         static void Normal()
         {
@@ -149,7 +153,7 @@ namespace Nomos.Live.Tests
             Directory.CreateDirectory(Path.Combine(raiz, ".nomos"));
             File.WriteAllText(Path.Combine(raiz, ".nomos", "service.json"), $"{{\"pid\":1,\"port\":{falso.Puerto},\"token\":\"t\",\"startedAt\":\"x\"}}");
             NomosServicio.FijarParaCapturas(NomosEstado.Listo);
-            NomosVivo.LeerAgentes(Agentes);
+            NomosVivo.LeerAgentes(Fechas(Agentes));
             foreach (var tam in Tamanos())
             {
                 w.position = new Rect(80, 80, tam.x, tam.y);
@@ -157,7 +161,7 @@ namespace Nomos.Live.Tests
                 for (int s = 0; s < 3; s++)
                 {
                     Normal();
-                    NomosVivo.LeerAgentes(Agentes);
+                    NomosVivo.LeerAgentes(Fechas(Agentes));
                     w.Mostrar(s);
                     w.Refrescar();
                     yield return 1f;
@@ -184,7 +188,7 @@ namespace Nomos.Live.Tests
                 }
             }
             Normal();
-            NomosVivo.LeerAgentes(Agentes);
+            NomosVivo.LeerAgentes(Fechas(Agentes));
             w.Close();
 
             // Equipo
@@ -211,7 +215,7 @@ namespace Nomos.Live.Tests
             }
             double ahora = EditorApplication.timeSinceStartup;
             NomosVivo.Reloj = () => ahora;
-            NomosVivo.LeerAgentes(Agentes);
+            NomosVivo.LeerAgentes(Fechas(Agentes));
             string nivel = NomosPaso.Nivel();
             NomosVivo.Recibir(Json.Parse($@"{{""runId"":""run-nora"",""nivel"":""{nivel}"",""texto"":""Pongo la caja 4 a un metro de la 3"",""mas"":0,""actores"":[{{""ruta"":""/Caja 4"",""etiqueta"":""Caja 4"",""centro"":[2,0.5,0],""extension"":[0.5,0.5,0.5]}}]}}"));
             NomosVivo.Recibir(Json.Parse($@"{{""runId"":""run-director"",""nivel"":""{nivel}"",""texto"":""Bajo la cámara 40 cm"",""mas"":0,""actores"":[{{""ruta"":""/Caja 1"",""etiqueta"":""Caja 1"",""centro"":[-4,0.5,0],""extension"":[0.5,0.5,0.5]}},{{""ruta"":""/Main Camera"",""etiqueta"":""Main Camera"",""centro"":[0,1,-10],""extension"":[0.25,0.25,0.25]}}]}}"));

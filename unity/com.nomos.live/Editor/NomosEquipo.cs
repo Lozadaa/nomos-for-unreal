@@ -135,12 +135,25 @@ namespace Nomos.Live
         {
             var f = new Fila
             {
-                yo = yo, nombre = Json.Str(p, "name"), frente = Json.Str(p, "frente"), estado = Json.Str(p, "estado", "ausente"),
+                yo = yo, nombre = Json.Str(p, "name"), frente = Json.Str(p, "frente"),
                 haciendo = Json.Lista(Json.De(p, "haciendo")).Select(h => (Json.Str(h, "titulo"), Json.Str(h, "ahora"))).ToList(),
             };
             var senal = yo ? ahora : NomosUI.Fecha(Json.Str(p, "latido", Json.Str(p, "updatedAt")));
+            // tú: lo que dice tu servicio; los demás: su latido con los umbrales de service/src/presencia.ts (no el campo present)
+            f.estado = yo ? Json.Str(p, "estado", "conectado") : Presencia(senal, ahora, f.haciendo.Count > 0);
             f.senal = senal.HasValue ? NomosUI.Hace(senal.Value, ahora) : "";
             return f;
+        }
+
+        public const double TrabajandoSeg = 90, ConectadoSeg = 10 * 60;
+
+        /// <summary>Menos de 90 s con algo en marcha: trabajando; menos de 10 min: conectado; más o sin latido: ausente.</summary>
+        public static string Presencia(DateTime? latido, DateTime ahora, bool conTareas)
+        {
+            if (!latido.HasValue) return "ausente";
+            double edad = (ahora - latido.Value).TotalSeconds;
+            if (!(edad < ConectadoSeg)) return "ausente";
+            return conTareas && edad < TrabajandoSeg ? "trabajando" : "conectado";
         }
 
         public static string ClaseDe(string estado) => estado == "trabajando" ? "e-run" : estado == "conectado" ? "e-ok" : "e-cola";

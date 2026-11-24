@@ -140,7 +140,6 @@ namespace Nomos.Live
                 foreach (var f in foco) caja.Add(NomosUI.Texto(f, "abajo-4"));
             }
             var cambios = new VisualElement();
-            caja.Add(cambios);
             string acciones = tipo == "conflict" ? "quedarte con tu versión o con la suya" : tipo == "baseline" ? "aprobarla o rechazarla" : "aprobarla o pedir cambios";
             caja.tooltip = $"Clic derecho: {acciones}.";
             string ruta = $"/approvals/{Uri.EscapeDataString(id)}/";
@@ -155,6 +154,25 @@ namespace Nomos.Live
                     cambios.Add(NomosUI.Texto("No se guardó: Nomos no responde. Inténtalo otra vez en un momento.", "aviso"));
                 });
             };
+            Action pedirCambios = () =>
+            {
+                cambios.Clear();
+                TextField campo = null;
+                campo = NomosUI.Campo("Qué hay que cambiar (Enter envía, Esc cancela)", t => hacer("changes", new Dictionary<string, object> { { "text", t } }), () => cambios.Clear(), varias: true);
+                cambios.Add(campo);
+                campo.schedule.Execute(() => campo.Focus());
+            };
+            if (tipo == "task")   // aquí las acciones son el contenido, como las opciones de una Decisión
+            {
+                var botones = NomosUI.Caja("opciones");
+                var aprobar = NomosUI.Boton("Aprobar", () => hacer("approve", null), principal: true);
+                aprobar.AddToClassList("sep-derecha");
+                botones.Add(aprobar);
+                botones.Add(NomosUI.Boton("Pedir cambios", pedirCambios));
+                caja.Add(botones);
+                caja.tooltip = "";
+            }
+            caja.Add(cambios);
             NomosUI.Menu(caja, m =>
             {
                 if (tipo == "conflict")
@@ -165,14 +183,7 @@ namespace Nomos.Live
                 }
                 m.AddItem(new GUIContent("Aprobar"), false, () => hacer("approve", null));
                 if (tipo == "baseline") m.AddItem(new GUIContent("Rechazar"), false, () => hacer("reject", null));
-                else m.AddItem(new GUIContent("Pedir cambios…"), false, () =>
-                {
-                    cambios.Clear();
-                    TextField campo = null;
-                    campo = NomosUI.Campo("Qué hay que cambiar (Enter envía, Esc cancela)", t => hacer("changes", new Dictionary<string, object> { { "text", t } }), () => cambios.Clear(), varias: true);
-                    cambios.Add(campo);
-                    campo.schedule.Execute(() => campo.Focus());
-                });
+                else m.AddItem(new GUIContent("Pedir cambios…"), false, () => pedirCambios());
             });
             return caja;
         }

@@ -181,10 +181,14 @@ namespace Nomos.Live
         /// <summary>El texto de su ficha: «Nombre · rol», y «en &lt;escena&gt;» si su último toque es de otra.</summary>
         public static string TextoFicha(Agente a)
         {
-            var texto = a.rol.Length > 0 ? $"{a.nombre} · {a.rol}" : a.nombre;
+            var texto = a.nombre + RolVisible(a);
             var otra = EnOtraEscena(a);
             return otra != null ? $"{texto} · en {otra}" : texto;
         }
+
+        /// <summary>« · rol», o nada si no hay rol o dice lo mismo que el nombre («Director · director»).</summary>
+        public static string RolVisible(Agente a) =>
+            a.rol.Length == 0 || string.Equals(a.rol, a.nombre, StringComparison.CurrentCultureIgnoreCase) ? "" : " · " + a.rol;
 
         public static string Tooltip(Agente a)
         {

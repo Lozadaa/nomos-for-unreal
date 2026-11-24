@@ -96,10 +96,12 @@ namespace Nomos.Live
             bloque.Add(burbuja);
 
             string estado = Json.Str(m, "state");
-            var linea = NomosUI.Texto(Estados.TryGetValue(estado, out var e) ? e : "Enviado", "estado-mensaje");
-            if (de != null) linea.AddToClassList("a-la-izquierda");
-            if (estado == "respondiendo") Latir(linea);
-            bloque.Add(linea);
+            if (de == null)   // el estado es de lo que escribiste tú; bajo el mensaje de un compañero no va nada
+            {
+                var linea = NomosUI.Texto(Estados.TryGetValue(estado, out var e) ? e : "Enviado", "estado-mensaje");
+                if (estado == "respondiendo") Latir(linea);
+                bloque.Add(linea);
+            }
 
             var chips = NomosUI.Caja("chips");
             foreach (var l in Json.Lista(Json.De(m, "links")))
