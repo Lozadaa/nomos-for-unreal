@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from '../service/src/db.ts';
 import { createMessage, heartbeat, listEvents } from '../service/src/store.ts';
-import { directorTick, ESPERA_PERSONA_MS } from '../service/src/director.ts';
+import { directorTick, ESPERA_PERSONA_MS, DESPERTARES_MAX, REINTENTO_DESPERTAR_MS } from '../service/src/director.ts';
 import { removeDir } from './remove-dir.ts';
 import { fixture, requestJson } from './helpers.ts';
 
@@ -102,4 +102,36 @@ test('GET /messages da el texto limpio y el contexto del motor aparte', async t 
   assert.equal(lista[0].contexto, 'escena: Ring · selección: Main Camera');
   assert.equal(lista[1].text, 'hola desde la web');
   assert.equal(lista[1].contexto, null);
+});
+
+test('un despertar que falla se reintenta: tres como mucho por mensaje, separados 30 s', t => {
+  const f = juego(t, {mode: 'sesion'});
+  const {seq} = createMessage(f.db, 'bájala 40 cm', 'unity');
+  const t0 = f.creado(seq) + ESPERA_PERSONA_MS;
+  const fallar = (en: number) => f.db.prepare("update commands set state='failed', finished_at=? where type='director.wake' and state!='failed'")
+    .run(new Date(en).toISOString());
+  directorTick(f.ctx, t0);
+  assert.equal(f.wakes(), 1);
+  directorTick(f.ctx, t0 + 1000);
+  assert.equal(f.wakes(), 1, 'pendiente o en marcha: no se duplica');
+  fallar(t0);
+  directorTick(f.ctx, t0 + REINTENTO_DESPERTAR_MS - 1000);
+  assert.equal(f.wakes(), 1, 'antes de 30 s no se reintenta');
+  directorTick(f.ctx, t0 + REINTENTO_DESPERTAR_MS);
+  assert.equal(f.wakes(), 2);
+  fallar(t0 + REINTENTO_DESPERTAR_MS);
+  directorTick(f.ctx, t0 + 2 * REINTENTO_DESPERTAR_MS);
+  assert.equal(f.wakes(), 3);
+  fallar(t0 + 2 * REINTENTO_DESPERTAR_MS);
+  directorTick(f.ctx, t0 + 10 * REINTENTO_DESPERTAR_MS);
+  assert.equal(f.wakes(), DESPERTARES_MAX, 'sin bucle: no pasa de tres');
+});
+
+test('un despertar que terminó bien no se repite', t => {
+  const f = juego(t, {mode: 'sesion'});
+  const {seq} = createMessage(f.db, 'hola', 'web');
+  directorTick(f.ctx, f.creado(seq) + ESPERA_PERSONA_MS);
+  f.db.prepare("update commands set state='done', finished_at=? where type='director.wake'").run(new Date().toISOString());
+  directorTick(f.ctx, f.creado(seq) + ESPERA_PERSONA_MS + 5 * REINTENTO_DESPERTAR_MS);
+  assert.equal(f.wakes(), 1);
 });

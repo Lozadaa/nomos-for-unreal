@@ -131,9 +131,27 @@ export function directorTick(ctx: Pick<WorkerContext, 'db' | 'dataDir'>, now = D
   const pending = pendingWake(ctx.db, ctx.dataDir);
   // en modo sesion los eventos se acumulan (nadie mueve wake_seq): se busca el mensaje, no solo el primero
   const message = status(ctx.db).listener ? undefined : pending.find(persona);
-  if (message && now - Date.parse(message.createdAt) >= ESPERA_PERSONA_MS) { enqueue(ctx.db, 'director.wake', {}, `director.wake:${message.seq}`); return; }
+  if (message && now - Date.parse(message.createdAt) >= ESPERA_PERSONA_MS) { despertar(ctx.db, message.seq, now); return; }
   const first = pending[0];
-  if (mode === 'evento' && first && now - Date.parse(first.createdAt) >= debounceSeconds * 1000) enqueue(ctx.db, 'director.wake', {}, `director.wake:${first.seq}`);
+  if (mode === 'evento' && first && now - Date.parse(first.createdAt) >= debounceSeconds * 1000) despertar(ctx.db, first.seq, now);
+}
+
+/** Despertares por evento: tres como mucho, y el siguiente solo si el anterior falló hace 30 s o más. */
+export const DESPERTARES_MAX = 3, REINTENTO_DESPERTAR_MS = 30_000;
+
+/**
+ * Encola el despertar de un evento. Antes, la clave `director.wake:<seq>` era única: si ese despertar fallaba,
+ * ningún tick podía volver a intentarlo y la persona se quedaba sin respuesta. Ahora un despertar fallido deja
+ * paso a otro (`director.wake:<seq>:2`, `:3`) en el siguiente tick, separados 30 s; hecho o en marcha, no se repite.
+ */
+function despertar(db: DatabaseSync, seq: number, now: number): void {
+  const previos = db.prepare(`select state, finished_at, updated_at from commands where type='director.wake'
+    and (idempotency_key=? or idempotency_key like ?) order by created_at, rowid`).all(`director.wake:${seq}`, `director.wake:${seq}:%`);
+  if (!previos.length) { enqueue(db, 'director.wake', {}, `director.wake:${seq}`); return; }
+  const ultimo = previos.at(-1)!;
+  if (ultimo.state !== 'failed' || previos.length >= DESPERTARES_MAX) return;
+  if (now - Date.parse(String(ultimo.finished_at ?? ultimo.updated_at)) < REINTENTO_DESPERTAR_MS) return;
+  enqueue(db, 'director.wake', {}, `director.wake:${seq}:${previos.length + 1}`);
 }
 
 /** Lanza una sesión corta de Claude Code en la raíz del juego con el mismo lanzador que los workers (Orca o proceso). */
