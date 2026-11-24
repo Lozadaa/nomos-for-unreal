@@ -235,6 +235,7 @@ test('brief del director en Unity: dice que las tareas las lleva él, la regla d
   assert.match(brief, /nomos existe/);
   assert.match(brief, /trae `capturas`.*bloque `comparacion`/);
   assert.match(brief, /nomos unity probar --objeto/);
+  assert.match(brief, /--bloques <archivo\.json>.*nunca escritos dentro del texto/);
   assert.match(brief, /## Lo que ya hay\n\n- \d\d:\d\d hecho: creo el tablero · creados Tetris3D/);
   assert.doesNotMatch(brief, /no crees tareas/);
   assert.ok(brief.split('\n').length <= 60);
