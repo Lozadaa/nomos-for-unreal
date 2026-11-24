@@ -99,7 +99,7 @@ test('asset: solo enlaces de la tienda; GET /messages trae descargado e importad
 test('el brief trae una línea de assets y no pasa de 60', async t => {
   const g = await juego(t);
   const brief = renderDirectorBrief(g.db, g.dataDir);
-  assert.match(brief, /Assets y paquetes: 2 assets descargados \(importados: Feel\), 6 paquetes instalables en el catálogo \(instalados: VContainer\); `nomos unity assets` \/ `nomos unity paquetes`\. Úsalos antes de escribir a mano lo que ya hacen; para instalar, pregunta\./);
+  assert.match(brief, /Assets y paquetes: 2 assets descargados \(importados: Feel\), 7 paquetes instalables en el catálogo \(instalados: VContainer\); `nomos unity assets` \/ `nomos unity paquetes`\. Úsalos antes de escribir a mano lo que ya hacen; para instalar, pregunta\. Bibliotecas propias: Fuentes \(sin instalar\), UI base \(sin instalar\)\./);
   assert.equal(brief.match(/Assets y paquetes/g)!.length, 1, 'una sola línea');
   assert.ok(brief.split('\n').length <= 60);
 });
@@ -111,7 +111,7 @@ test('paquetes: el catálogo marca lo instalado; instalar pide permiso, solo lo 
   const filas = JSON.parse(lista.stdout);
   assert.deepEqual(filas.filter((p: any) => p.instalado).map((p: any) => p.nombre), ['VContainer']);
   assert.deepEqual(filas.filter((p: any) => p.instalable).map((p: any) => p.nombre).sort(),
-    ['LitMotion', 'LiteNetLib', 'My-Hierarchy', 'Reflex', 'ScriptableObjectCollection', 'VContainer']);
+    ['Fuentes', 'LitMotion', 'LiteNetLib', 'My-Hierarchy', 'Reflex', 'ScriptableObjectCollection', 'VContainer']);
   assert.ok(filas.find((p: any) => p.nombre === 'UniRx').estado.startsWith('no usar'));
   const manifest = () => JSON.parse(readFileSync(join(g.proyecto, 'Packages', 'manifest.json'), 'utf8')).dependencies;
 
@@ -164,9 +164,8 @@ test('paquetes: instalar una fila instala también lo que requiere; quitarla no 
   assert.equal(ultima(otra.stdout).requiere, undefined, 'Fuentes ya estaba: no se reescribe');
 });
 
-test('el brief nombra las bibliotecas propias y dice si están instaladas; sin ellas, no dice nada', async t => {
+test('el brief nombra las bibliotecas propias y dice si están instaladas', async t => {
   const g = await juego(t);
-  assert.doesNotMatch(renderDirectorBrief(g.db, g.dataDir), /Bibliotecas propias/);
   catalogoPropio(t, g);
   const manifest = join(g.proyecto, 'Packages', 'manifest.json'), m = JSON.parse(readFileSync(manifest, 'utf8'));
   m.dependencies['com.lozadaa.fuentes'] = 'https://github.com/Lozadaa/unity-fuentes.git';

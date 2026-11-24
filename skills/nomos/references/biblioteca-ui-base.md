@@ -8,8 +8,10 @@ tecla o botón del mando. La lista al día está en `sistemas.json` y los ejempl
 
 ## Instalar
 
-Pregunta a la persona (bloque `opciones`) y `nomos unity paquete "UI base" --si`: instala también lo que requiere. El
-proyecto tiene que estar en URP y espacio de color lineal, y con los recursos de TextMesh Pro importados.
+Hoy es manual: necesita tres paquetes y Trazo (`com.nomos.trazo`) aún no está en GitHub. Con permiso de la persona (bloque
+`opciones`): `nomos unity paquete "Fuentes" --si`, y después añade a `Packages/manifest.json` la línea de «UI base» que da
+`nomos unity paquetes --json` y una línea `file:` a la carpeta de Trazo de su equipo. El proyecto tiene que estar en URP
+y espacio de color lineal, y con los recursos de TextMesh Pro importados.
 
 ## Elegir
 
