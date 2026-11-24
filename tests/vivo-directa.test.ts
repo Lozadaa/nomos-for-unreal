@@ -177,6 +177,31 @@ test('un pedido deshecho marca sus pasos', async t => {
   assert.equal(otra.body.repetido, undefined);
 });
 
+test('task hecha avisa si no se probó', async t => {
+  const g = await juego(t);
+  g.leido('pon un tablero');
+  const d = (await g.call('POST', '/tasks', tarea)).body;
+  const paso = async (id: string, extra: object) => {
+    await g.call('POST', '/vivo/paso', {id, texto: id, hash: 'h-' + id, estado: 'ahora', tarea: d.id, ...extra});
+    await g.call('POST', '/vivo/paso', {id, texto: id, hash: 'h-' + id, estado: 'hecho', tarea: d.id, ...extra});
+  };
+  await paso('p1', {cambios: {creados: ['Tablero'], modificados: [], borrados: []}});
+  // una prueba con errores no cuenta como probada
+  await paso('t1', {prueba: true, ok: false, errores: ['NullReferenceException: x'], objetos: {Tablero: true}});
+  const sin = (await g.call('POST', `/tasks/${d.id}/hecha`, {resumen: 'x'})).body;
+  assert.equal(sin.aviso, 'sin_probar');
+  assert.equal(sin.state, 'done', 'no bloquea');
+
+  const otra = (await g.call('POST', '/tasks', {...tarea, title: 'Menú'})).body;
+  const pasoDe = async (id: string, extra: object) => {
+    await g.call('POST', '/vivo/paso', {id, texto: id, hash: 'h-' + id, estado: 'ahora', tarea: otra.id, ...extra});
+    await g.call('POST', '/vivo/paso', {id, texto: id, hash: 'h-' + id, estado: 'hecho', tarea: otra.id, ...extra});
+  };
+  await pasoDe('p2', {cambios: {creados: ['Menu'], modificados: [], borrados: []}});
+  await pasoDe('t2', {prueba: true, ok: true, errores: [], objetos: {Menu: true}});
+  assert.equal((await g.call('POST', `/tasks/${otra.id}/hecha`, {resumen: 'x'})).body.aviso, undefined);
+});
+
 test('componentes: prueba se valida; pasos con taskId se marcan con el estado de la tarea; teEspera y teEsperan cuentan lo mismo', async t => {
   const g = await juego(t, 'unreal'), messageId = g.leido('plan');
   const a = (await g.call('POST', '/tasks', {...tarea, directa: true})).body, b = (await g.call('POST', '/tasks', {...tarea, title: 'Menú', directa: true})).body;
@@ -208,6 +233,8 @@ test('brief del director en Unity: dice que las tareas las lleva él, la regla d
   assert.match(brief, /Tetris 3D simple .*la llevas tú/);
   assert.match(brief, /nomos task hecha/);
   assert.match(brief, /nomos existe/);
+  assert.match(brief, /trae `capturas`.*bloque `comparacion`/);
+  assert.match(brief, /nomos unity probar --objeto/);
   assert.match(brief, /## Lo que ya hay\n\n- \d\d:\d\d hecho: creo el tablero · creados Tetris3D/);
   assert.doesNotMatch(brief, /no crees tareas/);
   assert.ok(brief.split('\n').length <= 60);
@@ -216,7 +243,7 @@ test('brief del director en Unity: dice que las tareas las lleva él, la regla d
 const pasoCs = 'using UnityEditor;\npublic static class Paso\n{\n    public static void Ejecutar() { }\n}\n';
 
 /** Hace de editor de Unity: late y consume la cola escribiendo un resultado con `cambios`. */
-function editorFalso(u: string, cambios: object) {
+function editorFalso(u: string, cambios: object, capturas?: object) {
   const cola = vivoDirUnity(u);
   mkdirSync(join(cola, 'salida'), {recursive: true});
   let vivo = true, hechos = 0;
@@ -227,7 +254,7 @@ function editorFalso(u: string, cambios: object) {
       for (const f of existsSync(entrada) ? readdirSync(entrada).filter(n => n.endsWith('.json')) : []) {
         const trabajo = JSON.parse(readFileSync(join(entrada, f), 'utf8'));
         rmSync(join(entrada, f));
-        writeFileSync(join(cola, 'salida', `${trabajo.id}.json`), JSON.stringify({ok: true, salida: 'Tetris3D creado', error: null, ms: 30, cambios}));
+        writeFileSync(join(cola, 'salida', `${trabajo.id}.json`), JSON.stringify({ok: true, salida: 'Tetris3D creado', error: null, ms: 30, cambios, ...(capturas ? {capturas} : {})}));
         hechos++;
       }
       await sleep(30);
@@ -241,7 +268,8 @@ test('caso de anoche de punta a punta: Unity → task create directa → paso co
   mkdirSync(join(u, 'ProjectSettings')); writeFileSync(join(u, 'ProjectSettings', 'ProjectVersion.txt'), 'm_EditorVersion: 6000.0.32f1\n');
   mkdirSync(dataDir);
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({unrealPath: join(u, 'no-existe.exe')}));
-  const editor = editorFalso(u, {creados: ['Tetris3D'], modificados: [], borrados: []});
+  const capturas = {antes: 'Library/NomosVivo/capturas/x-antes.png', despues: 'Library/NomosVivo/capturas/x-despues.png'};
+  const editor = editorFalso(u, {creados: ['Tetris3D'], modificados: [], borrados: []}, capturas);
   t.after(async () => { await editor.parar(); stopService(dataDir); removeDir(u); });
   assert.equal(cli(dataDir, 'start', '--no-open', '--port', port).status, 0);
   const nomos = (...args: string[]) => run(process.execPath, [cliTs, ...args, '--data', dataDir], {cwd: u, windowsHide: true, timeout: 60_000})
@@ -270,6 +298,7 @@ test('caso de anoche de punta a punta: Unity → task create directa → paso co
   assert.equal(final.ok, true);
   assert.equal(final.paso, 'creo el tetris');
   assert.deepEqual(final.cambios.creados, ['Tetris3D']);
+  assert.deepEqual(final.capturas, capturas, 'la línea final trae las capturas');
   assert.equal(typeof final.ms, 'number');
 
   const otra = await nomos('unity', 'paso', 'paso.cs', '--texto', 'creo el tetris', '--proyecto', u);
@@ -289,6 +318,7 @@ test('caso de anoche de punta a punta: Unity → task create directa → paso co
     ['tarea', 'Tarea «Tetris 3D simple» en marcha', 'hecho'],
     ['paso', 'creo el tetris', 'hecho'],
     ['tarea', 'Tarea «Tetris 3D simple» terminada', 'hecho']]);
+  assert.deepEqual(m.actividad[1].capturas, capturas, 'la actividad del paso trae sus capturas');
   assert.deepEqual(m.links.map((l: any) => [l.kind, l.taskId]), [['task', task.id]]);
   const ahora = (await call('/tasks')).find((x: any) => x.id === task.id);
   assert.equal(ahora.state, 'done');

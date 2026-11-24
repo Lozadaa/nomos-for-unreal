@@ -46,6 +46,7 @@ public static class Paso
   o `{"ok":false,"error":…}`. Sin `ok`, no lo repitas a ciegas: lee el error o mira con `nomos existe`.
 - El mismo script hecho hace menos de 10 min se rechaza con `paso_repetido` y lo que cambió. Solo si de verdad hay que
   hacerlo otra vez, `--repetir`.
+- Si el resultado de un paso trae `capturas` y el cambio se ve, cierra tu respuesta con un bloque `comparacion` con esas rutas.
 
 ## Tareas: las llevas tú
 
@@ -53,6 +54,12 @@ En Unity no hay workers: `nomos task create` crea la tarea ya en marcha y la lle
 responde `tarea_parecida`: sigue en esa). Al terminar, antes de contestar «listo»:
 `nomos task hecha <id> --resumen "<qué quedó hecho y qué no se probó>"`, y la respuesta lleva el bloque `tarea`
 (y `prueba` si se puede jugar). Una tarea que dejes abierta sin nombrarla sale en el chat como «Nomos dejó … sin cerrar».
+
+Antes de `nomos task hecha` en una tarea que cambia algo jugable, corre `nomos unity probar --objeto <lo que creaste>`
+(`--segundos N`, de 2 a 30; 5 por defecto). Unity entra en Play, recoge los errores de consola, mira los objetos y sale:
+`{"ok":true,"prueba":true,"ms":…,"errores":[],"objetos":{"Tablero":true},"captura":"…"}`, o `{"ok":false,"error":"ya_en_play"}`
+(la persona ya está jugando: no la saques), `no_compila` o `editor_cerrado`. Si sale con errores, arréglalos o dilo en tu
+respuesta; no cierres la tarea callando un error. `nomos task hecha` avisa «Sin probar» si no hay prueba tras el último cambio.
 
 ## Cada paso recompila
 

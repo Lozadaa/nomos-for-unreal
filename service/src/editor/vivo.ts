@@ -74,11 +74,15 @@ export function runEnMarcha(dataDir: string, tarea?: string): string {
  * Un paso nunca termina en silencio (docs/vivo-protocolo.md, «Pasos y actividad»): registra `vivo.paso` al empezar y al
  * acabar (`POST /vivo/paso`), no repite un script igual hecho hace menos de 10 min sin `--repetir` y termina siempre con
  * una línea JSON. Sin servicio el paso se ejecuta igual, sin registro ni comprobación.
+ * `hash` sustituye al del archivo (una prueba no tiene script); `extra` va en los dos `vivo.paso`, y `cerrar` decide el
+ * cierre y la línea final en vez de la regla de un paso (`nomos unity probar`).
  */
-export async function pasoRegistrado(dataDir: string, paso: {texto: string; script: string; tarea?: string; repetir?: boolean; limiteMs: number},
-  ejecutar: () => Promise<WarmResult & {cambios?: unknown}>): Promise<void> {
-  const info = readServiceInfo(dataDir), id = randomUUID(), hash = createHash('sha256').update(readFileSync(paso.script)).digest('hex');
-  const avisar = (body: object) => info ? request(info, '/vivo/paso', {id, hash, texto: paso.texto, ...(paso.tarea ? {tarea: paso.tarea} : {}), ...body}, 2000).catch(() => null) : Promise.resolve(null);
+export type CierrePaso = {estado: 'hecho' | 'error'; registro: object; linea: object; ok: boolean};
+export async function pasoRegistrado(dataDir: string, paso: {texto: string; script?: string; hash?: string; tarea?: string; repetir?: boolean; limiteMs: number;
+  extra?: object; cerrar?: (r: (WarmResult & Record<string, unknown>) | null, error: string | null, ms: number) => CierrePaso},
+  ejecutar: () => Promise<WarmResult & {cambios?: unknown; capturas?: unknown}>): Promise<void> {
+  const info = readServiceInfo(dataDir), id = randomUUID(), hash = paso.hash ?? createHash('sha256').update(readFileSync(paso.script!)).digest('hex');
+  const avisar = (body: object) => info ? request(info, '/vivo/paso', {id, hash, texto: paso.texto, ...(paso.tarea ? {tarea: paso.tarea} : {}), ...paso.extra, ...body}, 2000).catch(() => null) : Promise.resolve(null);
   const fin = (linea: object) => console.log(JSON.stringify(linea));
   const inicio = await avisar({estado: 'ahora', limiteMs: paso.limiteMs, ...(paso.repetir ? {repetir: true} : {})});
   if (inicio?.repetido) {
@@ -90,12 +94,20 @@ export async function pasoRegistrado(dataDir: string, paso: {texto: string; scri
     return;
   }
   const t0 = Date.now();
-  let r: (WarmResult & {cambios?: unknown}) | null = null, error: string | null = null;
+  let r: (WarmResult & {cambios?: unknown; capturas?: unknown}) | null = null, error: string | null = null;
   try { r = await ejecutar(); } catch (e) { error = e instanceof Error ? e.message : String(e); }
   if (r?.salida) process.stdout.write(r.salida.endsWith('\n') ? r.salida : r.salida + '\n');
+  if (paso.cerrar) {
+    const c = paso.cerrar(r as (WarmResult & Record<string, unknown>) | null, error, Date.now() - t0);
+    await avisar({estado: c.estado, ms: Date.now() - t0, ...c.registro});
+    fin(c.linea);
+    if (!c.ok) process.exitCode = 1;
+    return;
+  }
   if (r && !r.ok) error = r.error ?? 'error';
   else if (r?.error) console.error(r.error);
-  const ms = Date.now() - t0, cambios = r?.cambios && typeof r.cambios === 'object' ? {cambios: r.cambios} : {};
+  const ms = Date.now() - t0, cambios = {...(r?.cambios && typeof r.cambios === 'object' ? {cambios: r.cambios} : {}),
+    ...(r?.capturas && typeof r.capturas === 'object' ? {capturas: r.capturas} : {})};
   await avisar(error ? {estado: 'error', ms, error: error.slice(0, 500)} : {estado: 'hecho', ms, ...cambios});
   if (error) { console.error(error); fin({ok: false, error, paso: paso.texto, ms}); process.exitCode = 1; }
   else fin({ok: true, paso: paso.texto, ms, ...cambios});

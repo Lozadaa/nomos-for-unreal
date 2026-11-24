@@ -18,8 +18,9 @@ export const origenDe = (db: DatabaseSync, taskId: string) =>
   (db.prepare("select message_id m from events where type='task.created' and json_extract(payload,'$.taskId')=? order by seq limit 1").get(taskId)?.m as string | null | undefined) ?? null;
 
 /** `nomos task hecha` y «Marcar como hecha»: cierra una tarea directa, o una que espera un worker que aquí no puede existir. */
-export function marcarHecha(db: DatabaseSync, dataDir: string | undefined, taskId: string, resumen: string | null, por: string): Task {
-  return transaction(db, () => {
+export function marcarHecha(db: DatabaseSync, dataDir: string | undefined, taskId: string, resumen: string | null, por: string): Task & {aviso?: 'sin_probar'} {
+  const aviso = sinProbar(db, dataDir, taskId) ? {aviso: 'sin_probar' as const} : {};
+  return {...transaction(db, () => {
     const task = requireTask(db, taskId);
     if (task.state === 'done') throw new Error('invalid_transition');
     if (!task.directa && !(sinWorkers(dataDir) && ['pendiente', 'preparada', 'implementando'].includes(task.state))) throw new Error('invalid_transition');
@@ -28,7 +29,20 @@ export function marcarHecha(db: DatabaseSync, dataDir: string | undefined, taskI
     if (task.state !== 'cerrando') moveTask(db, task.id, 'cerrando', motivo, origen);
     db.prepare('update tasks set wait_reason=null,blocked_reason=null where id=?').run(task.id);
     return moveTask(db, task.id, 'done', motivo, origen);
-  });
+  }), ...aviso};
+}
+
+/** Unity, tarea directa: después del último paso hecho que cambió algo no hay ninguna prueba (`nomos unity probar`) con ok. No bloquea. */
+export function sinProbar(db: DatabaseSync, dataDir: string | undefined, taskId: string): boolean {
+  if (!sinWorkers(dataDir)) return false;
+  const task = db.prepare("select id,directa from tasks where id=? or id like ? || '%' order by id=? desc limit 1").get(taskId, taskId, taskId);
+  if (!task?.directa) return false;
+  const hechos = db.prepare(`select seq,payload from events where type='vivo.paso' and json_extract(payload,'$.estado')='hecho'
+    and json_extract(payload,'$.taskId')=? order by seq`).all(task.id as string).map(r => ({seq: r.seq as number, p: JSON.parse(r.payload as string)}));
+  const cambio = (c: any) => !!c && ['creados', 'modificados', 'borrados'].some(k => Array.isArray(c[k]) && c[k].length)
+    || !!c?.archivos && ['creados', 'borrados'].some(k => Array.isArray(c.archivos[k]) && c.archivos[k].length);
+  const ultimo = hechos.filter(h => !h.p.prueba && cambio(h.p.cambios)).at(-1);
+  return !!ultimo && !hechos.some(h => h.p.prueba && h.p.ok === true && h.seq > ultimo.seq);
 }
 
 /** Al arrancar en un proyecto sin workers: lo que esperaba un worker pasa a la lleva el director (no se cierra solo). */

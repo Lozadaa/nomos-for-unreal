@@ -36,7 +36,8 @@ lista de bloques. El servicio rechaza lo que no existe y dice por qué: corríge
   {"tipo": "decision", "id": "b9", "decisionId": "<id de la Decisión>"},
   {"tipo": "aprobacion", "id": "b10", "approvalId": "<id de la aprobación>"},
   {"tipo": "aviso", "id": "b11", "nivel": "atencion", "texto": "Nomos está en pausa", "accion": {"etiqueta": "Seguir", "orden": "seguir"}},
-  {"tipo": "prueba", "id": "b12", "titulo": "Prueba el tetris", "objetivo": "Haz una línea", "rutaObjeto": "/Tetris3D"}
+  {"tipo": "prueba", "id": "b12", "titulo": "Prueba el tetris", "objetivo": "Haz una línea", "rutaObjeto": "/Tetris3D"},
+  {"tipo": "comparacion", "id": "b13", "titulo": "La cámara", "antes": {"ruta": "Library/NomosVivo/capturas/<id>-antes.png"}, "despues": {"ruta": "Library/NomosVivo/capturas/<id>-despues.png"}}
 ]
 ```
 
