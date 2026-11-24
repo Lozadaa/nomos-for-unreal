@@ -234,7 +234,10 @@ Lo llama la CLI al empezar y al acabar cada paso (2 s de plazo; si falla, sigue)
   El inicio se enlaza al mensaje que el director está atendiendo (el último que acusó en 15 min) o, si no hay, al de
   `tarea`; el cierre, al mismo mensaje que su inicio.
 - `ahora` con un `hecho` del mismo `hash` en los últimos 10 min y sin `repetir: true`: `200 {"repetido": {"hace_s", "paso", "cambios?"}}`,
-  sin registrar nada.
+  sin registrar nada. Un paso que la persona deshizo (`vivo.deshecho`) no cuenta: repetirlo no da `paso_repetido`.
+- `cambios.archivos` (Unity): `{"creados": ["Assets/…"], "borrados": ["Assets/…"]}`, los archivos de `Assets/` que el paso
+  importó por primera vez o borró (fuera `Assets/Editor/NomosPasos`); Undo no los cubre. `creados`, `modificados` y
+  `borrados` siguen siendo rutas de jerarquía.
 
 ### `actividad` en `GET /messages`
 
@@ -247,14 +250,30 @@ Lo llama la CLI al empezar y al acabar cada paso (2 s de plazo; si falla, sigue)
 ]
 ```
 
-- `tipo: "paso"`: uno por paso enlazado al mensaje, con su último estado; `ms`, `cambios` y `error` si los hay. Un paso en
-  `ahora` pasado su `limiteMs` (10 min por defecto) sale como `error` con `error: "sin_respuesta"`.
+- `tipo: "paso"`: uno por paso enlazado al mensaje, con su último estado; `id` (el del paso), `deshecho` (`true` si un
+  `vivo.deshecho` lo nombra) y `ms`, `cambios` y `error` si los hay. Un paso en `ahora` pasado su `limiteMs` (10 min por
+  defecto) sale como `error` con `error: "sin_respuesta"`. Las de tipo `tarea` no llevan `id` ni `deshecho`.
 - `tipo: "tarea"`: los cambios de las tareas que salieron del mensaje (sus `links`): «Tarea «X» creada» (`hecho`),
   «… en marcha» (`ahora`; `hecho` en cuanto pasa a otra cosa), «… terminada» (`hecho`), «… atascada: motivo» (`error`).
 - `estado`: `ahora` (en curso), `hecho` (marca) o `error` (en `bad`). Los eventos nuevos (`vivo.paso`, `task.moved`,
   `message.notice`) salen por `GET /events` (SSE) como los demás: al llegar uno, volver a pedir `GET /messages`.
 - `avisos` puede traer `tipo: "sin_cerrar"` («Nomos dejó «X» sin cerrar.»): el director terminó y dejó abierta una tarea
   directa sin nombrarla en una respuesta. Sale una vez por tarea, en el mensaje del que salió.
+
+### Deshacer un pedido: `POST /vivo/deshecho`
+
+La ventana deshace todos los pasos de un mensaje sin ninguna IA: el Undo del motor es una pila y solo se deshace si arriba
+están los grupos `Nomos · <texto>` de esos pasos, del último al primero (Unity: `NomosDeshacer.Deshacer`). Si la persona
+hizo algo después, no se toca nada (`cambios_despues`) y la línea viva lo dice 6 s. Los `cambios.archivos.creados` de
+cada paso deshecho van a la papelera del sistema. Rehacer queda en el Ctrl+Y del motor. Después, la ventana avisa:
+
+```json
+{"messageId": "<id>", "pasos": ["<id de paso>", "…"]}
+```
+
+- Respuesta `201 {"seq"}` y evento `vivo.deshecho {messageId, pasos}` en ese mensaje. No despierta al director: se entera
+  en su siguiente turno, porque el brief lista esos pasos en «Lo que ya hay» como «(deshecho por la persona)».
+- `404 unknown_message`; `400 invalid_deshecho` si `pasos` está vacío o trae un id que no es un paso `hecho` de ese mensaje.
 
 ## Tareas directas
 

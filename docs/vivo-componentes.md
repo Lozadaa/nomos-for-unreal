@@ -78,3 +78,15 @@ Va en `skills/nomos/references/componentes.md`, que el director lee:
 4. Su captura en `docs/capturas/vivo/`.
 
 Candidatos para la versión 2, sin hacer: comparar dos variantes lado a lado, una perilla (deslizador de un valor del juego) y una tabla corta.
+
+## La actividad bajo el mensaje
+
+No es un componente (no lo manda la IA): la ventana la pinta con `actividad` de `GET /messages` (docs/vivo-protocolo.md).
+Una línea viva con la última acción; «N cambios» despliega el historial de pasos y tareas.
+
+- **Deshacer:** si el mensaje tiene algún paso `hecho` sin deshacer y ninguno en `ahora`, a la derecha de «N cambios» va
+  un botón `undo-2` «Deshacer» (tooltip: «Deshace todo lo que hizo Nomos por este mensaje (N pasos)»). Deshace en el
+  editor (`NomosDeshacer`) y luego avisa con `POST /vivo/deshecho`; ninguna IA interviene. Si la persona hizo cambios
+  después, no toca nada y la línea viva dice 6 s en `attn` «Hiciste cambios después: deshazlos primero con Ctrl+Z».
+- **Deshecho:** en el historial, el paso sale tachado en `faint` con `undo-2`; si se deshizo el pedido entero, la línea
+  viva dice «Deshecho · N pasos» (y cuántos archivos fueron a la papelera, si los hubo).
