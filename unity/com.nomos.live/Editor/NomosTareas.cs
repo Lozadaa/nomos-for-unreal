@@ -46,6 +46,9 @@ namespace Nomos.Live
         }
 
         /// <summary>El título de una tarea ya vista (para los chips de la conversación); null si no se conoce.</summary>
+        /// <summary>Una tarea ya vista, o null (los bloques `tarea` del chat la pintan con esto).</summary>
+        public static Dictionary<string, object> Buscar(string taskId) => ultimas.FirstOrDefault(t => Json.Str(t, "id") == taskId);
+
         public static string TituloDe(string taskId) => ultimas.FirstOrDefault(t => Json.Str(t, "id") == taskId) is var t && t != null ? Json.Str(t, "title") : null;
 
         /// <summary>Abiertas antes que hechas; dentro, mayor prioridad primero y luego la más antigua.</summary>

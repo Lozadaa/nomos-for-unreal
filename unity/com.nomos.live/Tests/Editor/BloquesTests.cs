@@ -1,0 +1,96 @@
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Nomos.Live.Tests
+{
+    /// <summary>Componentes del chat (docs/vivo-componentes.md): cada tipo se dibuja desde su JSON de ejemplo.</summary>
+    public class BloquesTests
+    {
+        public const string Ejemplos = @"[
+ {""tipo"":""texto"",""id"":""b1"",""md"":""**Hecho**: la cámara baja 40 cm.""},
+ {""tipo"":""tarea"",""id"":""b2"",""taskId"":""t1""},
+ {""tipo"":""pregunta"",""id"":""b3"",""pregunta"":""¿Cómo se ve el tablero?"",""opciones"":[
+   {""id"":""frente"",""etiqueta"":""De frente"",""detalle"":""Como el clásico"",""recomendada"":true},
+   {""id"":""tres-cuartos"",""etiqueta"":""En tres cuartos""},{""id"":""cenital"",""etiqueta"":""Desde arriba""}]},
+ {""tipo"":""opciones"",""id"":""b4"",""opciones"":[{""id"":""si"",""etiqueta"":""Sí, sigue""},{""id"":""no"",""etiqueta"":""Para""}]},
+ {""tipo"":""pasos"",""id"":""b5"",""titulo"":""Lo que voy a hacer"",""pasos"":[{""texto"":""Tablero"",""estado"":""hecho""},{""texto"":""Caída"",""estado"":""ahora""},{""texto"":""Puntos"",""estado"":""pendiente""}]},
+ {""tipo"":""objeto"",""id"":""b6"",""ruta"":""/Caja"",""etiqueta"":""Caja""},
+ {""tipo"":""imagen"",""id"":""b7"",""ruta"":""no/existe.png"",""pie"":""Así queda""},
+ {""tipo"":""codigo"",""id"":""b8"",""texto"":""transform.position += Vector3.down * 0.4f;"",""lenguaje"":""csharp""},
+ {""tipo"":""decision"",""id"":""b9"",""decisionId"":""d1""},
+ {""tipo"":""aprobacion"",""id"":""b10"",""approvalId"":""a1""},
+ {""tipo"":""aviso"",""id"":""b11"",""nivel"":""atencion"",""texto"":""Nomos está en pausa"",""accion"":{""etiqueta"":""Seguir"",""orden"":""seguir""}}]";
+
+        ContextoBloque ctx;
+
+        [SetUp]
+        public void Preparar()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            new GameObject("Caja");
+            new NomosTareas().Pintar(@"[{""id"":""t1"",""title"":""Tetris"",""state"":""implementando"",""ahora"":""Haciendo el tablero""}]");
+            var espera = new NomosTeEsperan();
+            espera.PintarDecisiones(@"[{""id"":""d1"",""taskId"":""t1"",""reason"":""¿Color?"",""options"":[{""id"":""a"",""label"":""A"",""recommended"":true},{""id"":""b"",""label"":""B""}]}]");
+            espera.PintarAprobaciones(@"{""pending"":1,""items"":[{""id"":""a1"",""state"":""pending"",""type"":""task"",""title"":""Luz""}]}");
+            ctx = new ContextoBloque { MessageId = "m1" };
+        }
+
+        [Test]
+        public void Bloques_CadaTipoSeDibujaDesdeSuEjemplo()
+        {
+            var ejemplos = (List<object>)Json.Parse(Ejemplos);
+            CollectionAssert.AreEquivalent(NomosBloques.Tipos.ToList(), ejemplos.Select(b => Json.Str(b, "tipo")).ToList(), "un ejemplo por tipo registrado");
+            foreach (var b in ejemplos)
+            {
+                string tipo = Json.Str(b, "tipo");
+                var e = NomosBloques.Dibujar(ctx, b);
+                Assert.IsTrue(e.ClassListContains("bloque-" + tipo), tipo);
+                Assert.IsFalse(e.Query<Label>().ToList().Any(l => l.text == NomosBloques.Desconocido), tipo + " no debería caer en desconocido");
+            }
+            var pregunta = NomosBloques.Dibujar(ctx, ejemplos[2]);
+            Assert.AreEqual(3, pregunta.Query<RadioButton>().ToList().Count, "botones de radio de verdad");
+            Assert.IsTrue(pregunta.Query<Label>().ToList().Any(l => l.text == "Recomendada"));
+            Assert.IsFalse(pregunta.Query<Button>().ToList().First(b => b.text == "Enviar").enabledSelf, "Enviar se enciende al elegir");
+            var pasos = NomosBloques.Dibujar(ctx, ejemplos[4]);
+            CollectionAssert.AreEqual(new[] { "i-ok", "i-run", "i-faint" }, pasos.Query(className: "icono").ToList().Select(i => new[] { "i-ok", "i-run", "i-faint" }.First(i.ClassListContains)).ToArray());
+            var tarea = NomosBloques.Dibujar(ctx, ejemplos[1]);
+            Assert.IsTrue(tarea.Query<Label>().ToList().Any(l => l.text == "Tetris"), "la tarjeta viva lee la tarea");
+        }
+
+        [Test]
+        public void Bloques_PreguntaContestada_QuedaBloqueada()
+        {
+            var b = Json.Parse(@"{""tipo"":""pregunta"",""id"":""b3"",""pregunta"":""¿Cómo se ve?"",""opciones"":[{""id"":""a"",""etiqueta"":""De frente""},{""id"":""b"",""etiqueta"":""Desde arriba""}],
+                ""respuesta"":{""elegidas"":[""b""],""texto"":""Desde arriba"",""at"":""x""}}");
+            var e = NomosBloques.Dibujar(ctx, b);
+            Assert.AreEqual(0, e.Query<RadioButton>().ToList().Count, "plegada: sin opciones que cambiar");
+            Assert.AreEqual(0, e.Query<Button>().ToList().Count, "sin Enviar");
+            Assert.IsTrue(e.Query<Label>().ToList().Any(l => l.text == "Elegiste Desde arriba"));
+        }
+
+        [Test]
+        public void Bloques_ObjetoQueYaNoEsta_SaleApagado()
+        {
+            var e = NomosBloques.Dibujar(ctx, Json.Parse(@"{""tipo"":""objeto"",""id"":""b"",""ruta"":""/NoEsta"",""etiqueta"":""NoEsta""}"));
+            Assert.IsFalse(e.Q<Button>().enabledSelf);
+            Assert.IsTrue(e.Query<Label>().ToList().Any(l => l.text == BloqueObjeto.NoEsta));
+        }
+
+        [Test]
+        public void Bloques_TipoDesconocidoOBloqueRoto_NoRompeElHilo()
+        {
+            var desconocido = NomosBloques.Dibujar(ctx, Json.Parse(@"{""tipo"":""carrusel"",""id"":""x""}"));
+            Assert.AreEqual(NomosBloques.Desconocido, desconocido.Q<Label>().text);
+            Assert.DoesNotThrow(() => NomosBloques.Dibujar(ctx, Json.Parse(@"{""tipo"":""pasos"",""id"":""x""}")));
+            Assert.DoesNotThrow(() => NomosBloques.Dibujar(ctx, "no es un objeto"));
+            var c = new NomosConversacion(null);
+            Assert.DoesNotThrow(() => c.Pintar(@"[{""id"":""m"",""text"":""hola"",""state"":""respondido"",""from"":null,""createdAt"":""2026-11-24T10:00:00Z"",
+                ""replies"":[{""text"":""Mira"",""at"":""x"",""bloques"":[{""tipo"":""carrusel"",""id"":""x""},{""tipo"":""pasos"",""id"":""p""}]}],""links"":[],""avisos"":[]}]"));
+            Assert.IsTrue(c.Raiz.Query<Label>().ToList().Any(l => l.text == "Mira"), "el texto de la respuesta sigue ahí");
+        }
+    }
+}

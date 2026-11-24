@@ -46,6 +46,8 @@ namespace Nomos.Live
         public static Func<double> Reloj = () => EditorApplication.timeSinceStartup;
         public static readonly Dictionary<string, Agente> Agentes = new Dictionary<string, Agente>();
         public static event Action Cambio;
+        /// <summary>Cada toque que llega (la conversación lo enseña como línea de actividad mientras está abierta).</summary>
+        public static event Action<Agente, Toque> NuevoToque;
         static double proximoAgentes, proximoToques;
         static bool esperando;
 
@@ -132,6 +134,7 @@ namespace Nomos.Live
             ag.ultimo = toque;
             ag.toqueEn = ag.viajeEn = Reloj();
             Cambio?.Invoke();
+            NuevoToque?.Invoke(ag, toque);
         }
 
         static Vector3 Vec(object o)

@@ -277,3 +277,64 @@
 
 /* ---- cursor del agente: mouse-pointer-2 de Lucide relleno de su color, con borde bg ---- */
 .nomos-cursor .flecha-fondo { --unity-image-tint-color: var(--bg); }
+
+/* ---- la conversación viva (docs/vivo-ui.md) ---- */
+.nomos .item { transition-property: opacity, translate; transition-duration: 0.18s; }
+.nomos .item.entra, .nomos .bloque.entra { opacity: 0; translate: 0 8px; }
+.nomos .zona-hilo { flex-grow: 1; }
+.nomos .pastilla-nuevos {
+    position: absolute; bottom: 8px; align-self: center; height: 28px; padding: 0 12px; border-radius: 14px;
+    background-color: var(--fg); border-width: 0; color: var(--inv); flex-direction: row; align-items: center;
+}
+.nomos .pastilla-nuevos Label { color: var(--inv); font-size: var(--t-apoyo); -unity-font-definition: var(--font-semi); }
+.nomos .pastilla-nuevos .icono { -unity-background-image-tint-color: var(--inv); }
+.nomos .separador { margin: 16px 0 8px 0; }
+.nomos .separador .raya { flex-grow: 1; height: 1px; background-color: var(--line); }
+.nomos .sugerencias { margin-top: 24px; }
+.nomos .chips-centro { align-self: center; justify-content: center; margin-top: 12px; }
+.nomos .tarjeta-chat { margin-top: 8px; margin-bottom: 0; max-width: 92%; align-self: flex-start; min-width: 240px; }
+.nomos .tarjeta-chat.pulsable:hover, .nomos .con-flecha:hover { background-color: var(--s2); border-color: var(--line2); }
+.nomos .flecha-ir { opacity: 0; transition-property: opacity, translate; transition-duration: 0.12s; }
+.nomos .pulsable:hover .flecha-ir { opacity: 1; translate: 2px 0; }
+.nomos .punto { transition-property: scale, -unity-background-image-tint-color; transition-duration: 0.18s; }
+.nomos .punto.late { scale: 1.6 1.6; }
+.nomos .fantasma { transition-property: background-color; transition-duration: 0.16s; }
+.nomos .fantasma.brillo { background-color: var(--s2); }
+.nomos .fantasma-linea { height: 12px; margin-top: 8px; }
+.nomos .actividad { margin-top: 4px; }
+.nomos .linea-actividad { padding: 2px 8px; border-left-width: 2px; border-color: var(--line); border-radius: 0; min-height: 24px; }
+.nomos .linea-actividad:hover { background-color: var(--s1); }
+.nomos .linea-actividad Label { color: var(--dim); }
+.nomos .escribiendo { flex-direction: column; align-items: flex-start; padding: 8px 12px; }
+.nomos .escribiendo .puntos { flex-direction: row; }
+.nomos .ordenes { flex-direction: row; margin: 0 16px; padding: 4px; border-radius: var(--r-card); background-color: var(--s1); border-width: 1px; border-color: var(--line2); }
+.nomos .enviar { background-color: var(--s3); transition-property: background-color; transition-duration: 0.12s; }
+.nomos .enviar .icono { -unity-background-image-tint-color: var(--dim); }
+.nomos .enviar.lleno { background-color: var(--fg); }
+.nomos .enviar.lleno .icono { -unity-background-image-tint-color: var(--inv); }
+.nomos .trabajando { height: 24px; padding: 0 8px; margin: 4px 0 0 0; border-left-width: 2px; border-color: var(--line); }
+.nomos .punto.latiendo { transition-property: opacity; transition-duration: 0.6s; }
+.nomos .punto.latiendo.apagado { opacity: 0.35; }
+
+/* ---- componentes (Editor/Bloques) ---- */
+.nomos .icono.i-ok { -unity-background-image-tint-color: var(--ok); }
+.nomos .icono.i-attn { -unity-background-image-tint-color: var(--attn); }
+.nomos .opcion-pregunta { margin-bottom: 8px; }
+.nomos .opcion-pregunta RadioButton, .nomos .opcion-pregunta Toggle { margin: 0; }
+.nomos .opcion-pregunta Label { color: var(--fg); }
+.nomos .detalle-opcion { margin-left: 24px; }
+.nomos .contestada .icono { width: 16px; height: 16px; }
+.nomos .chip.elegido { background-color: var(--s3); border-color: var(--fg); opacity: 1; }
+.nomos .paso { min-height: 24px; margin-top: 4px; }
+.nomos .paso-hecho Label { color: var(--dim); }
+.nomos .codigo-caja { margin-top: 8px; padding: 8px 12px; border-radius: var(--r-card); background-color: var(--s2); border-width: 1px; border-color: var(--line); max-width: 92%; align-self: flex-start; }
+.nomos .codigo-texto { -unity-font-definition: var(--font-mono); font-size: var(--t-apoyo); margin-top: 8px; white-space: normal; }
+.nomos .miniatura { width: 240px; height: 135px; border-radius: var(--r-chip); }
+.nomos .chip-objeto { margin-top: 8px; }
+.nomos .aviso-atencion { border-color: var(--attn); }
+.nomos .aviso-error { border-color: var(--bad); }
+.nomos .bloque-desconocido { margin-top: 8px; }
+/* la cabecera no se encoge: la franja «trabajando ahora» no queda bajo los segmentos */
+.nomos .cabecera { flex-shrink: 0; }
+.nomos .fichas { flex-direction: column; flex-wrap: nowrap; }
+.nomos .carga-cabecera .solo-icono .icono { width: 16px; height: 16px; }
