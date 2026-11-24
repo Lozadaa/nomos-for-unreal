@@ -18,7 +18,7 @@ namespace Nomos.Live
             arriba.Add(NomosUI.Texto(Json.Str(b, "titulo"), "semi", "sep-8"));
             caja.Add(arriba);
             string objetivo = Json.Str(b, "objetivo"), ruta = Json.Str(b, "rutaObjeto");
-            if (objetivo.Length > 0) caja.Add(NomosUI.Texto(objetivo, "dim", "apoyo", "abajo-4"));
+            if (objetivo.Length > 0) caja.Add(NomosUI.Texto(objetivo, "t-detalle", "abajo-4"));
             var estado = NomosUI.Texto("", "faint", "abajo-8", "estado-prueba");
             var fila = NomosUI.Fila("abajo-12");
             var probar = NomosUI.BotonIcono("play", "Probar ahora", null, "principal");

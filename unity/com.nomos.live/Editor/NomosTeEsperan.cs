@@ -29,7 +29,7 @@ namespace Nomos.Live
         public NomosTeEsperan()
         {
             Actual = this;
-            Raiz.style.flexGrow = 1;
+            Raiz.AddToClassList("crece");
             Carga = new NomosCarga(Refrescar);
             Raiz.Add(Carga.LineaError);
             lista.AddToClassList("lista");

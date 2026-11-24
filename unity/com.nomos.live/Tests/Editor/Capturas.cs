@@ -30,7 +30,7 @@ namespace Nomos.Live.Tests
             int i = Array.IndexOf(args, "-capturas");
             carpeta = i >= 0 && i + 1 < args.Length ? args[i + 1] : Path.Combine(Path.GetTempPath(), "nomos-capturas");
             Directory.CreateDirectory(carpeta);
-            pasos = Array.IndexOf(args, "-vivo2") >= 0 ? GuionVivo2() : Array.IndexOf(args, "-conversacion") >= 0 ? GuionConversacion() : Guion();
+            pasos = Array.IndexOf(args, "-vivo3") >= 0 ? GuionVivo3() : Array.IndexOf(args, "-vivo2") >= 0 ? GuionVivo2() : Array.IndexOf(args, "-conversacion") >= 0 ? GuionConversacion() : Guion();
             EditorApplication.update += Avanzar;
         }
 
@@ -446,6 +446,88 @@ namespace Nomos.Live.Tests
                 Capturar(w, $"vivo2/tareas-te-esperan-{tam.x}x{tam.y}");
             }
             w.Close();
+        }
+
+        // ---------------- vivo3: los patrones, en todas las piezas ----------------
+        const string Vivo3Componentes = @"[
+ {""id"":""m5"",""text"":""Hazme un tetris 3D"",""createdAt"":""{D4}"",""state"":""respondido"",""from"":null,""links"":[],""avisos"":[],""actividad"":[],
+  ""replies"":[{""text"":""Antes de empezar, dos cosas:"",""at"":""{D3}"",""bloques"":[
+   {""tipo"":""pregunta"",""id"":""b1"",""pregunta"":""¿Cómo se ve el tablero?"",""opciones"":[
+     {""id"":""frente"",""etiqueta"":""De frente"",""detalle"":""Como el clásico, plano y fácil de leer"",""recomendada"":true},
+     {""id"":""tres"",""etiqueta"":""En tres cuartos"",""detalle"":""Se nota que es 3D; cuesta un poco más ver los huecos""},
+     {""id"":""cenital"",""etiqueta"":""Desde arriba""}]},
+   {""tipo"":""pregunta"",""id"":""b2"",""pregunta"":""¿Qué le añado?"",""varias"":true,""opciones"":[
+     {""id"":""sonido"",""etiqueta"":""Sonido"",""detalle"":""Un golpe distinto por pieza"",""recomendada"":true},
+     {""id"":""musica"",""etiqueta"":""Música""},{""id"":""fantasma"",""etiqueta"":""Pieza fantasma"",""detalle"":""Dónde caerá la pieza""}]},
+   {""tipo"":""opciones"",""id"":""b3"",""opciones"":[{""id"":""si"",""etiqueta"":""Sí, empieza""},{""id"":""luego"",""etiqueta"":""Luego""}]},
+   {""tipo"":""pasos"",""id"":""b4"",""titulo"":""Lo que voy a hacer"",""pasos"":[{""texto"":""Cámara cenital"",""estado"":""hecho"",""taskId"":""t2""},
+     {""texto"":""Tablero y piezas"",""estado"":""ahora"",""taskId"":""t1""},{""texto"":""Sonido de las piezas, con un golpe distinto para cada una de las siete"",""estado"":""pendiente"",""taskId"":""t3""},
+     {""texto"":""Colores"",""estado"":""pendiente"",""taskId"":""t4""}]}]}]}]";
+
+        static IEnumerator GuionVivo3()
+        {
+            var raiz = Path.Combine(Path.GetTempPath(), "nomos-capturas-raiz");
+            if (Directory.Exists(raiz)) Directory.Delete(raiz, true);
+            Directory.CreateDirectory(Path.Combine(raiz, "Tools", "Nomos"));
+            Directory.CreateDirectory(Path.Combine(raiz, ".nomos"));
+            falso = new ServicioFalso();
+            falso.Retrasos["/vivo/toques"] = 20000;
+            Normal();
+            Servir("/status", "{\"paused\":false,\"teEsperan\":{\"total\":2,\"decisiones\":1,\"aprobaciones\":1,\"preguntas\":0}}");
+            Servir("/vivo/agentes", Vivo2Agentes);
+            Servir("/tasks", Vivo2Tareas);
+            File.WriteAllText(Path.Combine(raiz, ".nomos", "service.json"), $"{{\"pid\":1,\"port\":{falso.Puerto},\"token\":\"t\",\"startedAt\":\"x\"}}");
+            NomosServicio.RaizPruebas = raiz;
+            EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            new GameObject("Tetris3D");
+            NomosServicio.FijarParaCapturas(NomosEstado.Listo);
+            NomosVivo.LeerAgentes(Fechas(Vivo2Agentes));
+            var w = NomosVentana.Abrir();
+            foreach (var tam in Tamanos())
+            {
+                string t = $"{tam.x}x{tam.y}";
+                w.position = new Rect(80, 80, tam.x, tam.y);
+                w.Mostrar(0);
+                Servir("/messages", Vivo3Componentes);
+                w.Refrescar(); yield return 1f; w.Refrescar(); yield return 1.5f;
+                var radio = w.conversacion.Raiz.Query<RadioButton>().ToList().ElementAtOrDefault(1);
+                if (radio != null) radio.value = true;   // una elegida, para ver la diferencia con la recomendada
+                var casilla = w.conversacion.Raiz.Query<Toggle>().ToList().FirstOrDefault(x => x.parent?.ClassListContains("col-control") == true);
+                if (casilla != null) casilla.value = true;
+                yield return 0.5f;
+                w.conversacion.Raiz.Q<ScrollView>().scrollOffset = Vector2.zero;
+                yield return 0.5f;
+                Capturar(w, $"vivo3/pregunta-{t}");
+                w.conversacion.Raiz.Q<ScrollView>().scrollOffset = new Vector2(0, float.MaxValue);
+                yield return 0.8f;
+                Capturar(w, $"vivo3/opciones-pasos-{t}");
+                Servir("/messages", Vivo2Hilo);
+                w.Refrescar(); yield return 1f; w.Refrescar(); yield return 1.5f;
+                var ver = w.conversacion.Raiz.Query<Button>().ToList().LastOrDefault(b => b.Q<Label>()?.text?.EndsWith("cambios") == true);
+                if (ver != null) { using (var e = NavigationSubmitEvent.GetPooled()) { e.target = ver; ver.SendEvent(e); } }
+                yield return 0.5f;
+                w.conversacion.Raiz.Q<ScrollView>().scrollOffset = Vector2.zero;
+                yield return 0.8f;
+                Capturar(w, $"vivo3/tareas-y-aviso-{t}");
+                w.conversacion.Raiz.Q<ScrollView>().scrollOffset = new Vector2(0, float.MaxValue);
+                yield return 0.8f;
+                Capturar(w, $"vivo3/actividad-historial-{t}");
+                w.Mostrar(1); w.Refrescar(); yield return 1f; w.Refrescar(); yield return 1.5f;
+                Capturar(w, $"vivo3/lista-tareas-{t}");
+                w.Mostrar(2); w.Refrescar(); yield return 1f; w.Refrescar(); yield return 1.5f;
+                Capturar(w, $"vivo3/te-esperan-{t}");
+            }
+            w.Close();
+            Servir("/team", Equipo);
+            NomosEquipo.Abrir();
+            var eq = EditorWindow.GetWindow<NomosEquipo>();
+            foreach (var tam in Tamanos())
+            {
+                eq.position = new Rect(80, 80, tam.x, tam.y);
+                yield return 17f;
+                Capturar(eq, $"vivo3/equipo-{tam.x}x{tam.y}");
+            }
+            eq.Close();
         }
 
         static IEnumerable<Vector2Int> Tamanos() => new[] { new Vector2Int(480, 720), new Vector2Int(960, 1080) };

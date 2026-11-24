@@ -13,8 +13,7 @@ namespace Nomos.Live
             caja.Add(NomosUI.Icono(nivel == "error" ? "circle-x" : nivel == "atencion" ? "bell" : "circle-dot",
                 nivel == "error" ? "i-bad" : nivel == "atencion" ? "i-attn" : "i-run"));
             var texto = NomosUI.Texto(Json.Str(b, "texto"), "sep-8");
-            texto.style.flexGrow = 1;
-            texto.style.flexShrink = 1;
+            texto.AddToClassList("crece");
             caja.Add(texto);
             var accion = Json.De(b, "accion");
             if (accion != null)

@@ -65,11 +65,13 @@ namespace Nomos.Live
             foreach (var o in Json.Lista(Json.De(b, "opciones")))
             {
                 string id = Json.Str(o, "id");
-                var fila = NomosUI.Caja("opcion-pregunta");
+                var fila = NomosUI.Fila("fila-opcion", "opcion-pregunta");
+                var control = NomosUI.Caja("col-control");
+                var textos = NomosUI.Caja("col-texto");
                 var cabeza = NomosUI.Fila("cabeza-opcion");
                 BaseBoolField campo = varias ? new Toggle() : (BaseBoolField)new RadioButton();
-                campo.text = Json.Str(o, "etiqueta");
                 campo.AddToClassList(NomosUI.Pulsable);
+                campo.tooltip = Json.Str(o, "etiqueta");
                 campo.name = "opcion-" + id;
                 campo.RegisterValueChangedCallback(e =>
                 {
@@ -80,7 +82,7 @@ namespace Nomos.Live
                     }
                     if (!e.newValue) elegidas.Remove(id);
                     // la elegida lleva el radio lleno y el borde; la recomendada, solo su chip
-                    foreach (var r in campos) r.GetFirstAncestorOfType<VisualElement>()?.parent?.EnableInClassList("elegida", r.value);
+                    foreach (var r in campos) r.parent?.parent?.EnableInClassList("elegida", r.value);   // campo → col-control → fila
                     Actualizar();
                 });
                 // flechas entre opciones (Tab también llega)
@@ -90,11 +92,14 @@ namespace Nomos.Live
                     if (i != campos.IndexOf(campo) && i >= 0 && i < campos.Count) { campos[i].Focus(); e.StopPropagation(); }
                 });
                 campos.Add(campo);
-                cabeza.Add(campo);
+                control.Add(campo);
+                cabeza.Add(NomosUI.Texto(Json.Str(o, "etiqueta"), "t-etiqueta"));
                 if (Json.Bool(o, "recomendada")) cabeza.Add(NomosUI.Texto("Recomendada", "chip-nota", "sep-8"));
-                fila.Add(cabeza);
+                textos.Add(cabeza);
                 string detalle = Json.Str(o, "detalle");
-                if (detalle.Length > 0) fila.Add(NomosUI.Texto(detalle, "dim", "apoyo", "detalle-opcion"));
+                if (detalle.Length > 0) textos.Add(NomosUI.Texto(detalle, "t-detalle", "detalle-opcion"));
+                fila.Add(control);
+                fila.Add(textos);
                 // toda la fila elige, no solo el círculo
                 NomosUI.AlPulsar(fila, () => { if (varias) campo.value = !campo.value; else campo.value = true; });
                 campo.RegisterCallback<ClickEvent>(e => e.StopPropagation());

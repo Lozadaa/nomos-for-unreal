@@ -25,7 +25,7 @@ namespace Nomos.Live
 
         public NomosTareas()
         {
-            Raiz.style.flexGrow = 1;
+            Raiz.AddToClassList("crece");
             Carga = new NomosCarga(Refrescar);
             Raiz.Add(Carga.LineaError);
             lista.AddToClassList("lista");
@@ -192,7 +192,7 @@ namespace Nomos.Live
             detalle.Clear();
             var volver = NomosUI.BotonIcono("chevron-left", "Volver", () => Volver(), "texto");
             volver.tooltip = "Volver a la lista (Esc)";
-            volver.style.alignSelf = Align.FlexStart;
+            volver.AddToClassList("solo-inicio");
             detalle.Add(volver);
             var t = ultimas.FirstOrDefault(x => Json.Str(x, "id") == abierta);
             var cuerpo = new ScrollView();
@@ -208,7 +208,7 @@ namespace Nomos.Live
             string ahora = Json.Str(t, "ahora");
             if (ahora.Length > 0) cuerpo.Add(NomosUI.Texto(ahora, "abajo-4"));
             var agente = NomosVivo.Agentes.Values.FirstOrDefault(a => a.taskId == abierta);
-            if (agente != null) { var chip = NomosUI.ChipAgente(agente); chip.AddToClassList("abajo-8"); chip.style.alignSelf = Align.FlexStart; cuerpo.Add(chip); }
+            if (agente != null) { var chip = NomosUI.ChipAgente(agente); chip.AddToClassList("abajo-8"); chip.AddToClassList("solo-inicio"); cuerpo.Add(chip); }
             cuerpo.Add(NomosUI.Texto("Lo que pide", "rotulo"));
             cuerpo.Add(NomosUI.Texto(QueSePidio(Json.Str(t, "spec"))));
             var criterios = Json.Lista(Json.De(t, "acceptance"));

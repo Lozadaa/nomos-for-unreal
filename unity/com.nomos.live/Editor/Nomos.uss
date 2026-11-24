@@ -341,7 +341,7 @@
 
 /* ---- vuelta de correcciones ---- */
 /* botones de radio y casillas con iconos de Lucide: aro dim sin elegir, fg elegido; la fila entera sube a s2 */
-.nomos .opcion-pregunta { padding: 6px 8px; margin: 0 0 4px 0; border-radius: var(--r-chip); transition-property: background-color; transition-duration: 0.12s; }
+.nomos .opcion-pregunta { padding: 8px; margin: 0 0 4px 0; border-radius: var(--r-chip); transition-property: background-color; transition-duration: 0.12s; }
 .nomos .opcion-pregunta:hover { background-color: var(--s2); }
 .nomos .cabeza-opcion { flex-direction: row; align-items: center; }
 .nomos .opcion-pregunta .unity-radio-button__checkmark-background,
@@ -356,7 +356,7 @@
 .nomos .opcion-pregunta Toggle:checked .unity-toggle__checkmark { background-image: url("Icons/check.svg"); -unity-background-image-tint-color: var(--fg); }
 .nomos .opcion-pregunta .unity-label, .nomos .opcion-pregunta .unity-radio-button__label, .nomos .opcion-pregunta .unity-toggle__text { color: var(--fg); margin-left: 8px; }
 .nomos .detalle-opcion { margin-left: 28px; }
-.nomos .chip-nota { color: var(--faint); font-size: var(--t-apoyo); height: 18px; padding: 0 6px; border-width: 1px; border-color: var(--line2); border-radius: var(--r-chip); -unity-text-align: middle-center; }
+.nomos .chip-nota { color: var(--faint); font-size: var(--t-apoyo); height: 18px; padding: 0 8px; border-width: 1px; border-color: var(--line2); border-radius: var(--r-chip); -unity-text-align: middle-center; }
 
 /* barra de desplazamiento fina, sin flechas: pulgar line2 que pasa a dim; pista transparente */
 .nomos .unity-scroller--vertical { width: 6px; min-width: 6px; margin: 0 2px 0 0; border-width: 0; background-color: rgba(0, 0, 0, 0); }
@@ -369,10 +369,10 @@
 .nomos .unity-scroller--vertical .unity-base-slider__dragger-border { display: none; }
 
 /* la caja de escribir: 40 px, 12 px dentro, texto centrado, el botón redondo dentro a la derecha */
-.nomos .escribir { min-height: 40px; padding: 6px 6px 6px 12px; align-items: center; }
+.nomos .escribir { min-height: 40px; padding: 8px 8px 8px 12px; align-items: center; }
 .nomos .escribir #unity-text-input { padding: 4px 0; min-height: 24px; -unity-text-align: middle-left; }
 .nomos .escribir TextField { align-self: center; }
-.nomos .enviar { width: 28px; height: 28px; min-width: 28px; border-radius: 14px; margin: 0 0 0 6px; align-self: center; }
+.nomos .enviar { width: 28px; height: 28px; min-width: 28px; border-radius: 14px; margin: 0 0 0 8px; align-self: center; }
 
 /* Recargar en la fila de los segmentos */
 .nomos .recargar-seccion { flex-direction: row; align-items: center; flex-shrink: 0; }
@@ -426,3 +426,42 @@
 .nomos .linea-viva .boton .icono { width: 12px; height: 12px; }
 /* en estrecho, Pausar se queda en su icono (el tooltip dice qué hace) */
 .nomos.estrecho .cabecera-fila .boton Label { display: none; }
+
+
+/* ======================= Patrones (docs/vivo-ui.md, «Patrones») ======================= */
+/* tres niveles de texto: título y etiqueta en fg; detalle y ayuda en dim; hora, contadores y pistas en faint */
+.nomos .t-titulo { color: var(--fg); font-size: var(--t-seccion); -unity-font-definition: var(--font-semi); white-space: normal; }
+.nomos .t-etiqueta { color: var(--fg); font-size: var(--t-texto); -unity-font-definition: var(--font); white-space: normal; }
+.nomos .t-detalle, .nomos .contexto, .nomos .estado-palabra { color: var(--dim); font-size: var(--t-apoyo); white-space: normal; }
+.nomos .t-meta { color: var(--faint); font-size: var(--t-apoyo); -unity-font-definition: var(--font-mono); }
+/* utilidades de disposición (nada de estilos sueltos desde C#) */
+.nomos .crece { flex-grow: 1; flex-shrink: 1; }
+.nomos .solo-inicio { align-self: flex-start; }
+.nomos .recorta { overflow: hidden; }
+/* control en columna fija: el radio, la casilla o el icono en 24 px; etiqueta y detalle comparten el borde izquierdo */
+.nomos .fila-opcion { flex-direction: row; align-items: flex-start; min-height: 28px; }
+.nomos .col-control { width: 24px; min-width: 24px; height: 20px; flex-shrink: 0; align-items: flex-start; justify-content: center; }
+.nomos .col-control RadioButton, .nomos .col-control Toggle { margin: 0; padding: 0; }
+.nomos .col-control .unity-radio-button__input, .nomos .col-control .unity-toggle__input { margin: 0; }
+.nomos .col-texto { flex-grow: 1; flex-shrink: 1; }
+.nomos .cabeza-opcion { flex-direction: row; align-items: center; min-height: 20px; }
+.nomos .detalle-opcion { margin: 4px 0 0 0; }
+/* el chip va en la línea de la etiqueta, centrado con ella */
+.nomos .chip-nota { align-self: center; margin-left: 8px; height: 18px; padding: 0 8px; }
+/* un texto de varias líneas cuelga alineado con su primera línea: el icono arriba, no centrado */
+.nomos .linea-viva, .nomos .paso, .nomos .paso-historial .fila, .nomos .aviso-atencion > .fila, .nomos .contestada { align-items: flex-start; }
+.nomos .linea-viva .icono, .nomos .paso .icono, .nomos .contestada .icono { margin-top: 2px; }
+/* toda la fila pulsable: paso del ratón y pulsado sin mover el contenido */
+.nomos .opcion-pregunta:active, .nomos .tarjeta.pulsable:active, .nomos .con-flecha:active { background-color: var(--s3); }
+/* deshabilitado = el mismo botón con opacidad 0,4, no otro relleno */
+.nomos .boton:disabled, .nomos .boton.principal:disabled { opacity: 0.4; }
+.nomos .boton.principal:disabled { background-color: var(--fg); border-color: var(--fg); }
+.nomos .boton.principal:disabled Label { color: var(--inv); }
+/* cifras de ancho fijo en horas y contadores */
+.nomos .contador, .nomos .contador-pasos, .nomos .pie .hora { -unity-font-definition: var(--font-mono); }
+/* el mismo relleno en todas las tarjetas del chat */
+.nomos .tarjeta-chat { padding: 12px; }
+.nomos .tarjeta-chat.fila { align-items: flex-start; }
+/* las respuestas rápidas, alineadas a la izquierda como los demás bloques de Nomos */
+.nomos .chips.chips-opciones { align-self: flex-start; }
+.nomos .chips-opciones .chip { margin: 8px 8px 0 0; }

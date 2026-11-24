@@ -281,7 +281,7 @@ namespace Nomos.Live
             LineaError = NomosUI.Fila("linea-error");
             LineaError.Add(NomosUI.Icono("circle-x", "i-bad"));
             textoError = NomosUI.Texto(TextoError, "aviso", "sep-8", "corta");
-            textoError.style.flexGrow = 1;
+            textoError.AddToClassList("crece");
             LineaError.Add(textoError);
             reintentar = NomosUI.BotonIcono("rotate-cw", "Reintentar", () => { textoError.text = "Reintentando…"; APedir(reintentar); });
             LineaError.Add(reintentar);

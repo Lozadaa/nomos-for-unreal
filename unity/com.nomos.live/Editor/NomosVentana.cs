@@ -125,7 +125,7 @@ namespace Nomos.Live
             raiz.Add(sinNomos);
 
             cuerpo = NomosUI.Caja();
-            cuerpo.style.flexGrow = 1;
+            cuerpo.AddToClassList("crece");
             var barra = NomosUI.Caja("segmentos");
             for (int i = 0; i < Segmentos.Length; i++)
             {
@@ -142,8 +142,8 @@ namespace Nomos.Live
             barra.Add(recargar);
             cuerpo.Add(barra);
             contenido = NomosUI.Caja();
-            contenido.style.flexGrow = 1;
-            contenido.style.overflow = Overflow.Hidden;
+            contenido.AddToClassList("crece");
+            contenido.AddToClassList("recorta");
             cuerpo.Add(contenido);
             raiz.Add(cuerpo);
 
@@ -248,7 +248,7 @@ namespace Nomos.Live
                 punto.schedule.Execute(() => punto.ToggleInClassList("apagado")).Every(700);
                 ficha.Add(punto);
                 ficha.Add(NomosUI.Texto(NomosVivo.TextoFicha(a), "semi", "apoyo"));
-                if (a.ahora.Length > 0) ficha.Add(NomosUI.Texto(" · " + a.ahora, "dim", "apoyo", "corta"));
+                if (a.ahora.Length > 0) ficha.Add(NomosUI.Texto(" · " + a.ahora, "t-detalle", "corta"));
                 ficha.tooltip = NomosVivo.Tooltip(a);
                 var agente = a;
                 NomosUI.AlPulsar(ficha, () => NomosVivo.Enfocar(agente));

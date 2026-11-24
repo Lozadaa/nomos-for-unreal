@@ -73,6 +73,28 @@ Las ventanas del plugin van siempre en oscuro, con estos valores y ninguno más.
 - El error es una línea con `circle-x` en `bad`, «No pude leer Nomos. Lo vuelvo a intentar en unos segundos.» y un botón «Reintentar» (`rotate-cw`) que gira mientras pide y cambia la línea a «Reintentando…». Arriba de cada sección, un botón pequeño «Recargar» con el mismo icono que confirma con «Actualizado ahora» en `faint` dos segundos.
 - Lo que no tiene vuelta atrás pide confirmación en una tarjeta de Nomos encima de la ventana (no el diálogo gris del editor): una frase con qué va a pasar, el botón de la acción como principal y Cancelar; Esc cancela. Se usa al Parar Nomos, al elegir en una Decisión una opción que no es la recomendada y al Pedir cambios.
 
+## Patrones
+
+Palabras de Richard (2026-11-24): «Alinea mejor en las preguntas; el texto de abajo tiene que ser más grisecito. Estos son patrones de diseño: búscalos y aplícalos para el resto». Cada regla se comprueba en una captura. En Unity viven como clases de `Nomos.uss` (`.t-titulo`, `.t-etiqueta`, `.t-detalle`, `.t-meta`, `.fila-opcion`, `.col-control`, `.col-texto`, `.crece`, `.solo-inicio`); el C# solo pone clases.
+
+1. **Tres niveles de texto.** Título y etiqueta en `fg`; descripción, detalle y ayuda en `dim`; hora, contadores y pistas en `faint`. Nunca dos niveles con el mismo color y peso. Pesos: título 600, etiqueta 500, cuerpo 400 (en Unity solo hay Geist normal y seminegrita: la etiqueta va en normal `fg` y se distingue del detalle por color y tamaño).
+2. **Escala de tamaños cerrada:** 12 apoyo, 13 texto, 15 título de sección, 18 título de ventana. Ningún tamaño suelto.
+3. **Control en columna fija.** Radio, casilla o icono de estado en una columna de 24 px; etiqueta y detalle comparten el mismo borde izquierdo y el detalle va debajo de la etiqueta, no del control. Un texto de varias líneas cuelga alineado con su primera línea, con el icono arriba (opciones, avisos, actividad, tarjetas, pasos).
+4. **El chip va en la línea de la etiqueta**, centrado en vertical con ella, sin empujar el detalle.
+5. **Ritmo de 4/8.** 4 dentro de un grupo (etiqueta–detalle), 8–12 entre filas, 12–16 entre bloques; 12 de relleno en todas las tarjetas. Sin valores sueltos (los 6 px que había pasaron a 4 u 8).
+6. **Toda la fila es pulsable**, no solo el radio, con estado de paso del ratón (`s2`) y de pulsado (`s3`) que no mueven el contenido; zona mínima de 28 px de alto y 8 px entre zonas.
+7. **Una acción principal por tarjeta.** Las demás, secundarias. Deshabilitado = el mismo botón con opacidad 0,4, no otro relleno.
+8. **Estado con icono y texto, no solo color.**
+9. **Foco visible y teclado:** flechas entre opciones, Enter envía, Esc cierra menús y confirmaciones.
+10. **Texto largo:** se parte en líneas; si hay que cortar, puntos suspensivos y el texto completo al pasar el ratón.
+11. **Cifras de ancho fijo** (Geist Mono) en horas y contadores.
+12. **Movimiento con tres duraciones** (120 / 180 / 220 ms), salir más rápido que entrar, y nunca animar algo que desplace lo que la persona está leyendo.
+13. **Sin instrucciones fijas.** Lo que se puede hacer va en el tooltip y en el menú; una tarjeta atascada enseña solo el motivo.
+14. **Vacío, cargando y error** con la misma forma en todas las pestañas (`NomosCarga`: filas fantasma, texto que enseña el siguiente paso, línea de error con Reintentar).
+15. **Nada de estilos sueltos desde el código.** Colores, tamaños, márgenes y alineaciones van en la hoja; el código solo pone clases. La única excepción es un dato: el color de cada agente.
+16. **Datos de muestra coherentes** en las capturas: lo que dice un agente en su globo es lo mismo que dice su fila, y las horas y los estados cuadran entre sí.
+17. **El menú de clic derecho es el del editor** (`GenericMenu`) y no se puede pintar con la hoja: sus textos siguen estas reglas (verbo y objeto, una acción por línea) y lo que no se puede hacer sale apagado, no escondido.
+
 ## Cómo se da por buena
 
 No vale con que compile. Cada ventana se abre con datos de mentira que cubran sus estados y se captura:

@@ -23,7 +23,7 @@ namespace Nomos.Live
                 caja.Add(img);
             }
             else caja.Add(NomosUI.Texto(ruta.Length > 0 ? "No encuentro la imagen " + ruta : "La imagen está en el panel de Nomos", "faint"));
-            if (pie.Length > 0) caja.Add(NomosUI.Texto(pie, "dim", "apoyo", "abajo-4"));
+            if (pie.Length > 0) caja.Add(NomosUI.Texto(pie, "t-detalle", "abajo-4"));
             return caja;
         }
 
@@ -59,7 +59,7 @@ namespace Nomos.Live
         {
             var raiz = NomosUI.Aplicar(rootVisualElement);
             var img = new Image { image = tex, scaleMode = ScaleMode.ScaleToFit };
-            img.style.flexGrow = 1;
+            img.AddToClassList("crece");
             raiz.Add(img);
         }
     }

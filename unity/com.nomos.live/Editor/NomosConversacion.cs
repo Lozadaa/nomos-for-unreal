@@ -47,7 +47,7 @@ namespace Nomos.Live
         public NomosConversacion(Action<string> abrirTarea)
         {
             this.abrirTarea = abrirTarea;
-            Raiz.style.flexGrow = 1;
+            Raiz.AddToClassList("crece");
             Carga = new NomosCarga(Refrescar);
             Raiz.Add(Carga.LineaError);
             var zona = NomosUI.Caja("zona-hilo");
@@ -348,7 +348,7 @@ namespace Nomos.Live
             var fila = NomosUI.Fila("linea-viva");
             fila.Add(IconoEstado(Json.Str(ultima, "estado")));
             var texto = NomosUI.Texto(TextoActividad(ultima), "apoyo", "corta", "sep-8");
-            texto.style.flexGrow = 1;
+            texto.AddToClassList("crece");
             fila.Add(texto);
             fila.tooltip = NomosUI.Hora(Json.Str(ultima, "at"));
             if (actividad.Count > 1)
@@ -437,10 +437,10 @@ namespace Nomos.Live
             var arriba = NomosUI.Fila();
             arriba.Add(NomosUI.Icono("bell", "i-attn"));
             var t = NomosUI.Texto(texto, "sep-8");
-            t.style.flexShrink = 1;
+            t.AddToClassList("crece");
             arriba.Add(t);
             caja.Add(arriba);
-            caja.Add(NomosUI.Texto("Si ya está terminada, márcala como hecha; si no, pídele a Nomos que la cierre.", "dim", "apoyo", "abajo-4"));
+            caja.tooltip = "Si ya está terminada, márcala como hecha; si no, pídele a Nomos que la cierre.";
             var aviso = NomosUI.Texto("", "aviso");
             aviso.style.display = DisplayStyle.None;
             var botones = NomosUI.Fila("abajo-8");

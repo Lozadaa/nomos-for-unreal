@@ -26,8 +26,7 @@ namespace Nomos.Live
             tarjeta.Add(arriba);
             var contenido = NomosUI.Caja("contenido");
             contenido.Add(NomosUI.Texto("", "semi", "abajo-4", "titulo"));
-            contenido.Add(NomosUI.Texto("", "dim", "apoyo", "abajo-4", "linea"));
-            contenido.Add(NomosUI.Texto("", "apoyo", "abajo-4", "que-hacer"));
+            contenido.Add(NomosUI.Texto("", "t-detalle", "abajo-4", "linea"));
             contenido.Add(NomosUI.Caja("agente"));
             contenido.Add(NomosUI.Texto("", "aviso", "error-tarjeta"));
             tarjeta.Add(contenido);
@@ -82,13 +81,13 @@ namespace Nomos.Live
             string linea = estado == "tarea-atascada" ? (motivo ?? ahora) : estado == "tarea-hecha" ? ahora
                 : agente == null && directa ? "La lleva Nomos" + (ahora.Length > 0 && ahora != "La lleva Nomos" ? " · " + ahora : "") : ahora;
             Poner(tarjeta.Q<Label>(className: "linea"), linea == "Hecha" ? "" : linea);
-            Poner(tarjeta.Q<Label>(className: "que-hacer"), estado == "tarea-atascada"
-                ? "Si ya está terminada, clic derecho → Marcar como hecha; si no, pídele a Nomos que la retome." : "");
             var hueco = tarjeta.Q(className: "agente");
             hueco.Clear();
-            if (agente != null && estado == "tarea-en-marcha") { var chip = NomosUI.ChipAgente(agente); chip.AddToClassList("abajo-8"); chip.style.alignSelf = Align.FlexStart; hueco.Add(chip); }
+            if (agente != null && estado == "tarea-en-marcha") { var chip = NomosUI.ChipAgente(agente); chip.AddToClassList("abajo-8"); chip.AddToClassList("solo-inicio"); hueco.Add(chip); }
             Poner(tarjeta.Q<Label>(className: "error-tarjeta"), null);
-            tarjeta.tooltip = estado == "tarea-hecha" ? "Abrir la tarea (hecha)" : "Abrir la tarea · clic derecho: Marcar como hecha";
+            tarjeta.tooltip = estado == "tarea-hecha" ? "Abrir la tarea (hecha)"
+                : estado == "tarea-atascada" ? "Abrir la tarea · si ya está terminada, clic derecho → Marcar como hecha; si no, pídele a Nomos que la retome"
+                : "Abrir la tarea · clic derecho: Marcar como hecha";
         }
 
         static void Poner(Label l, string texto)

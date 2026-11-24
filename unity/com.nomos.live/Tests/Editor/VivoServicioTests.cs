@@ -65,7 +65,7 @@ namespace Nomos.Live.Tests
         }
 
         [Test]
-        public void Tarjeta_Atascada_DiceElMotivoYQueHacer()
+        public void Tarjeta_Atascada_DiceElMotivoYLoDemasEnElTooltip()
         {
             var tareas = new NomosTareas();
             string json = Dato("tareas-directa.json").Replace("\"blockedReason\":null", "\"blockedReason\":\"disk\"").Replace("\"motivo\":null", "\"motivo\":\"No queda sitio en el disco\"");
@@ -74,7 +74,8 @@ namespace Nomos.Live.Tests
             var tarjeta = NomosBloques.Dibujar(new ContextoBloque(), Json.Parse($"{{\"tipo\":\"tarea\",\"id\":\"b\",\"taskId\":\"{id}\"}}"));
             Assert.IsTrue(tarjeta.ClassListContains("tarea-atascada"));
             Assert.IsTrue(Hay(tarjeta, "No queda sitio en el disco"));
-            Assert.IsTrue(Hay(tarjeta, "Si ya está terminada"));
+            Assert.IsFalse(Hay(tarjeta, "Si ya está terminada"), "sin instrucciones fijas: la tarjeta enseña solo el motivo");
+            StringAssert.Contains("Marcar como hecha", tarjeta.tooltip, "lo que se puede hacer va en el tooltip y en el menú");
         }
 
         [Test]
