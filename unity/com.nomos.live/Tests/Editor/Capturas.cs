@@ -30,7 +30,7 @@ namespace Nomos.Live.Tests
             int i = Array.IndexOf(args, "-capturas");
             carpeta = i >= 0 && i + 1 < args.Length ? args[i + 1] : Path.Combine(Path.GetTempPath(), "nomos-capturas");
             Directory.CreateDirectory(carpeta);
-            pasos = Array.IndexOf(args, "-asset") >= 0 ? GuionAsset() : Array.IndexOf(args, "-ajuste") >= 0 ? GuionAjuste() : Array.IndexOf(args, "-reglas") >= 0 ? GuionReglas() : Array.IndexOf(args, "-comparacion") >= 0 ? GuionComparacion() : Array.IndexOf(args, "-deshacer") >= 0 ? GuionDeshacer() : Array.IndexOf(args, "-vivo3") >= 0 ? GuionVivo3() : Array.IndexOf(args, "-vivo2") >= 0 ? GuionVivo2() : Array.IndexOf(args, "-conversacion") >= 0 ? GuionConversacion() : Guion();
+            pasos = Array.IndexOf(args, "-sonido") >= 0 ? GuionSonido() : Array.IndexOf(args, "-asset") >= 0 ? GuionAsset() : Array.IndexOf(args, "-ajuste") >= 0 ? GuionAjuste() : Array.IndexOf(args, "-reglas") >= 0 ? GuionReglas() : Array.IndexOf(args, "-comparacion") >= 0 ? GuionComparacion() : Array.IndexOf(args, "-deshacer") >= 0 ? GuionDeshacer() : Array.IndexOf(args, "-vivo3") >= 0 ? GuionVivo3() : Array.IndexOf(args, "-vivo2") >= 0 ? GuionVivo2() : Array.IndexOf(args, "-conversacion") >= 0 ? GuionConversacion() : Guion();
             EditorApplication.update += Avanzar;
         }
 
@@ -762,7 +762,57 @@ namespace Nomos.Live.Tests
                     w.conversacion.Raiz.Q<ScrollView>().scrollOffset = new Vector2(0, float.MaxValue);
                     yield return 0.8f;
                     Capturar(w, $"asset/{nombre}-{tam.x}x{tam.y}");
+                    var bloque = w.conversacion.Raiz.Q(className: "bloque-asset");
+                    if (bloque != null)
+                    {
+                        var ic = bloque.Q(className: "col-control").Q(className: "icono");
+                        var et = bloque.Q(className: "cabeza-opcion").Q<Label>();
+                        var autor = bloque.Q(className: "cabeza-opcion").Query<Label>().ToList().ElementAtOrDefault(1);
+                        var hecha = bloque.Q(className: "contestada");
+                        string extra = autor != null ? $" etiqueta/autor={Mathf.Abs(et.worldBound.center.y - autor.worldBound.center.y):0.##}" : "";
+                        if (hecha != null) extra += $" contestada icono/texto={Mathf.Abs(hecha.Q(className: "icono").worldBound.center.y - hecha.Q<Label>().worldBound.center.y):0.##}";
+                        var boton = bloque.Q<Button>();
+                        if (boton != null && boton.Q(className: "icono") is VisualElement bi) extra += $" botón icono/texto={Mathf.Abs(bi.worldBound.center.y - boton.Q<Label>().worldBound.center.y):0.##}";
+                        Debug.Log($"ALINEACION asset {nombre} {tam.x}x{tam.y} icono/primera-línea={Mathf.Abs(ic.worldBound.center.y - (et.worldBound.y + 10)):0.##}{extra}");
+                    }
                 }
+            w.Close();
+        }
+
+        /// <summary>`-sonido`: la cabecera con el botón de los avisos en sus dos estados; mide su centro y su alto contra «Pausar».</summary>
+        static IEnumerator GuionSonido()
+        {
+            var raiz = Path.Combine(Path.GetTempPath(), "nomos-capturas-raiz");
+            if (Directory.Exists(raiz)) Directory.Delete(raiz, true);
+            Directory.CreateDirectory(Path.Combine(raiz, "Tools", "Nomos"));
+            Directory.CreateDirectory(Path.Combine(raiz, ".nomos"));
+            falso = new ServicioFalso();
+            falso.Retrasos["/vivo/toques"] = 20000;
+            Normal();
+            Servir("/vivo/agentes", Vivo2Agentes);
+            File.WriteAllText(Path.Combine(raiz, ".nomos", "service.json"), $"{{\"pid\":1,\"port\":{falso.Puerto},\"token\":\"t\",\"startedAt\":\"x\"}}");
+            NomosServicio.RaizPruebas = raiz;
+            NomosServicio.FijarParaCapturas(NomosEstado.Listo);
+            Directory.CreateDirectory(Path.Combine(carpeta, "sonido"));
+            bool antes = NomosSonidos.Activos;
+            var w = NomosVentana.Abrir();
+            w.Mostrar(0);
+            foreach (var tam in Tamanos())
+                foreach (var activos in new[] { true, false })
+                {
+                    NomosSonidos.Activos = activos;
+                    w.Close();
+                    w = NomosVentana.Abrir();   // la cabecera se pinta con la preferencia guardada
+                    w.position = new Rect(80, 80, tam.x, tam.y);
+                    w.Mostrar(0); w.Refrescar(); yield return 1.5f;
+                    var sonido = w.rootVisualElement.Q<Button>("sonido");
+                    var pausa = w.rootVisualElement.Q(className: "cabecera-fila").Query<Button>().ToList().FirstOrDefault(b => b.Q<Label>()?.text == "Pausar a Nomos");
+                    if (sonido != null && pausa != null)
+                        Debug.Log($"ALINEACION sonido {tam.x}x{tam.y} {(activos ? "activos" : "silenciados")} centro={Mathf.Abs(sonido.worldBound.center.y - pausa.worldBound.center.y):0.##} alto={sonido.worldBound.height:0.#}/{pausa.worldBound.height:0.#} tooltip=«{sonido.tooltip}»");
+                    else Debug.Log($"ALINEACION sonido {tam.x}x{tam.y} sin botón (sonido={sonido != null}, pausa={pausa != null})");
+                    Capturar(w, $"sonido/cabecera-{(activos ? "activos" : "silenciados")}-{tam.x}x{tam.y}");
+                }
+            NomosSonidos.Activos = antes;
             w.Close();
         }
 

@@ -1,0 +1,9 @@
+Los avisos sonoros de la ventana (NomosSonidos): respuesta, espera y error, en .ogg o .wav (respuesta.ogg, espera.wav…).
+Si falta uno, ese aviso no suena. No se sintetizan: son grabaciones con licencia CC0 de un repositorio de GitHub.
+
+Todavía sin descargar (falta el permiso de la persona). Propuesta, Kenney «Interface Sounds» 1.0, CC0
+(https://github.com/Calinou/kenney-interface-sounds, commit 4596a49eaf5a533948d49a47467f606bcdea70ff,
+addons/kenney_interface_sounds/; autor Kenney, www.kenney.nl):
+  respuesta.wav  <- confirmation_001.wav (26 KB)
+  espera.wav     <- question_001.wav (44 KB)
+  error.wav      <- error_004.wav (18 KB)

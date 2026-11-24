@@ -116,6 +116,17 @@ Los iconos son los de Lucide (licencia ISC), la misma familia que usa el panel w
 - Cursor de un agente: `mouse-pointer-2` relleno de su color con borde `bg`.
 - Enviar: `arrow-up`. Volver: `chevron-left`. Quitar: `x`. Reintentar: `rotate-cw`. Parar y Seguir: `pause` y `play`.
 
+## Sonidos
+
+Palabras de Richard (2026-11-24): «agrégale sonidos de notificaciones y un icono de sound off y on arriba en parar» y «yo buscaría sonidos en GitHub para evitar usar sonidos tan malos».
+
+| Qué | Cómo |
+|---|---|
+| Botón | Junto a «Pausar a Nomos», solo el icono: `volume-2` con sonido, `volume-x` sin él. Tooltip «Silenciar los avisos» / «Activar los avisos». Mismo alto y centro que «Pausar» (se mide en `Capturas.Correr -sonido`). Se guarda por persona en `EditorPrefs` (`Nomos.Sonidos.Activos`). |
+| Cuándo suena | Llega una respuesta de Nomos (`respuesta`); algo nuevo te espera: una pregunta o una regla propuesta en el chat, o sube el número de decisiones y aprobaciones de `/status` (`espera`); un paso o una prueba acaba mal (`error`). |
+| Reglas | Lo que ya estaba al abrir la ventana no suena; el mismo evento nunca suena dos veces; como mucho un sonido por refresco, el más urgente (error > te espera > respuesta). El tono varía ±4 % cada vez. Si no puede sonar, calla. |
+| Los clips | Grabaciones CC0 de un repositorio de GitHub en `unity/com.nomos.live/Editor/Sonidos/` (`respuesta`, `espera`, `error`, `.ogg` o `.wav`), con su origen en `LEEME.txt`. Nada sintetizado. Si falta uno, ese aviso no suena. |
+
 ## El ratón dice qué se puede pulsar
 
 Palabras de Richard (2026-11-24): «los elementos interactuables tienen que ser con cursor pointer».

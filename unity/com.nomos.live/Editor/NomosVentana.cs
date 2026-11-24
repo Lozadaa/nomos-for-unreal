@@ -20,7 +20,7 @@ namespace Nomos.Live
 
         VisualElement punto, sinNomos, cuerpo, contenido, recargar;
         Label frase, pista, esperan, contador;
-        Button iniciar, pausa;
+        Button iniciar, pausa, sonido;
         internal VisualElement fichas;
         readonly Button[] segmentos = new Button[3];
         internal NomosConversacion conversacion;
@@ -28,6 +28,8 @@ namespace Nomos.Live
         internal NomosTeEsperan teEsperan;
         bool visible, pausado;
         int esperanTotal;
+        // decisiones y aprobaciones que esperan (de /status): cuando sube, suena «te espera»; -1 hasta la primera lectura
+        int decidirAntes = -1;
         double proximo;
         int seccion;
 
@@ -104,7 +106,10 @@ namespace Nomos.Live
             iniciar = NomosUI.Boton("Iniciar", Iniciar, principal: true);
             iniciar.tooltip = "Arranca el servicio de Nomos de este proyecto.";
             pausa = NomosUI.BotonIcono("pause", "Pausar a Nomos", PedirPausa);
-            fila.Add(punto); fila.Add(frase); fila.Add(NomosUI.Caja("hueco")); fila.Add(iniciar); fila.Add(pausa);
+            sonido = NomosUI.BotonIcono(NomosSonidos.Activos ? "volume-2" : "volume-x", null, () => { NomosSonidos.Activos = !NomosSonidos.Activos; PintarSonido(); }, "boton-sonido");
+            sonido.name = "sonido";
+            PintarSonido();
+            fila.Add(punto); fila.Add(frase); fila.Add(NomosUI.Caja("hueco")); fila.Add(iniciar); fila.Add(pausa); fila.Add(sonido);
             cabecera.Add(fila);
             pista = NomosUI.Texto("", "dim", "abajo-4");
             cabecera.Add(pista);
@@ -284,8 +289,24 @@ namespace Nomos.Live
 
         void LeerPausa(string texto)
         {
-            try { var st = Json.Parse(texto); pausado = Json.Bool(st, "paused"); esperanTotal = (int)Json.Num(Json.De(st, "teEsperan"), "total", teEsperan?.Cuenta ?? 0); } catch (FormatException) { }
+            try
+            {
+                var st = Json.Parse(texto); pausado = Json.Bool(st, "paused"); esperanTotal = (int)Json.Num(Json.De(st, "teEsperan"), "total", teEsperan?.Cuenta ?? 0);
+                // las preguntas suenan desde el chat (su bloque); aquí, lo que sube de decisiones y aprobaciones
+                var te = Json.De(st, "teEsperan");
+                int decidir = (int)(Json.Num(te, "decisiones") + Json.Num(te, "aprobaciones"));
+                if (decidirAntes >= 0 && decidir > decidirAntes) NomosSonidos.Sonar(Timbre.Espera);
+                decidirAntes = decidir;
+            }
+            catch (FormatException) { }
             PintarEstado();
+        }
+
+        /// <summary>volume-2 con sonido, volume-x sin él; el tooltip dice lo que hará el clic.</summary>
+        void PintarSonido()
+        {
+            sonido.Q(className: "icono").style.backgroundImage = new StyleBackground(NomosIconos.Lucide(NomosSonidos.Activos ? "volume-2" : "volume-x"));
+            sonido.tooltip = NomosSonidos.Activos ? "Silenciar los avisos" : "Activar los avisos";
         }
 
         void Tick()

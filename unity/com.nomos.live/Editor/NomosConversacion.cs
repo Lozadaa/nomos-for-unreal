@@ -38,6 +38,8 @@ namespace Nomos.Live
         readonly HashSet<string> gruposAbiertos = new HashSet<string>(), historialAbierto = new HashSet<string>();
         // ponytail: cuántos archivos mandó a la papelera cada «Deshacer» de esta sesión; el servicio no lo guarda
         readonly Dictionary<string, int> aLaPapelera = new Dictionary<string, int>();
+        // avisos sonoros: lo que ya estaba al abrir no suena (NomosSonidos)
+        readonly AvisadorSonoro avisador = new AvisadorSonoro();
         List<object> mensajes = new List<object>();
         string ultimo;
         bool leido, primera = true;
@@ -113,6 +115,7 @@ namespace Nomos.Live
                 catch (FormatException) { Error(); return; }
                 ultimo = json;
                 mensajes = datos;
+                NomosSonidos.Sonar(avisador.Refresco(AvisadorSonoro.DeMensajes(datos)));
                 Sesion = datos.Select(m => Json.Str(m, "fallo", null)).LastOrDefault(f => f != null && f.Contains("claude auth login"));
             }
             Carga.Bien();

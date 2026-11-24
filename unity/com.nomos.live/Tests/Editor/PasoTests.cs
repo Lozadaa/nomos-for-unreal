@@ -129,11 +129,21 @@ namespace Nomos.Live.Tests
             yield return Paso("crea B", () => Crear("B"));
             Undo.IncrementCurrentGroup();   // como el clic de la persona en «Deshacer»
             TestContext.WriteLine("actual=«" + Undo.GetCurrentGroupName() + "» pila=" + string.Join(" | ", NomosDeshacer.Pila() ?? new List<string>()));
-            var r = NomosDeshacer.Deshacer(new[] { Hecho("p1", "crea A"), Hecho("p2", "crea B") });
+            string dir = Path.Combine(Path.GetTempPath(), "nomos-deshacer-escena");
+            Directory.CreateDirectory(dir);
+            NomosColaVivo.UsarCarpetaDePruebas(dir);
+            NomosDeshacer.PasoHecho[] pasos = { Hecho("p1", "crea A"), Hecho("p2", "crea B") };
+            NomosDeshacer.Resultado r;
+            try { r = NomosDeshacer.Deshacer(pasos); }
+            finally { NomosColaVivo.UsarCarpetaDePruebas(null); }
             Assert.IsTrue(r.Ok, r.Motivo);
             CollectionAssert.AreEquivalent(new[] { "p1", "p2" }, r.Deshechos);
             Assert.IsNull(GameObject.Find("A"));
             Assert.IsNull(GameObject.Find("B"));
+            // escena.json al día tras deshacer: `nomos existe` ya no ve A ni B
+            var escena = File.ReadAllText(Path.Combine(dir, "escena.json"));
+            StringAssert.DoesNotContain("\"ruta\":\"A\"", escena);
+            StringAssert.DoesNotContain("\"ruta\":\"B\"", escena);
         }
 
         [UnityTest]

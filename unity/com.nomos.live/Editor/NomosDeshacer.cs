@@ -47,6 +47,7 @@ namespace Nomos.Live
             }
             r.Ok = r.Deshechos.Count > 0;
             if (!r.Ok) r.Motivo = "nada_que_deshacer";
+            else NomosEscena.Escribir();   // escena.json al día: `nomos existe` no debe ver lo deshecho
             return r;
         }
 
