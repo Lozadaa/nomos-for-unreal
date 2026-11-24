@@ -1,13 +1,14 @@
 Los avisos sonoros de la ventana (NomosSonidos): respuesta, espera y error, en .ogg o .wav.
-Si falta uno, ese aviso no suena. No se sintetizan: son grabaciones con licencia CC0 de un repositorio de GitHub.
+Si falta uno, ese aviso no suena.
 
-Kenney «Interface Sounds» 1.0, CC0 (autor Kenney, www.kenney.nl).
-Descargados el 2026-11-24 con el visto bueno de Richard, de
-https://github.com/Calinou/kenney-interface-sounds, commit 4596a49eaf5a533948d49a47467f606bcdea70ff,
-carpeta addons/kenney_interface_sounds/:
-  respuesta.wav  <- confirmation_001.wav   26 062 bytes, mono, 44,1 kHz, 16 bit, 0,29 s
-  espera.wav     <- question_001.wav       44 238 bytes, mono, 44,1 kHz, 16 bit, 0,50 s
-  error.wav      <- error_004.wav          18 510 bytes, estéreo, 44,1 kHz, 16 bit, 0,10 s
+Juego «Gota», elegido de oído por Richard el 2026-11-24 entre tres candidatos: una nota de seno suave
+con ataque de 6 ms y caída exponencial. Son nuestros (generados con un guion, sin licencia de terceros):
+  respuesta: 880 Hz, 0,16 s
+  espera:    660 Hz y luego 880 Hz
+  error:     330 Hz, 0,20 s
+  respuesta.wav  mono, 44,1 kHz, 16 bit, 0.19 s
+  espera.wav  mono, 44,1 kHz, 16 bit, 0.30 s
+  error.wav  mono, 44,1 kHz, 16 bit, 0.23 s
 
-Alternativas si no gustan al oírlos: del mismo pack, glass_001 / bong_001 / error_008;
-o akx/Notifications (CC0), OGG/Polite, OGG/Information_Block, OGG/Whistleronic-Down.
+Antes se probaron tres clips de Kenney «Interface Sounds» (CC0); Richard los descartó: «el sonido es horrible
+suena mal, que sea sonidos más simples».
