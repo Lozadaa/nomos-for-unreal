@@ -633,6 +633,19 @@ namespace Nomos.Live.Tests
                 w.conversacion.Raiz.Q<ScrollView>().scrollOffset = new Vector2(0, float.MaxValue);
                 yield return 0.8f;
                 Capturar(w, $"reglas/bloque-{estado}-480x720");
+                var bloque = w.conversacion.Raiz.Q(className: "bloque-regla");
+                if (bloque != null)
+                {
+                    var ic = bloque.Q(className: "col-control").Q(className: "icono");
+                    var et = bloque.Q(className: "col-texto").Q<Label>(className: "t-etiqueta");
+                    // primera línea: el centro del icono contra el centro de la primera línea de 20 px de la etiqueta
+                    float d = Mathf.Abs(ic.worldBound.center.y - (et.worldBound.y + 10));
+                    var botones = bloque.Query<Button>().ToList();
+                    string b = botones.Count == 2 ? $" botones={Mathf.Abs(botones[0].worldBound.center.y - botones[1].worldBound.center.y):0.##} alto={botones[0].worldBound.height:0.#}/{botones[1].worldBound.height:0.#}" : "";
+                    var cont = bloque.Q(className: "contestada");
+                    string c = cont != null ? $" contestada icono/texto={Mathf.Abs(cont.Q(className: "icono") is VisualElement ci ? ci.worldBound.center.y - cont.Q<Label>().worldBound.center.y : 0):0.##}" : "";
+                    Debug.Log($"ALINEACION regla {estado} icono/primera-línea={d:0.##}{b}{c}");
+                }
             }
             w.Close();
             Servir("/team", Equipo);
@@ -642,6 +655,13 @@ namespace Nomos.Live.Tests
             eq.position = new Rect(80, 80, 480, 720);
             yield return 17f;   // Equipo refresca cada 15 s
             Capturar(eq, "reglas/equipo-480x720");
+            foreach (var fila in eq.rootVisualElement.Query(className: "regla").ToList())
+            {
+                var ic = fila.Q(className: "icono");
+                var tx = fila.Q<Label>();
+                Debug.Log(ic == null || tx == null ? $"ALINEACION equipo {fila.name} sin icono o texto"
+                    : $"ALINEACION equipo {fila.name} icono/texto={Mathf.Abs(ic.worldBound.center.y - (tx.worldBound.y + 10)):0.##} (centro de la primera línea)");
+            }
             eq.Close();
         }
 
@@ -682,6 +702,16 @@ namespace Nomos.Live.Tests
                 w.conversacion.Raiz.Q<ScrollView>().scrollOffset = new Vector2(0, float.MaxValue);
                 yield return 0.8f;
                 Capturar(w, $"ajuste/antes-{tam.x}x{tam.y}");
+                foreach (var tarjeta in w.conversacion.Raiz.Query(className: "bloque-ajuste").ToList())
+                {
+                    var cabeza = tarjeta.Q(className: "cabeza-ajuste");
+                    var etiqueta = cabeza?.Q<Label>(className: "t-etiqueta");
+                    var cifra = cabeza?.Q<Label>(className: "cifra-ajuste");
+                    var control = tarjeta.Q(className: "control-ajuste");
+                    string linea = etiqueta != null && cifra != null ? $"etiqueta/cifra={Mathf.Abs(etiqueta.worldBound.center.y - cifra.worldBound.center.y):0.##}" : "sin cifra";
+                    float hueco = control == null ? float.NaN : (tarjeta.worldBound.width - tarjeta.resolvedStyle.paddingLeft - tarjeta.resolvedStyle.paddingRight - tarjeta.resolvedStyle.borderLeftWidth - tarjeta.resolvedStyle.borderRightWidth) - control.worldBound.width;
+                    Debug.Log($"ALINEACION ajuste {tam.x}x{tam.y} «{etiqueta?.text}» {linea} control={control?.worldBound.width:0.#}px falta={hueco:0.#}px " + (Mathf.Abs(hueco) <= 1 ? "TODO EL ANCHO" : "NO LLENA"));
+                }
                 var fov = w.conversacion.Raiz.Query<Slider>().ToList().FirstOrDefault();
                 if (fov != null) fov.value = 52;
                 yield return 0.06f;
@@ -797,7 +827,6 @@ namespace Nomos.Live.Tests
             w.Close();
         }
 
-        static IEnumerable<Vector2Int> Tamanos() => new[] { new Vector2Int(480, 720), new Vector2Int(960, 1080) };
 
         // ---------------- leer los píxeles de una ventana ----------------
         static void Capturar(EditorWindow w, string nombre)

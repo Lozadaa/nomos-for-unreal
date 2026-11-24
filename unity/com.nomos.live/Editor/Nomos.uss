@@ -489,6 +489,7 @@
 .nomos .cifra-ajuste { color: var(--fg); font-size: var(--t-texto); -unity-font-definition: var(--font-mono); margin-left: 8px;
     transition-property: color; transition-duration: 0.12s; }
 .nomos .cifra-ajuste.realce { color: var(--run); }
+.nomos .tarjeta.bloque-ajuste { width: 80%; max-width: 560px; }
 .nomos .control-ajuste { margin: 8px 0 0 0; }
 .nomos .control-ajuste:disabled { opacity: 0.4; }
 .nomos .motivo-ajuste { margin-top: 4px; }
