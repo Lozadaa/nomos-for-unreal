@@ -2,7 +2,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdirSync, mkdtempSync, truncateSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, truncateSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,6 +23,9 @@ async function juego(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'nomos-assets-')), proyecto = join(root, 'Juego'), dataDir = join(proyecto, '.nomos'), cache = join(root, 'Asset Store-5.x');
   mkdirSync(dataDir, {recursive: true}); mkdirSync(join(proyecto, 'ProjectSettings')); mkdirSync(join(proyecto, 'Assets', 'Feel'), {recursive: true});
   writeFileSync(join(proyecto, 'ProjectSettings', 'ProjectVersion.txt'), 'm_EditorVersion: 6000.6.0f1\n');
+  mkdirSync(join(proyecto, 'Packages'));
+  writeFileSync(join(proyecto, 'Packages', 'manifest.json'), JSON.stringify({dependencies: {'com.unity.ugui': '2.0.0',
+    'jp.hadashikick.vcontainer': 'https://github.com/hadashiA/VContainer.git?path=VContainer/Assets/VContainer'}}, null, 2));
   mkdirSync(join(cache, 'More Mountains', 'ScriptingEffects'), {recursive: true}); mkdirSync(join(cache, 'Grandes', '3D ModelsProps'), {recursive: true});
   writeFileSync(join(cache, 'More Mountains', 'ScriptingEffects', 'Feel.unitypackage'), Buffer.alloc(1048576));
   const grande = join(cache, 'Grandes', '3D ModelsProps', 'Big Pack.unitypackage');
@@ -96,6 +99,35 @@ test('asset: solo enlaces de la tienda; GET /messages trae descargado e importad
 test('el brief trae una línea de assets y no pasa de 60', async t => {
   const g = await juego(t);
   const brief = renderDirectorBrief(g.db, g.dataDir);
-  assert.match(brief, /Assets: 2 descargados, importados: Feel; `nomos unity assets` los lista\. Úsalos antes de escribir a mano lo que ya hacen\./);
+  assert.match(brief, /Assets y paquetes: 2 assets descargados \(importados: Feel\), 6 paquetes instalables en el catálogo \(instalados: VContainer\); `nomos unity assets` \/ `nomos unity paquetes`\. Úsalos antes de escribir a mano lo que ya hacen; para instalar, pregunta\./);
+  assert.equal(brief.match(/Assets y paquetes/g)!.length, 1, 'una sola línea');
   assert.ok(brief.split('\n').length <= 60);
+});
+
+test('paquetes: el catálogo marca lo instalado; instalar pide permiso, solo lo instalable, y edita el manifest como un paso', async t => {
+  const g = await juego(t);
+  const lista = await g.nomos('paquetes', '--json');
+  assert.equal(lista.code, 0, lista.stderr);
+  const filas = JSON.parse(lista.stdout);
+  assert.deepEqual(filas.filter((p: any) => p.instalado).map((p: any) => p.nombre), ['VContainer']);
+  assert.deepEqual(filas.filter((p: any) => p.instalable).map((p: any) => p.nombre).sort(),
+    ['LitMotion', 'LiteNetLib', 'My-Hierarchy', 'Reflex', 'ScriptableObjectCollection', 'VContainer']);
+  assert.ok(filas.find((p: any) => p.nombre === 'UniRx').estado.startsWith('no usar'));
+  const manifest = () => JSON.parse(readFileSync(join(g.proyecto, 'Packages', 'manifest.json'), 'utf8')).dependencies;
+
+  const sin = await g.nomos('paquete', 'LitMotion');
+  assert.equal(sin.code, 1);
+  assert.deepEqual(ultima(sin.stdout), {ok: false, error: 'pide_permiso'});
+  assert.equal(manifest()['com.annulusgames.lit-motion'], undefined, 'sin --si no se toca');
+  assert.equal(ultima((await g.nomos('paquete', 'Zenject', '--si')).stdout).error, 'no_instalable');
+  assert.equal(ultima((await g.nomos('paquete', 'Odin', '--si')).stdout).error, 'paquete_desconocido');
+  assert.equal(ultima((await g.nomos('paquete', 'VContainer', '--si')).stdout).ya, true);
+
+  const si = await g.nomos('paquete', 'litmotion', '--si');
+  assert.equal(si.code, 0, si.stderr);
+  assert.deepEqual(ultima(si.stdout), {ok: true, paquete: 'com.annulusgames.lit-motion', instalado: 'LitMotion', url: 'https://github.com/annulusgames/LitMotion.git?path=src/LitMotion/Assets/LitMotion'});
+  assert.equal(manifest()['com.annulusgames.lit-motion'], 'https://github.com/annulusgames/LitMotion.git?path=src/LitMotion/Assets/LitMotion');
+  assert.equal(manifest()['com.unity.ugui'], '2.0.0', 'lo demás sigue igual');
+  assert.equal((await g.nomos('paquete', 'LitMotion', '--quitar', '--si')).code, 0);
+  assert.equal(manifest()['com.annulusgames.lit-motion'], undefined, 'deshacer es quitar la línea');
 });

@@ -7,6 +7,7 @@ import { encolar, latidoVivo, pasoRegistrado, runEnMarcha } from '../editor/vivo
 import { motorDe } from '../motor.ts';
 import { MAX_TEXTO } from '../vivo/toques.ts';
 import { assetsCli, importarAsset } from './assets.ts';
+import { instalarPaquete, paquetesCli } from './paquetes.ts';
 
 /**
  * Un paso en vivo en el editor de Unity de la persona. Unity no tiene Python: el paso es un script de editor en C#
@@ -73,8 +74,17 @@ export async function unityCli(argv: string[]): Promise<boolean> {
   if (argv.find((arg, i) => !arg.startsWith('--') && !conValor.includes(argv[i - 1] ?? '')) !== 'unity') return false;
   const {values, positionals} = parseArgs({args: argv, allowPositionals: true, options: {data: {type: 'string'}, texto: {type: 'string'},
     proyecto: {type: 'string'}, timeout: {type: 'string'}, tarea: {type: 'string'}, repetir: {type: 'boolean'},
-    segundos: {type: 'string'}, objeto: {type: 'string', multiple: true}, json: {type: 'boolean'}, si: {type: 'boolean'}}});
+    segundos: {type: 'string'}, objeto: {type: 'string', multiple: true}, json: {type: 'boolean'}, si: {type: 'boolean'}, quitar: {type: 'boolean'}}});
   const [, action, file, ...extra] = positionals;
+  // paquetes gratis de GitHub del catálogo curado (unity/paquetes.ts)
+  if (action === 'paquetes' || action === 'paquete') {
+    if (action === 'paquetes' ? file !== undefined : !file || extra.length)
+      throw new Error('Uso: nomos unity paquetes [--json] | nomos unity paquete "<nombre>" [--si] [--quitar] [--tarea ID] [--proyecto CARPETA]');
+    const proyecto = resolve(values.proyecto ?? process.cwd());
+    if (action === 'paquetes') paquetesCli(proyecto, !!values.json);
+    else await instalarPaquete(resolve(values.data ?? '.nomos'), proyecto, file!, {si: values.si, quitar: values.quitar, tarea: values.tarea});
+    return true;
+  }
   // los assets de la Asset Store que ya están en la caché de Unity (unity/assets.ts)
   if (action === 'assets' || action === 'importar') {
     if (action === 'assets' ? file !== undefined : !file || extra.length)

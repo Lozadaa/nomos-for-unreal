@@ -8,6 +8,7 @@ import { dbFile } from '../legacy.ts';
 import { encolar, pasoRegistrado, runEnMarcha } from '../editor/vivo.ts';
 import { nomosSkills } from '../skills-install.ts';
 import { vivoDirUnity } from './vivo.ts';
+import { listarPaquetes, type Paquete } from './paquetes.ts';
 
 /**
  * Los assets de la Asset Store que la persona ya descargó: se leen de la caché local de Unity, nunca de la tienda (sus
@@ -60,12 +61,16 @@ export function assetAlDia<B extends {nombre?: unknown}>(b: B, projectDir: strin
   return {...b, descargado: !!a, ...(a ? {ruta: a.ruta} : {}), importado: a?.importado ?? (importadosEnBase(db).has(slug(nombre)) || existsSync(join(projectDir, 'Assets', nombre)))};
 }
 
-/** La línea del brief del director; vacía sin nada descargado. */
+/** La línea del brief del director: los assets descargados y los paquetes del catálogo (paquetes.ts), en una sola línea. */
 export function lineaAssets(projectDir: string, db: DatabaseSync): string {
   const lista = inventarioAssets(projectDir, cacheAssetStore(), db);
-  if (!lista.length) return '';
-  const importados = lista.filter(a => a.importado).map(a => a.nombre);
-  return `Assets: ${lista.length} descargados, importados: ${importados.join(', ') || 'ninguno'}; \`nomos unity assets\` los lista. Úsalos antes de escribir a mano lo que ya hacen.`;
+  let paquetes: Paquete[] = [];
+  try { paquetes = listarPaquetes(projectDir); } catch { /* sin catálogo: solo los assets */ }
+  if (!lista.length && !paquetes.length) return '';
+  const importados = lista.filter(a => a.importado).map(a => a.nombre), instalados = paquetes.filter(p => p.instalado).map(p => p.nombre);
+  return `Assets y paquetes: ${lista.length} assets descargados (importados: ${importados.join(', ') || 'ninguno'}), ${paquetes.filter(p => p.instalable).length} paquetes`
+    + ` instalables en el catálogo (instalados: ${instalados.join(', ') || 'ninguno'}); \`nomos unity assets\` / \`nomos unity paquetes\`.`
+    + ' Úsalos antes de escribir a mano lo que ya hacen; para instalar, pregunta.';
 }
 
 export const LIMITE_MB = 50;

@@ -398,7 +398,17 @@ descarga. Solo lee la caché local de Unity, `%APPDATA%/Unity/Asset Store-5.x/<a
   (importar puede recargar el dominio). Si la recarga corta el paso, el resultado sale sin `cambios`.
 - El cierre del paso lleva `asset: {nombre, ruta}`; `POST /vivo/paso` en `hecho` añade el evento
   `vivo.asset_importado {nombre, ruta}`.
-- Brief del director (Unity con algo descargado): una línea «Assets: N descargados, importados: …».
+- Paquetes gratis de GitHub (`service/src/unity/paquetes.ts`, catálogo curado en `skills/nomos/references/paquetes-unity.md`):
+  esto sí se automatiza, porque es el Package Manager con una URL de git. `nomos unity paquetes [--json]` lista el catálogo
+  (`{nombre, para, paquete, url, licencia, cambio, estado, instalable, instalado}`; `instalado` = el paquete está en
+  `Packages/manifest.json`). `nomos unity paquete "<nombre>" [--si] [--quitar]` añade (o quita) su línea en
+  `dependencies` como un paso. Sin `--si`: `{"ok":false,"error":"pide_permiso"}` (instalar código de terceros siempre se
+  pregunta). Solo las filas `instalable`; las demás dan `no_instalable` con su `estado`. Otros errores:
+  `paquete_desconocido`, `sin_manifest`. Ya instalado: `{"ok":true,"ya":true}`. «Deshacer» del chat no lo cubre: se
+  deshace con `--quitar`.
+- Brief del director (Unity): una sola línea «Assets y paquetes: N assets descargados (importados: …), M paquetes
+  instalables en el catálogo (instalados: …); `nomos unity assets` / `nomos unity paquetes`. Úsalos antes de escribir a
+  mano lo que ya hacen; para instalar, pregunta».
 
 ## Qué tiene que hacer un plugin de motor
 
