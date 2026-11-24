@@ -85,7 +85,7 @@ export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new
   const closing = tasks.filter(t => /^\s*cierre/i.test(t.title as string)).at(-1);
   const jam = config.jam?.enabled && config.jam.start ? ` · día ${Math.floor((now.getTime() - Date.parse(config.jam.start)) / 86_400_000) + 1} de ${config.jam.days}` : '';
   const approvals = db.prepare("select task_id t from approvals where state='pending' order by created_at").all();
-  const messages = db.prepare(`select m.id,m.text,e.seq from messages m join events e on e.message_id=m.id and e.type='message.received'
+  const messages = db.prepare(`select m.id,m.text,e.seq,json_extract(e.payload,'$.respondeA.pregunta') pregunta from messages m join events e on e.message_id=m.id and e.type='message.received'
     where m.replied_at is null order by e.seq`).all();
   const events = pendingWake(db, dataDir), waiting = db.prepare("select id,task_id t from runs where state='running' and json_extract(metadata,'$.waiting')").all();
   const actions = [
@@ -103,7 +103,7 @@ export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new
       // lo que solo puede hacer el usuario a mano (PBRGen en el navegador): docs/pedidos/ del juego, ya integrado
       ...listarPedidos(dirname(resolve(dataDir))).filter(p => p.estado === 'pendiente').map(p => `- Pedido manual ${p.id} (${p.para}): ${cell(p.prompt)} → ${p.destino}/`)],
       4, 'Nada pendiente.').join('\n'),
-    mensajes: more(messages.map(m => `- seq ${m.seq} · ${m.id} · «${cell(m.text)}»${whole(dataDir, m)}`), 3, 'Ninguno.').join('\n'),
+    mensajes: more(messages.map(m => `- seq ${m.seq} · ${m.id} · ${m.pregunta ? `responde a «${cell(m.pregunta)}»: ` : ''}«${cell(m.text)}»${whole(dataDir, m)}`), 3, 'Ninguno.').join('\n'),
     eventos: (events.length > 6 ? [`… ${events.length - 6} anteriores`] : []).concat(events.slice(-6).map(e =>
       `- ${e.seq} ${e.type} · ${cell(e.payload.text ?? (e.payload.taskId ? title(e.payload.taskId) : '') ?? '')}${e.payload.summary || e.payload.reason ? ` · ${cell(e.payload.summary ?? e.payload.reason)}` : ''}`))
       .join('\n') || 'Ninguno desde la última sesión.',

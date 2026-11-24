@@ -29,7 +29,7 @@ namespace Nomos.Live.Tests
             int i = Array.IndexOf(args, "-capturas");
             carpeta = i >= 0 && i + 1 < args.Length ? args[i + 1] : Path.Combine(Path.GetTempPath(), "nomos-capturas");
             Directory.CreateDirectory(carpeta);
-            pasos = Guion();
+            pasos = Array.IndexOf(args, "-conversacion") >= 0 ? GuionConversacion() : Guion();
             EditorApplication.update += Avanzar;
         }
 
@@ -229,6 +229,87 @@ namespace Nomos.Live.Tests
             yield return 3f;
             Capturar(sv, "presencia-1920x1080");
             sv.Close();
+        }
+
+        // ---------------- la conversación viva y los componentes ----------------
+        const string HiloVivo = @"[
+ {""id"":""m1"",""text"":""Pon las cinco cajas en fila con un metro entre cada una"",""createdAt"":""{D30}"",""state"":""respondido"",""from"":null,""reaccion"":""👍"",
+  ""replies"":[{""text"":""Hecho: las cinco cajas están en **fila**, a un metro. Antes de seguir, una cosa:"",""at"":""{D29}"",""bloques"":[{""tipo"":""decision"",""id"":""b1"",""decisionId"":""d1""}]}],""links"":[],""avisos"":[]},
+ {""id"":""m2"",""text"":""Baja la cámara para que se vea el ring entero"",""createdAt"":""{D3}"",""state"":""leido"",""entregado"":false,""from"":null,""replies"":[],
+  ""links"":[{""kind"":""task"",""taskId"":""t2"",""at"":""{D2}""}],""avisos"":[]}]";
+
+        const string ConPregunta = @"[
+ {""id"":""m3"",""text"":""Hazme un tetris"",""createdAt"":""{D5}"",""state"":""respondido"",""from"":null,""links"":[],""avisos"":[],
+  ""replies"":[{""text"":""Antes de empezar, dime cómo quieres la cámara."",""at"":""{D4}"",""bloques"":[
+   {""tipo"":""pregunta"",""id"":""b1"",""pregunta"":""¿Cómo se ve el tablero?"",""opciones"":[
+     {""id"":""frente"",""etiqueta"":""De frente"",""detalle"":""Como el clásico, plano"",""recomendada"":true},
+     {""id"":""tres-cuartos"",""etiqueta"":""En tres cuartos"",""detalle"":""Se nota que es 3D""},
+     {""id"":""cenital"",""etiqueta"":""Desde arriba""}]RESPUESTA},
+   {""tipo"":""pasos"",""id"":""b2"",""titulo"":""Lo que voy a hacer"",""pasos"":[{""texto"":""Tablero y piezas"",""estado"":""ahora""},
+     {""texto"":""Caída y giro"",""estado"":""pendiente""},{""texto"":""Filas y puntos"",""estado"":""pendiente""}]}]}]}]";
+
+        const string ConTareaObjetoCodigo = @"[
+ {""id"":""m4"",""text"":""¿Qué has cambiado de la cámara?"",""createdAt"":""{D6}"",""state"":""respondido"",""from"":null,""links"":[],""avisos"":[],
+  ""replies"":[{""text"":""La tarea va por la mitad. He tocado la cámara y este trozo de su script:"",""at"":""{D5}"",""bloques"":[
+   {""tipo"":""tarea"",""id"":""b1"",""taskId"":""t2""},
+   {""tipo"":""objeto"",""id"":""b2"",""ruta"":""/Caja 1"",""etiqueta"":""Caja 1""},
+   {""tipo"":""codigo"",""id"":""b3"",""texto"":""transform.position += Vector3.down * 0.4f;\nCamera.main.fieldOfView = 55;"",""lenguaje"":""csharp""}]}]}]";
+
+        static IEnumerator GuionConversacion()
+        {
+            var raiz = Path.Combine(Path.GetTempPath(), "nomos-capturas-raiz");
+            if (Directory.Exists(raiz)) Directory.Delete(raiz, true);
+            Directory.CreateDirectory(Path.Combine(raiz, "Tools", "Nomos"));
+            Directory.CreateDirectory(Path.Combine(raiz, ".nomos"));
+            falso = new ServicioFalso();
+            falso.Retrasos["/vivo/toques"] = 20000;
+            Normal();
+            File.WriteAllText(Path.Combine(raiz, ".nomos", "service.json"), $"{{\"pid\":1,\"port\":{falso.Puerto},\"token\":\"t\",\"startedAt\":\"x\"}}");
+            NomosServicio.RaizPruebas = raiz;
+            EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            for (int c = 1; c <= 3; c++) { var caja = GameObject.CreatePrimitive(PrimitiveType.Cube); caja.name = "Caja " + c; caja.transform.position = new Vector3(c * 2, 0.5f, 0); }
+            NomosServicio.FijarParaCapturas(NomosEstado.Listo);
+            NomosVivo.LeerAgentes(Fechas(Agentes));
+            Servir("/messages", HiloVivo);
+            var w = NomosVentana.Abrir();
+            w.Mostrar(0);
+            foreach (var tam in Tamanos())
+            {
+                w.position = new Rect(80, 80, tam.x, tam.y);
+                w.Refrescar(); yield return 1f; w.Refrescar(); yield return 1f;
+                // tres toques seguidos del director: un grupo de actividad
+                foreach (var (ruta, texto) in new[] { ("/Caja 1", "Muevo la caja 1"), ("/Caja 2", "Muevo la caja 2"), ("/Main Camera", "Bajo la cámara 40 cm") })
+                    NomosVivo.Recibir(Json.Parse($@"{{""runId"":""run-director"",""nivel"":""{NomosPaso.Nivel()}"",""texto"":""{texto}"",""mas"":0,""actores"":[{{""ruta"":""{ruta}"",""etiqueta"":""{ruta.Substring(1)}"",""centro"":[0,0,0],""extension"":[0.5,0.5,0.5]}}]}}"));
+                yield return 1.5f;
+                Capturar(w, $"conversacion-viva-{tam.x}x{tam.y}");
+            }
+            w.position = new Rect(80, 80, 480, 720);
+            // un mensaje entrando: cuatro fotogramas
+            Servir("/messages", HiloVivo.TrimEnd(']') + @",
+ {""id"":""m9"",""text"":""Y ahora sube un poco la luz"",""createdAt"":""{D0}"",""state"":""recibido"",""from"":null,""replies"":[],""links"":[],""avisos"":[]}]");
+            w.Refrescar();
+            for (int f = 0; f < 4; f++) { yield return 0.06f; Capturar(w, $"conversacion-entrada-{f + 1}"); }
+            // una tarjeta cambiando de estado: cuatro fotogramas
+            Servir("/tasks", Tareas.Replace(@"""state"":""implementando"",""priority"":2", @"""state"":""revisando"",""priority"":2"));
+            w.Refrescar();
+            for (int f = 0; f < 4; f++) { yield return 0.06f; Capturar(w, $"conversacion-cambio-{f + 1}"); }
+            Normal();
+
+            // componentes
+            foreach (var (nombre, hilo) in new[] {
+                ("componentes-pregunta-pasos", ConPregunta.Replace("RESPUESTA", "")),
+                ("componentes-tarea-objeto-codigo", ConTareaObjetoCodigo),
+                ("componentes-pregunta-contestada", ConPregunta.Replace("RESPUESTA", @",""respuesta"":{""elegidas"":[""tres-cuartos""],""texto"":""En tres cuartos"",""at"":""x""}")) })
+            {
+                w.Close();
+                Servir("/messages", hilo);
+                w = NomosVentana.Abrir();
+                w.position = new Rect(80, 80, 480, 720);
+                w.Mostrar(0);
+                yield return 0.5f; w.Refrescar(); yield return 1f; w.Refrescar(); yield return 1.5f;
+                Capturar(w, nombre);
+            }
+            w.Close();
         }
 
         static IEnumerable<Vector2Int> Tamanos() => new[] { new Vector2Int(480, 720), new Vector2Int(960, 1080) };

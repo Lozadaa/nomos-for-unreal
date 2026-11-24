@@ -22,9 +22,13 @@ namespace Nomos.Live
         int version = -1;
         int nDecisiones, nAprobaciones;
         public event Action<int> CuentaCambio;
+        /// <summary>La de la ventana abierta: los bloques `decision` y `aprobacion` del chat se dibujan con ella.</summary>
+        public static NomosTeEsperan Actual;
+        public static readonly Dictionary<string, object> Decisiones = new Dictionary<string, object>(), Aprobaciones = new Dictionary<string, object>();
 
         public NomosTeEsperan()
         {
+            Actual = this;
             Raiz.style.flexGrow = 1;
             Carga = new NomosCarga(Refrescar);
             Raiz.Add(Carga.Cabecera);
@@ -71,7 +75,8 @@ namespace Nomos.Live
             errorD = false;
             decisiones.Clear();
             nDecisiones = lista.Count;
-            foreach (var d in lista) decisiones.Add(Decision(d));
+            Decisiones.Clear();
+            foreach (var d in lista) { decisiones.Add(Decision(d)); Decisiones[Json.Str(d, "id")] = d; }
             leidasD = true;
             Contar();
         }
@@ -145,12 +150,13 @@ namespace Nomos.Live
             aprobaciones.Clear();
             var pendientes = Json.Lista(Json.De(datos, "items")).Where(a => Json.Str(a, "state") == "pending").ToList();
             nAprobaciones = pendientes.Count;
-            foreach (var a in pendientes) aprobaciones.Add(Aprobacion(a));
+            Aprobaciones.Clear();
+            foreach (var a in pendientes) { aprobaciones.Add(Aprobacion(a)); Aprobaciones[Json.Str(a, "id")] = a; }
             leidasA = true;
             Contar();
         }
 
-        VisualElement Aprobacion(object a)
+        public VisualElement Aprobacion(object a)
         {
             var caja = NomosUI.Caja("tarjeta");
             string id = Json.Str(a, "id"), tipo = Json.Str(a, "type");

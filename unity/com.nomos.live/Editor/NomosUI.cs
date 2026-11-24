@@ -219,7 +219,14 @@ namespace Nomos.Live
         public static void Fantasmas(VisualElement donde, int n = 4)
         {
             donde.Clear();
-            for (int i = 0; i < n; i++) donde.Add(Caja("fantasma"));
+            for (int i = 0; i < n; i++)
+            {
+                // un brillo que las recorre: cada una se aclara un poco después que la anterior
+                var f = Caja("fantasma");
+                int fase = i, paso = 0;
+                f.schedule.Execute(() => { paso++; f.EnableInClassList("brillo", paso % (n + 2) == fase); }).Every(160);
+                donde.Add(f);
+            }
         }
 
         public static Label Vacio(string texto) => Texto(texto, "vacio");

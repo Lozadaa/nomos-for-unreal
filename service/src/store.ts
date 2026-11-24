@@ -21,12 +21,13 @@ export function appendEvent(db: DatabaseSync, type: string, messageId: string | 
   return { seq };
 }
 
-export function createMessage(db: DatabaseSync, text: string, origin: string): { messageId: string; seq: number } {
+/** `extra` viaja en el evento (p. ej. `respondeA` cuando la persona contesta un bloque de una respuesta de Nomos). */
+export function createMessage(db: DatabaseSync, text: string, origin: string, extra: Record<string, unknown> = {}): { messageId: string; seq: number } {
   return transaction(db, () => {
     const messageId = randomUUID();
     db.prepare("insert into messages(id,text,origin,created_at) values (?,?,?,?)")
       .run(messageId, text, origin, new Date().toISOString());
-    return { messageId, ...appendEvent(db, "message.received", messageId, { text, origin }) };
+    return { messageId, ...appendEvent(db, "message.received", messageId, { text, origin, ...extra }) };
   });
 }
 
@@ -68,12 +69,13 @@ export function ackEvent(db: DatabaseSync, seq: number, session: string): void {
   });
 }
 
-export function publishReply(db: DatabaseSync, messageId: string, text: string): { seq: number } {
+/** `bloques`, ya validados (vivo/bloques.ts): los componentes de la respuesta (docs/vivo-componentes.md). */
+export function publishReply(db: DatabaseSync, messageId: string, text: string, bloques: unknown[] = []): { seq: number } {
   return transaction(db, () => {
     if (!getMessage(db, messageId)) throw new Error("unknown_message");
     db.prepare("update messages set reply_text=?,replied_at=? where id=?")
       .run(text, new Date().toISOString(), messageId);
-    return appendEvent(db, "message.replied", messageId, { messageId, text });
+    return appendEvent(db, "message.replied", messageId, { messageId, text, ...(bloques.length ? { bloques } : {}) });
   });
 }
 

@@ -279,8 +279,8 @@ namespace Nomos.Live.Tests
                 {
                     // las piezas internas de un control (el input de un Toggle, las barras de un ScrollView, el texto de un campo) no cuentan
                     bool dentroDeCampo = x is TextField || x.GetFirstAncestorOfType<TextField>() != null
-                        || x.GetFirstAncestorOfType<Toggle>() != null || x.GetFirstAncestorOfType<Scroller>() != null || x is Scroller;
-                    bool pulsable = x is Button || x is Toggle || (x.focusable && x.tabIndex >= 0 && x.GetType() == typeof(VisualElement));
+                        || x.GetFirstAncestorOfType<BaseBoolField>() != null || x.GetFirstAncestorOfType<Scroller>() != null || x is Scroller;
+                    bool pulsable = x is Button || x is BaseBoolField || (x.focusable && x.tabIndex >= 0 && x.GetType() == typeof(VisualElement));
                     if (pulsable && !dentroDeCampo && !x.ClassListContains(NomosUI.Pulsable)) faltan.Add(x.GetType().Name + " " + string.Join(".", x.GetClasses()));
                 });
             CollectionAssert.IsEmpty(faltan, "sin la mano: " + string.Join(", ", faltan));

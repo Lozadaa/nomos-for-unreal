@@ -230,9 +230,18 @@ namespace Nomos.Live
         {
             if (fichas == null) return;
             fichas.Clear();
+            // «Trabajando ahora»: una fila por agente en marcha, su punto latiendo y lo que hace; sin nadie, no existe
             foreach (var a in NomosVivo.Agentes.Values)
             {
-                var ficha = NomosUI.ChipAgente(a, "ficha");
+                var ficha = NomosUI.Fila("trabajando");
+                ficha.style.borderLeftColor = a.color;
+                var punto = NomosUI.PuntoAgente(a.color);
+                punto.AddToClassList("latiendo");
+                punto.schedule.Execute(() => punto.ToggleInClassList("apagado")).Every(700);
+                ficha.Add(punto);
+                ficha.Add(NomosUI.Texto(NomosVivo.TextoFicha(a), "semi", "apoyo"));
+                if (a.ahora.Length > 0) ficha.Add(NomosUI.Texto(" · " + a.ahora, "dim", "apoyo", "corta"));
+                ficha.tooltip = NomosVivo.Tooltip(a);
                 var agente = a;
                 NomosUI.AlPulsar(ficha, () => NomosVivo.Enfocar(agente));
                 NomosUI.Menu(ficha, m => NomosVivo.Menu(agente, m));
