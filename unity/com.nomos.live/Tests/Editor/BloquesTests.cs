@@ -155,6 +155,16 @@ namespace Nomos.Live.Tests
         }
 
         [Test]
+        public void Ajuste_prop_con_el_nombre_de_la_API_encuentra_el_campo_m_()
+        {
+            // el director escribió prop:TextMesh.characterSize en el recorrido real; Unity lo guarda como m_CharacterSize
+            var go = new GameObject("Pie");
+            go.AddComponent<TextMesh>().characterSize = 0.1f;
+            Assert.IsTrue(NomosParametros.Resolver(go, "prop:TextMesh.characterSize", out var p, out var motivo), motivo);
+            Assert.AreEqual(0.1f, p.Leer(), 0.0001f);
+        }
+
+        [Test]
         public void Bloques_Regla_PropuestaGuardadaYRechazada()
         {
             const string json = @"{{""tipo"":""regla"",""id"":""regla-r1"",""reglaId"":""r1"",""texto"":""Los textos del pie, más pequeños"",""estado"":""{0}"",""cita"":""más pequeño""}}";

@@ -91,7 +91,8 @@ namespace Nomos.Live
             var c = go.GetComponents<Component>().FirstOrDefault(x => x != null && x.GetType().Name == tipo);
             if (c == null) { motivo = $"{go.name} no tiene {tipo}"; return false; }
             var so = new SerializedObject(c);
-            var sp = so.FindProperty(ruta);
+            // los componentes de Unity guardan «characterSize» como «m_CharacterSize»: si no está tal cual, se prueba así
+            var sp = so.FindProperty(ruta) ?? so.FindProperty("m_" + char.ToUpperInvariant(ruta[0]) + ruta.Substring(1));
             string nombre = ObjectNames.NicifyVariableName(ruta.Split('.').Last());
             if (sp == null) { motivo = $"{tipo} no tiene {nombre}"; return false; }
             switch (sp.propertyType)

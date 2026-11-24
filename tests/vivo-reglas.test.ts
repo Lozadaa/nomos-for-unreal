@@ -111,6 +111,8 @@ test('el brief enseña las correcciones anotadas', async t => {
   const brief = renderDirectorBrief(g.db, g.dataDir);
   assert.match(brief, new RegExp(`## Correcciones anotadas\\n\\n- ${id} · ${regla} · 1 vez`));
   assert.match(brief, /nomos regla anotar --id/);
+  // en su propia línea y con ejemplos: en el recorrido real el director no la siguió dentro del párrafo de componentes
+  assert.match(brief, /^Si el mensaje corrige algo que ya hiciste \(«otra vez…»/m);
 });
 
 test('nomos regla: anotar, anotar --id, lista y quitar por la CLI', async t => {
