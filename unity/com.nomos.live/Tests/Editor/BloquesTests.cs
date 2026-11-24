@@ -23,7 +23,8 @@ namespace Nomos.Live.Tests
  {""tipo"":""codigo"",""id"":""b8"",""texto"":""transform.position += Vector3.down * 0.4f;"",""lenguaje"":""csharp""},
  {""tipo"":""decision"",""id"":""b9"",""decisionId"":""d1""},
  {""tipo"":""aprobacion"",""id"":""b10"",""approvalId"":""a1""},
- {""tipo"":""aviso"",""id"":""b11"",""nivel"":""atencion"",""texto"":""Nomos está en pausa"",""accion"":{""etiqueta"":""Seguir"",""orden"":""seguir""}}]";
+ {""tipo"":""aviso"",""id"":""b11"",""nivel"":""atencion"",""texto"":""Nomos está en pausa"",""accion"":{""etiqueta"":""Seguir"",""orden"":""seguir""}},
+ {""tipo"":""prueba"",""id"":""b12"",""titulo"":""Tetris 3D listo"",""objetivo"":""Que las piezas caigan y giren"",""rutaObjeto"":""Caja""}]";
 
         ContextoBloque ctx;
 

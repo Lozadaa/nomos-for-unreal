@@ -26,18 +26,37 @@ namespace Nomos.Live
             enviar.SetEnabled(false);
             TextField otra = null;
             var campos = new List<BaseBoolField>();
+            var pie = NomosUI.Fila("abajo-12");
             var aviso = NomosUI.Texto("", "aviso");
             aviso.style.display = DisplayStyle.None;
 
             void Actualizar() => enviar.SetEnabled(elegidas.Count > 0 || !string.IsNullOrWhiteSpace(otra?.value));
+            var enviando = NomosUI.Fila("enviando-respuesta", "abajo-8");
+            enviando.style.display = DisplayStyle.None;
             void Enviar()
             {
                 if (!enviar.enabledSelf) return;
-                caja.SetEnabled(false);   // respuesta inmediata; se deshace si falla
+                // al momento: «Enviando tu respuesta» con lo elegido; al confirmar se pliega a «Elegiste X»; si falla, vuelve
+                string lo = string.Join(", ", elegidas.Select(id => Json.Str(Json.Lista(Json.De(b, "opciones")).FirstOrDefault(o => Json.Str(o, "id") == id), "etiqueta"))
+                    .Concat(string.IsNullOrWhiteSpace(otra?.value) ? new string[0] : new[] { otra.value.Trim() }));
+                enviando.Clear();
+                enviando.Add(NomosUI.Icono("clock", "i-faint"));
+                enviando.Add(NomosUI.Texto("Enviando tu respuesta: " + lo, "dim", "sep-8"));
+                enviando.style.display = DisplayStyle.Flex;
+                foreach (var x in new VisualElement[] { opciones, otra, pie }) if (x != null) x.style.display = DisplayStyle.None;
                 NomosBloques.Contestar(ctx, Json.Str(b, "id"), elegidas.ToList(), otra?.value, ok =>
                 {
-                    if (ok) return;
-                    caja.SetEnabled(true);
+                    if (ok)
+                    {
+                        enviando.RemoveFromHierarchy();
+                        var hecha = Contestada(new Dictionary<string, object> { { "texto", lo } });
+                        hecha.AddToClassList("plegando");
+                        caja.Add(hecha);
+                        hecha.schedule.Execute(() => hecha.RemoveFromClassList("plegando")).StartingIn(16);
+                        return;
+                    }
+                    enviando.style.display = DisplayStyle.None;
+                    foreach (var x in new VisualElement[] { opciones, otra, pie }) if (x != null) x.style.display = DisplayStyle.Flex;
                     aviso.text = "No se envió tu respuesta: Nomos no responde. Vuelve a pulsar Enviar en un momento.";
                     aviso.style.display = DisplayStyle.Flex;
                 });
@@ -60,6 +79,8 @@ namespace Nomos.Live
                         elegidas.Add(id);
                     }
                     if (!e.newValue) elegidas.Remove(id);
+                    // la elegida lleva el radio lleno y el borde; la recomendada, solo su chip
+                    foreach (var r in campos) r.GetFirstAncestorOfType<VisualElement>()?.parent?.EnableInClassList("elegida", r.value);
                     Actualizar();
                 });
                 // flechas entre opciones (Tab también llega)
@@ -88,10 +109,10 @@ namespace Nomos.Live
             }
             enviar.clicked += Enviar;
             caja.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) Enviar(); });
-            var pie = NomosUI.Fila("abajo-12");
             pie.Add(NomosUI.Caja("hueco"));
             pie.Add(enviar);
             caja.Add(pie);
+            caja.Add(enviando);
             caja.Add(aviso);
             return caja;
         }

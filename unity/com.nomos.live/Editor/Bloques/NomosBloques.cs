@@ -43,6 +43,7 @@ namespace Nomos.Live
             { "decision", new BloqueDecision() },
             { "aprobacion", new BloqueAprobacion() },
             { "aviso", new BloqueAviso() },
+            { "prueba", new BloquePrueba() },
         };
 
         public static IEnumerable<string> Tipos => registro.Keys;

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine.UIElements;
 
 namespace Nomos.Live
@@ -19,8 +20,18 @@ namespace Nomos.Live
         {
             caja.Clear();
             string titulo = Json.Str(b, "titulo");
-            if (titulo.Length > 0) caja.Add(NomosUI.Texto(titulo, "contexto"));
-            foreach (var p in Json.Lista(Json.De(b, "pasos")))
+            var pasos = Json.Lista(Json.De(b, "pasos"));
+            // con taskId, el servicio pone cada estado al día: «2 de 4»
+            bool vivos = pasos.Any(p => Json.Str(p, "taskId").Length > 0);
+            if (titulo.Length > 0 || vivos)
+            {
+                var cabeza = NomosUI.Fila();
+                cabeza.Add(NomosUI.Texto(titulo, "contexto"));
+                cabeza.Add(NomosUI.Caja("hueco"));
+                if (vivos) cabeza.Add(NomosUI.Texto($"{pasos.Count(p => Json.Str(p, "estado") == "hecho")} de {pasos.Count}", "faint", "mono", "contador-pasos"));
+                caja.Add(cabeza);
+            }
+            foreach (var p in pasos)
             {
                 string estado = Json.Str(p, "estado");
                 var fila = NomosUI.Fila("paso", "paso-" + estado);

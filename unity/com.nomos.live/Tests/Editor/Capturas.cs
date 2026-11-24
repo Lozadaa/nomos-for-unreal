@@ -7,6 +7,7 @@ using System.Reflection;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace Nomos.Live.Tests
 {
@@ -29,7 +30,7 @@ namespace Nomos.Live.Tests
             int i = Array.IndexOf(args, "-capturas");
             carpeta = i >= 0 && i + 1 < args.Length ? args[i + 1] : Path.Combine(Path.GetTempPath(), "nomos-capturas");
             Directory.CreateDirectory(carpeta);
-            pasos = Array.IndexOf(args, "-conversacion") >= 0 ? GuionConversacion() : Guion();
+            pasos = Array.IndexOf(args, "-vivo2") >= 0 ? GuionVivo2() : Array.IndexOf(args, "-conversacion") >= 0 ? GuionConversacion() : Guion();
             EditorApplication.update += Avanzar;
         }
 
@@ -356,6 +357,93 @@ namespace Nomos.Live.Tests
                 w.Mostrar(0);
                 yield return 0.5f; w.Refrescar(); yield return 1f; w.Refrescar(); yield return 1.5f;
                 Capturar(w, nombre);
+            }
+            w.Close();
+        }
+
+        // ---------------- vivo2: actividad, tarjetas en sus tres estados, aviso sin cerrar, pregunta, prueba ----------------
+        const string Vivo2Agentes = @"[{""runId"":""run-director"",""nombre"":""Director"",""color"":""#F5A623"",""rol"":""director"",""taskId"":""director"",""titulo"":"""",""ahora"":""Añadiendo el Tetris 3D a la escena"",""desde"":""{D6}"",""archivos"":[]}]";
+
+        const string Vivo2Tareas = @"[
+ {""id"":""t1"",""title"":""Tetris 3D simple"",""state"":""implementando"",""priority"":2,""createdAt"":""1"",""directa"":1,""teEspera"":false,""ahora"":""La lleva Nomos"",""spec"":""Un tetris en 3D."",""acceptance"":[]},
+ {""id"":""t2"",""title"":""Cámara cenital"",""state"":""done"",""priority"":1,""createdAt"":""2"",""directa"":1,""teEspera"":false,""ahora"":""La cámara mira el tablero desde arriba"",""spec"":""Cámara."",""acceptance"":[]},
+ {""id"":""t3"",""title"":""Sonido de las piezas"",""state"":""implementando"",""priority"":1,""createdAt"":""3"",""directa"":1,""teEspera"":false,""blockedReason"":""falta"",""motivo"":""Falta el archivo de audio de las piezas"",""ahora"":""Parada"",""spec"":""Sonido."",""acceptance"":[]},
+ {""id"":""t4"",""title"":""Colores de las piezas"",""state"":""preparada"",""priority"":0,""createdAt"":""4"",""directa"":1,""teEspera"":true,""decisionId"":""d1"",""ahora"":""Espera a que elijas"",""spec"":""Colores."",""acceptance"":[]}]";
+
+        const string Vivo2Hilo = @"[
+ {""id"":""m1"",""text"":""Pon la cámara cenital"",""createdAt"":""{D20}"",""state"":""respondido"",""from"":null,""links"":[{""kind"":""task"",""taskId"":""t2"",""at"":""{D19}""}],""avisos"":[],
+  ""replies"":[{""text"":""Hecho: la cámara mira el tablero desde arriba."",""at"":""{D17}"",""bloques"":[]}],
+  ""actividad"":[{""at"":""{D19}"",""tipo"":""tarea"",""texto"":""Tarea «Cámara cenital» en marcha"",""estado"":""hecho"",""taskId"":""t2""},
+   {""at"":""{D18}"",""tipo"":""paso"",""texto"":""Pongo la cámara cenital"",""estado"":""hecho"",""ms"":3100,""cambios"":{""creados"":[],""modificados"":[""Main Camera""],""borrados"":[]}},
+   {""at"":""{D17}"",""tipo"":""tarea"",""texto"":""Tarea «Cámara cenital» terminada"",""estado"":""hecho"",""taskId"":""t2""}]},
+ {""id"":""m2"",""text"":""Añádele sonido a las piezas"",""createdAt"":""{D12}"",""state"":""respondido"",""from"":null,""links"":[{""kind"":""task"",""taskId"":""t3"",""at"":""{D11}""}],
+  ""avisos"":[{""tipo"":""sin_cerrar"",""text"":""Nomos dejó «Sonido de las piezas» sin cerrar."",""at"":""{D9}""}],
+  ""replies"":[{""text"":""No encuentro el audio de las piezas: lo dejo parado."",""at"":""{D10}"",""bloques"":[]}],
+  ""actividad"":[{""at"":""{D11}"",""tipo"":""tarea"",""texto"":""Tarea «Sonido de las piezas» en marcha"",""estado"":""hecho"",""taskId"":""t3""},
+   {""at"":""{D10}"",""tipo"":""paso"",""texto"":""Conecto el audio de las piezas"",""estado"":""error"",""ms"":12,""error"":""editor_cerrado""}]},
+ {""id"":""m3"",""text"":""Hazme un tetris 3D"",""createdAt"":""{D7}"",""state"":""leido"",""from"":null,""links"":[{""kind"":""task"",""taskId"":""t1"",""at"":""{D6}""}],""avisos"":[],""replies"":[],
+  ""actividad"":[{""at"":""{D6}"",""tipo"":""tarea"",""texto"":""Tarea «Tetris 3D simple» en marcha"",""estado"":""hecho"",""taskId"":""t1""},
+   {""at"":""{D5}"",""tipo"":""paso"",""texto"":""Creo el tablero y las piezas"",""estado"":""hecho"",""ms"":4210,""cambios"":{""creados"":[""Tetris3D""],""modificados"":[],""borrados"":[]}},
+   {""at"":""{D1}"",""tipo"":""paso"",""texto"":""Añado el Tetris 3D a la escena"",""estado"":""ahora""}]}]";
+
+        const string Vivo2Pregunta = @"[
+ {""id"":""m4"",""text"":""¿Lo pruebo ya?"",""createdAt"":""{D3}"",""state"":""respondido"",""from"":null,""links"":[],""avisos"":[],""actividad"":[],
+  ""replies"":[{""text"":""Está listo para probar. Antes, una cosa:"",""at"":""{D2}"",""bloques"":[
+   {""tipo"":""pregunta"",""id"":""b1"",""pregunta"":""¿Cómo se ve el tablero?"",""opciones"":[
+     {""id"":""frente"",""etiqueta"":""De frente"",""detalle"":""Como el clásico"",""recomendada"":true},
+     {""id"":""cenital"",""etiqueta"":""Desde arriba"",""detalle"":""La cámara de ahora""}]RESPUESTA},
+   {""tipo"":""prueba"",""id"":""b2"",""titulo"":""Tetris 3D listo"",""objetivo"":""Que las piezas caigan, giren y las filas se borren"",""rutaObjeto"":""Tetris3D""}]}]}]";
+
+        static IEnumerator GuionVivo2()
+        {
+            var raiz = Path.Combine(Path.GetTempPath(), "nomos-capturas-raiz");
+            if (Directory.Exists(raiz)) Directory.Delete(raiz, true);
+            Directory.CreateDirectory(Path.Combine(raiz, "Tools", "Nomos"));
+            Directory.CreateDirectory(Path.Combine(raiz, ".nomos"));
+            falso = new ServicioFalso();
+            falso.Retrasos["/vivo/toques"] = 20000;
+            Normal();
+            Servir("/status", "{\"paused\":false,\"teEsperan\":{\"total\":2,\"decisiones\":1,\"aprobaciones\":1,\"preguntas\":0}}");
+            Servir("/vivo/agentes", Vivo2Agentes);
+            Servir("/tasks", Vivo2Tareas);
+            Servir("/messages", Vivo2Hilo);
+            File.WriteAllText(Path.Combine(raiz, ".nomos", "service.json"), $"{{\"pid\":1,\"port\":{falso.Puerto},\"token\":\"t\",\"startedAt\":\"x\"}}");
+            NomosServicio.RaizPruebas = raiz;
+            EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            new GameObject("Tetris3D");
+            NomosServicio.FijarParaCapturas(NomosEstado.Listo);
+            NomosVivo.LeerAgentes(Fechas(Vivo2Agentes));
+            var w = NomosVentana.Abrir();
+            w.Mostrar(0);
+            foreach (var tam in Tamanos().Reverse())
+            {
+                w.position = new Rect(80, 80, tam.x, tam.y);
+                w.Refrescar(); yield return 1f; w.Refrescar(); yield return 1.5f;
+                Capturar(w, $"vivo2/hilo-actividad-{tam.x}x{tam.y}");
+            }
+            // el historial desplegado
+            w.position = new Rect(80, 80, 480, 720);
+            var ver = w.conversacion.Raiz.Query<Button>().ToList().LastOrDefault(b => b.Q<Label>()?.text?.EndsWith("cambios") == true);
+            if (ver != null) { using (var e = NavigationSubmitEvent.GetPooled()) { e.target = ver; ver.SendEvent(e); } }
+            yield return 0.5f;
+            var desplazable = w.conversacion.Raiz.Q<ScrollView>();
+            desplazable.scrollOffset = new Vector2(0, float.MaxValue);
+            yield return 1f;
+            Capturar(w, "vivo2/hilo-historial-480x720");
+            // pregunta antes y después, con el bloque prueba
+            Servir("/messages", Vivo2Pregunta.Replace("RESPUESTA", ""));
+            w.Refrescar(); yield return 1f; w.Refrescar(); yield return 1.5f;
+            Capturar(w, "vivo2/pregunta-antes-480x720");
+            Servir("/messages", Vivo2Pregunta.Replace("RESPUESTA", @",""respuesta"":{""elegidas"":[""cenital""],""texto"":""Desde arriba"",""at"":""x""}"));
+            w.Refrescar(); yield return 1f; w.Refrescar(); yield return 1.5f;
+            Capturar(w, "vivo2/pregunta-despues-480x720");
+            // Tareas con «Te esperan»
+            Servir("/messages", Vivo2Hilo);
+            foreach (var tam in Tamanos().Reverse())
+            {
+                w.position = new Rect(80, 80, tam.x, tam.y);
+                w.Mostrar(1); w.Refrescar(); yield return 1f; w.Refrescar(); yield return 1.5f;
+                Capturar(w, $"vivo2/tareas-te-esperan-{tam.x}x{tam.y}");
             }
             w.Close();
         }
