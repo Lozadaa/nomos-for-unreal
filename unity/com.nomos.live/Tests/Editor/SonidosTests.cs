@@ -68,5 +68,36 @@ namespace Nomos.Live.Tests
             NomosSonidos.Sonar(Timbre.Ninguno);
             Assert.AreEqual(20, sonados.Count, "Ninguno no suena");
         }
+    
+        [Test]
+        public void Los_tres_clips_del_paquete_cargan_y_son_cortos()
+        {
+            foreach (var t in new[] { Timbre.Respuesta, Timbre.Espera, Timbre.Error })
+            {
+                var clip = NomosSonidos.Clip(t);
+                Assert.IsNotNull(clip, t + " no carga");
+                Assert.That(clip.length, Is.InRange(0.05f, 1f), t + " dura " + clip.length);
+                TestContext.WriteLine($"{t}: {clip.length:0.###} s, {clip.channels} canal(es), {clip.frequency} Hz, {clip.loadType}");
+            }
+        }
+
+        [UnityEngine.TestTools.UnityTest]
+        public System.Collections.IEnumerator Suena_en_el_editor_sin_Play_y_silenciado_no()
+        {
+            NomosSonidos.Mudo = false;
+            NomosSonidos.Activos = true;
+            NomosSonidos.Sonar(Timbre.Espera);
+            yield return null;
+            bool arranco = NomosSonidos.Sonando;
+            TestContext.WriteLine("arrancó: " + arranco + (UnityEngine.Application.isBatchMode ? " (modo batch)" : ""));
+            if (!arranco && UnityEngine.Application.isBatchMode) Assert.Inconclusive("en modo batch Unity no tiene salida de audio");
+            Assert.IsTrue(arranco, "el AudioSource oculto no arrancó");
+            double fin = UnityEditor.EditorApplication.timeSinceStartup + 2;   // el clip dura 0,5 s
+            while (NomosSonidos.Sonando && UnityEditor.EditorApplication.timeSinceStartup < fin) yield return null;
+            NomosSonidos.Activos = false;
+            NomosSonidos.Sonar(Timbre.Error);
+            yield return null;
+            Assert.IsFalse(NomosSonidos.Sonando, "silenciado no arranca");
+        }
     }
 }

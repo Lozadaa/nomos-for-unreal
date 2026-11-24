@@ -42,12 +42,17 @@ namespace Nomos.Live
                 if (clip == null) return;
                 var fuente = Fuente();
                 fuente.pitch = tono;
-                fuente.PlayOneShot(clip, 0.6f);
+                fuente.volume = 0.6f;
+                fuente.clip = clip;   // Play y no PlayOneShot: uno por refresco, y isPlaying dice si arrancó
+                fuente.Play();
             }
             catch (Exception) { }   // un aviso que no suena no rompe la ventana
         }
 
-        static AudioClip Clip(Timbre t)
+        /// <summary>Solo pruebas: si el último aviso está sonando.</summary>
+        internal static bool Sonando => fuente != null && fuente.isPlaying;
+
+        internal static AudioClip Clip(Timbre t)
         {
             string nombre = t == Timbre.Respuesta ? "respuesta" : t == Timbre.Espera ? "espera" : "error";
             return AssetDatabase.LoadAssetAtPath<AudioClip>(Carpeta + nombre + ".ogg") ?? AssetDatabase.LoadAssetAtPath<AudioClip>(Carpeta + nombre + ".wav");
