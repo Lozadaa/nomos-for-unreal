@@ -93,3 +93,47 @@ Los iconos son los de Lucide (licencia ISC), la misma familia que usa el panel w
 Palabras de Richard (2026-11-24): «los elementos interactuables tienen que ser con cursor pointer».
 
 Todo lo que responde a un clic (botones, filas, chips, segmentos, enlaces, fichas, el cursor de un agente) cambia el puntero del ratón a la mano al pasar por encima; lo desactivado, no. Cada motor lo pone en un solo sitio (una regla de la hoja de estilo en Unity, el estilo base de los botones y filas en Unreal) y lleva una prueba que falla si aparece algo pulsable sin la mano.
+
+## La conversación está viva
+
+Palabras de Richard (2026-11-24): «el diseño puede ser mejor, más vivo, más flexible, y que pueda mostrar una card para una tarea y le das clic y te lleve; rediséñalo más vivo, el chat está muy estático, muerto».
+
+La conversación deja de ser una lista de burbujas de texto. Es el sitio donde se ve trabajar a Nomos: lo que crea, lo que toca y lo que necesita de ti aparece ahí mismo, se mueve cuando cambia y se puede pulsar. Mismos colores y letra; lo que cambia es el contenido y el movimiento.
+
+### Lo que puede aparecer en el hilo
+
+Cada cosa es un bloque distinto, no texto dentro de una burbuja:
+
+- **Mensaje** (tuyo o de Nomos): burbuja, como hasta ahora. Varios seguidos del mismo autor se agrupan: solo el primero lleva nombre y solo el último la hora y las marcas.
+- **Tarjeta de tarea:** cuando Nomos crea o menciona una tarea. Punto de estado con su palabra, título en seminegrita, una línea con lo que hace ahora y el chip del agente. Está viva: el estado, la línea y el agente cambian solos mientras la miras. Un clic lleva a esa tarea en la sección Tareas, con la tarjeta abriéndose hacia el detalle.
+- **Tarjeta de decisión:** la pregunta y sus opciones, contestables sin salir del chat. Al elegir, la tarjeta se pliega a una línea («Elegiste Gris piedra») con su marca.
+- **Tarjeta de aprobación:** qué está listo, su miniatura si la hay, y Aprobar / Pedir cambios.
+- **Línea de actividad:** lo que un agente hace en la escena, en pequeño y con su color: «Director movió Main Camera». Un clic encuadra ese objeto en la escena. Varias seguidas se pliegan en un grupo («Director hizo 4 cambios») que se abre al pulsar.
+- **Tarjeta de resultado:** cuando Nomos termina algo que se puede probar: qué hay nuevo en una frase y un botón para verlo (ir al objeto, abrir la tarea).
+- **Aviso:** un fallo o algo que necesita de ti (sin sesión, en pausa), con su acción.
+
+El servicio ya dice qué creó cada mensaje (`links` en `GET /messages`); lo que falte para pintar una tarjeta se pide a su ruta.
+
+### Lo que se mueve
+
+- **Entrada:** cada bloque nuevo sube 8 px y aparece en 180 ms. Los tuyos entran desde la caja de escribir.
+- **Nomos escribiendo:** una burbuja con el nombre y el color del agente, tres puntos que laten y debajo, en `faint`, lo que hace en ese momento («leyendo tu mensaje», «escribiendo Tetris.cs»). Se convierte en la respuesta sin saltar.
+- **Cambios de estado:** el punto cambia de color con un fundido de 180 ms y un latido; las marcas del mensaje se dibujan; un contador que cambia cuenta hasta su valor.
+- **Trabajando ahora:** bajo la fila de estado, una franja con los agentes en marcha, su punto latiendo y lo que hacen. Sin nadie trabajando, no existe.
+- **Pasar el ratón:** la tarjeta sube a `s2`, el borde pasa a `line2` y aparece a la derecha una flecha que dice que lleva a algún sitio.
+- **Reacción:** entra con un pequeño rebote de 120 ms.
+- **Cargar:** las filas fantasma tienen un brillo que las recorre.
+- Nada de esto mueve lo que ya estabas leyendo: lo nuevo entra abajo.
+
+### Cómo se navega
+
+- Abre siempre en lo último. Si estás leyendo arriba y llega algo, no te arrastra: sale una pastilla «2 nuevos ↓» que te baja al pulsarla.
+- Separadores de día («Hoy», «Ayer») y la hora de cada mensaje al pasar el ratón.
+- Todo lo que nombra algo (una tarea, un objeto de la escena, un archivo) es pulsable y lleva allí.
+- Con la conversación vacía, tres sugerencias pulsables según lo que haya («Baja la cámara 40 cm», «¿Qué estás haciendo?», «Enséñame lo último») que rellenan la caja.
+
+### La caja de escribir
+
+- Crece hasta 5 líneas. Debajo, los chips de lo seleccionado en la escena, que cambian en vivo y se pueden quitar.
+- El botón de enviar se enciende (pasa a `fg`) cuando hay texto, y mientras envía se convierte en el reloj.
+- `/` abre una lista corta de órdenes: parar, seguir, estado, recargar.
