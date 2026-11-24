@@ -161,6 +161,34 @@ namespace Nomos.Live.Tests
             CollectionAssert.Contains(r.ALaPapelera, ruta);
         }
 
+        [UnityTest]
+        public IEnumerator Un_paso_que_cambia_la_escena_deja_dos_capturas()
+        {
+            var camara = new GameObject("Main Camera", typeof(Camera)) { tag = "MainCamera" };
+            camara.transform.position = new Vector3(0, 1, -5);
+            var cubo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            yield return Fotogramas(2);
+            string Archivo(string ruta) => Path.Combine(Path.GetDirectoryName(Application.dataPath), ruta);
+
+            NomosPaso.Begin("r", "muevo el cubo", "pruebacap1");
+            Undo.RecordObject(cubo.transform, "mover");
+            cubo.transform.position = new Vector3(1, 0, 0);
+            NomosPaso.End();
+            yield return Fotogramas(6);
+            var c = NomosPaso.UltimasCapturas;
+            Assert.IsNotNull(c, "un paso que cambia la escena deja capturas");
+            Assert.AreEqual(NomosCapturaPaso.Carpeta + "/pruebacap1-antes.png", Json.Str(c, "antes"));
+            Assert.AreEqual(NomosCapturaPaso.Carpeta + "/pruebacap1-despues.png", Json.Str(c, "despues"));
+            Assert.IsTrue(File.Exists(Archivo(Json.Str(c, "antes"))) && File.Exists(Archivo(Json.Str(c, "despues"))));
+            foreach (var k in new[] { "antes", "despues" }) File.Delete(Archivo(Json.Str(c, k)));
+
+            NomosPaso.Begin("r", "no hago nada", "pruebacap2");
+            NomosPaso.End();
+            yield return Fotogramas(6);
+            Assert.IsNull(NomosPaso.UltimasCapturas);
+            Assert.IsFalse(File.Exists(Archivo(NomosCapturaPaso.Carpeta + "/pruebacap2-antes.png")));
+        }
+
         static NomosDeshacer.PasoHecho Hecho(string id, string texto) =>
             new NomosDeshacer.PasoHecho { Id = id, Texto = texto, ArchivosCreados = new List<string>() };
     }

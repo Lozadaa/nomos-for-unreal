@@ -57,12 +57,29 @@ namespace Nomos.Live
             { "archivos", new Dictionary<string, object> { { "creados", new List<object>() }, { "borrados", new List<object>() } } },
         };
 
+        // las capturas del paso (NomosCapturaPaso): «antes» al abrir, «despues» al soltar si cambió la escena
+        static string pasoId, capturaAntes;
+        const string KCapturas = "Nomos.UltimasCapturas";
+        static Dictionary<string, object> capturas;
+        static bool capturasLeidas;
+
+        /// <summary>{antes, despues} con rutas relativas al proyecto, o null si el último paso no cambió la escena o no había cámara.</summary>
+        public static Dictionary<string, object> UltimasCapturas
+        {
+            get
+            {
+                if (!capturasLeidas) { capturas = Json.Obj(Json.Parse(SessionState.GetString(KCapturas, "null"))); capturasLeidas = true; }
+                return capturas;
+            }
+            private set { capturas = value; capturasLeidas = true; SessionState.SetString(KCapturas, value == null ? "null" : Json.Write(value)); }
+        }
+
         /// <summary>El nombre del grupo de Undo de un paso: lo busca NomosDeshacer en la pila.</summary>
         public static string NombreGrupo(string texto) => "Nomos · " + Recortar(texto, MaxTexto);
 
         static string RutaSinBarra(GameObject go) => Ruta(go).TrimStart('/');
 
-        public static void Begin(string runId, string texto)
+        public static void Begin(string runId, string texto, string pasoId = null)
         {
             if (abierto) Undo.CollapseUndoOperations(grupo);
             if (abierto || cerrando > 0) { abierto = false; Soltar(); }
@@ -74,6 +91,8 @@ namespace Nomos.Live
             creados.Clear(); modificados.Clear(); borrados.Clear(); rutasAlEmpezar.Clear();
             archivosCreados.Clear(); archivosBorrados.Clear(); archivosAlEmpezar.Clear();
             archivosAlEmpezar.UnionWith(AssetDatabase.GetAllAssetPaths().Where(EsDelJuego));
+            NomosPaso.pasoId = pasoId;
+            capturaAntes = pasoId != null ? NomosCapturaPaso.Tomar(pasoId, "antes") : null;
             // las rutas de antes: un objeto borrado ya no se puede preguntar dónde estaba
             foreach (var raiz in SceneManager.GetActiveScene().GetRootGameObjects())
                 foreach (var t in raiz.GetComponentsInChildren<Transform>(true))
@@ -113,6 +132,11 @@ namespace Nomos.Live
         {
             Enviar();
             UltimosCambios = Resumen();
+            bool cambioLaEscena = new[] { "creados", "modificados", "borrados" }.Any(k => Json.Lista(Json.De(UltimosCambios, k)).Count > 0);
+            string despues = capturaAntes != null && cambioLaEscena ? NomosCapturaPaso.Tomar(pasoId, "despues") : null;
+            if (despues == null) NomosCapturaPaso.Borrar(capturaAntes);
+            UltimasCapturas = despues == null ? null : new Dictionary<string, object> { { "antes", capturaAntes }, { "despues", despues } };
+            capturaAntes = null;
             cerrando = 0;
             ObjectChangeEvents.changesPublished -= Cambios;
             EditorApplication.update -= Tick;

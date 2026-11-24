@@ -351,11 +351,11 @@ namespace Nomos.Live
             var hechos = actividad.Where(a => Json.Str(a, "tipo") == "paso" && Json.Str(a, "estado") == "hecho").ToList();
             var sinDeshacer = hechos.Where(a => !Json.Bool(a, "deshecho")).ToList();
             bool todoDeshecho = hechos.Count > 0 && sinDeshacer.Count == 0;
-            fila.Add(todoDeshecho ? NomosUI.Icono("undo-2", "i-faint") : IconoEstado(Json.Str(ultima, "estado")));
+            fila.Add(todoDeshecho ? NomosUI.Icono("undo-2", "i-faint", "i-deshecho") : IconoDe(ultima));
             var texto = NomosUI.Texto(todoDeshecho ? Deshecho(messageId, hechos.Count) : TextoActividad(ultima), "apoyo", "corta", "sep-8");
             texto.AddToClassList("crece");
             fila.Add(texto);
-            fila.tooltip = NomosUI.Hora(Json.Str(ultima, "at"));
+            fila.tooltip = NomosUI.Hora(Json.Str(ultima, "at")) + ErroresDePrueba(ultima, 10);
             if (actividad.Count > 1)
             {
                 bool abierto = historialAbierto.Contains(messageId);
@@ -374,6 +374,32 @@ namespace Nomos.Live
             }
             else { BotonDeshacer(fila, texto, messageId, actividad, sinDeshacer); caja.Add(fila); }
             return caja;
+        }
+
+        // ---------------- antes y después de un paso (capturas) ----------------
+
+        readonly HashSet<string> comparacionAbierta = new HashSet<string>();
+
+        /// <summary>Un paso con `capturas`: botón `images` a la derecha que despliega debajo su antes y después (y lo pliega).</summary>
+        void BotonCapturas(VisualElement paso, VisualElement fila, object a)
+        {
+            var capturas = Json.De(a, "capturas");
+            if (capturas == null) return;
+            string clave = Json.Str(a, "id", Json.Str(a, "at"));
+            VisualElement abierta = null;
+            void Pintar()
+            {
+                abierta?.RemoveFromHierarchy();
+                abierta = null;
+                if (!comparacionAbierta.Contains(clave)) return;
+                abierta = BloqueComparacion.Caja(Json.Str(capturas, "antes"), Json.Str(capturas, "despues"));
+                abierta.AddToClassList("comparacion-paso");
+                paso.Add(abierta);
+            }
+            var ver = NomosUI.BotonIcono("images", null, () => { if (!comparacionAbierta.Remove(clave)) comparacionAbierta.Add(clave); Pintar(); }, "texto", "boton-capturas");
+            ver.tooltip = "Ver antes y después";
+            fila.Add(ver);
+            Pintar();
         }
 
         // ---------------- deshacer un pedido entero (NomosDeshacer) ----------------
@@ -415,7 +441,7 @@ namespace Nomos.Live
                 (Action<NomosServicio.Respuesta>)(_ => Refrescar()));
         }
 
-        static VisualElement Paso(object a)
+        VisualElement Paso(object a)
         {
             var paso = NomosUI.Caja("paso-historial");
             var fila = NomosUI.Fila();
@@ -423,7 +449,7 @@ namespace Nomos.Live
             {
                 // deshecho por la persona: faint, tachado y con el icono de deshacer
                 paso.AddToClassList("deshecho");
-                fila.Add(NomosUI.Icono("undo-2", "i-faint"));
+                fila.Add(NomosUI.Icono("undo-2", "i-faint", "i-deshecho"));
                 var tachado = NomosUI.Texto("<s><noparse>" + TextoActividad(a) + "</noparse></s>", "apoyo", "sep-8");
                 tachado.enableRichText = true;
                 fila.Add(tachado);
@@ -431,10 +457,15 @@ namespace Nomos.Live
                 paso.Add(fila);
                 return paso;
             }
-            fila.Add(IconoEstado(Json.Str(a, "estado")));
-            fila.Add(NomosUI.Texto(TextoActividad(a), "apoyo", "sep-8"));
-            paso.tooltip = NomosUI.Hora(Json.Str(a, "at")) + (Json.Num(a, "ms") > 0 ? $" · {Json.Num(a, "ms") / 1000:0.#} s" : "");
+            fila.Add(IconoDe(a));
+            fila.Add(NomosUI.Texto(TextoActividad(a), "apoyo", "sep-8", "crece"));
+            BotonCapturas(paso, fila, a);
+            paso.tooltip = NomosUI.Hora(Json.Str(a, "at")) + (Json.Num(a, "ms") > 0 ? $" · {Json.Num(a, "ms") / 1000:0.#} s" : "") + ErroresDePrueba(a, 10);
             paso.Add(fila);
+            // los errores de una prueba, como mucho 3 y «y N más»
+            var errores = Json.Lista(Json.De(a, "errores")).Select(x => x?.ToString()).ToList();
+            foreach (var e in errores.Take(3)) paso.Add(NomosUI.Texto(e, "t-detalle", "error-prueba"));
+            if (errores.Count > 3) paso.Add(NomosUI.Texto($"y {errores.Count - 3} más", "t-detalle", "error-prueba"));
             var cambios = Json.De(a, "cambios");
             var creados = Json.Lista(Json.De(cambios, "creados")).Select(x => x?.ToString()).Where(x => !string.IsNullOrEmpty(x)).ToList();
             if (creados.Count > 0)
@@ -465,10 +496,42 @@ namespace Nomos.Live
         public static string TextoActividad(object a)
         {
             string texto = Json.Str(a, "texto"), error = Json.Str(a, "error", null);
+            if (Json.Bool(a, "prueba") && Json.Str(a, "estado") == "hecho") return TextoPrueba(a);
             if (Json.Str(a, "estado") != "error" || error == null) return texto;
             string llano = error == "editor_cerrado" ? "Unity estaba cerrado" : error == "sin_respuesta" ? "no respondió en 10 minutos"
                 : error == "paso_repetido" ? "ya estaba hecho" : error.Split('\n')[0];
             return $"{texto}: {llano}";
+        }
+
+        // ---------------- una prueba (nomos unity probar) ----------------
+
+        /// <summary>«Probé el juego 5 s: sin errores», «…: 2 errores» o «…: falta Tablero».</summary>
+        public static string TextoPrueba(object a)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(Json.Str(a, "texto"), @"(\d+) s");
+            string base_ = m.Success ? $"Probé el juego {m.Groups[1].Value} s" : "Probé el juego";
+            int errores = Json.Lista(Json.De(a, "errores")).Count;
+            var faltan = (Json.Obj(Json.De(a, "objetos")) ?? new Dictionary<string, object>()).Where(o => !(o.Value is bool b && b)).Select(o => o.Key.Split('/').Last()).ToList();
+            if (errores > 0) return $"{base_}: {errores} error{(errores == 1 ? "" : "es")}";
+            if (faltan.Count > 0) return $"{base_}: falta {string.Join(", ", faltan.Take(3))}";
+            return $"{base_}: sin errores";
+        }
+
+        /// <summary>Los errores de una prueba para el tooltip, uno por línea.</summary>
+        static string ErroresDePrueba(object a, int max)
+        {
+            var errores = Json.Lista(Json.De(a, "errores")).Select(x => x?.ToString()).ToList();
+            return errores.Count == 0 ? "" : "\n" + string.Join("\n", errores.Take(max)) + (errores.Count > max ? $"\ny {errores.Count - max} más" : "");
+        }
+
+        /// <summary>Una prueba: play mientras corre; al acabar circle-check, o triangle-alert en attn si encontró errores o faltan objetos.</summary>
+        static VisualElement IconoDe(object a)
+        {
+            if (!Json.Bool(a, "prueba")) return IconoEstado(Json.Str(a, "estado"));
+            string estado = Json.Str(a, "estado");
+            if (estado == "ahora") return NomosUI.Icono("play", "i-run");
+            if (estado == "error") return NomosUI.Icono("circle-x", "i-bad");
+            return Json.Bool(a, "ok") ? NomosUI.Icono("circle-check", "i-ok") : NomosUI.Icono("triangle-alert", "i-attn");
         }
 
         /// <summary>loader-circle girando mientras está «ahora»; circle-check en ok al terminar; circle-x en bad si falló.</summary>

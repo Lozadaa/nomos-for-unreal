@@ -30,7 +30,7 @@ namespace Nomos.Live.Tests
             int i = Array.IndexOf(args, "-capturas");
             carpeta = i >= 0 && i + 1 < args.Length ? args[i + 1] : Path.Combine(Path.GetTempPath(), "nomos-capturas");
             Directory.CreateDirectory(carpeta);
-            pasos = Array.IndexOf(args, "-deshacer") >= 0 ? GuionDeshacer() : Array.IndexOf(args, "-vivo3") >= 0 ? GuionVivo3() : Array.IndexOf(args, "-vivo2") >= 0 ? GuionVivo2() : Array.IndexOf(args, "-conversacion") >= 0 ? GuionConversacion() : Guion();
+            pasos = Array.IndexOf(args, "-comparacion") >= 0 ? GuionComparacion() : Array.IndexOf(args, "-deshacer") >= 0 ? GuionDeshacer() : Array.IndexOf(args, "-vivo3") >= 0 ? GuionVivo3() : Array.IndexOf(args, "-vivo2") >= 0 ? GuionVivo2() : Array.IndexOf(args, "-conversacion") >= 0 ? GuionConversacion() : Guion();
             EditorApplication.update += Avanzar;
         }
 
@@ -570,6 +570,9 @@ namespace Nomos.Live.Tests
                         ("cambios", fila.Query<Button>().ToList().FirstOrDefault(b => b.name != "deshacer")), ("deshacer", fila.Q<Button>("deshacer")) };
                     var centros = piezas.Select(p => (p.Item1, y: p.Item2 == null ? float.NaN : p.Item2.worldBound.center.y)).ToList();
                     float max = centros.Max(c => c.y), min = centros.Min(c => c.y);
+                    var lbl = fila.Q<Label>();
+                    float cabe = lbl.MeasureTextSize(lbl.text, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x;
+                    Debug.Log($"RECORTE {t} texto={lbl.worldBound.width:0.#} necesita={cabe:0.#} " + (lbl.worldBound.width + 0.5f >= cabe ? "ENTERO" : "CORTADO"));
                     Debug.Log($"ALINEACION {t} " + string.Join(" ", centros.Select(c => $"{c.Item1}={c.y:0.##}")) + $" diferencia={max - min:0.##} " + (max - min <= 1f ? "OK" : "MAL"));
                 }
                 else Debug.Log($"ALINEACION {t} sin línea viva");
@@ -577,9 +580,118 @@ namespace Nomos.Live.Tests
                 Servir("/messages", DeshacerHilo.Replace("DESHECHO", "true"));
                 w.Refrescar(); yield return 1f; w.Refrescar(); yield return 1.5f;
                 var ver = w.conversacion.Raiz.Query<Button>().ToList().LastOrDefault(b => b.Q<Label>()?.text?.EndsWith("cambios") == true);
+                if (ver != null && w.conversacion.Raiz.Q(className: "historial") == null) { using (var e = NavigationSubmitEvent.GetPooled()) { e.target = ver; ver.SendEvent(e); } }
+                yield return 0.8f;
+                var filas = w.conversacion.Raiz.Query(className: "linea-viva").ToList().Concat(w.conversacion.Raiz.Query(className: "paso-historial").ToList().Select(x => x.Q(className: "fila"))).ToList();
+                foreach (var f in filas)
+                {
+                    var ic = f.Q(className: "icono"); var tx = f.Q<Label>();
+                    float d = Mathf.Abs(ic.worldBound.center.y - tx.worldBound.center.y);
+                    Debug.Log($"ALINEACION deshecho {t} icono={ic.worldBound.width:0.#}px «{tx.text}» diferencia={d:0.##} " + (d <= 1f ? "OK" : "MAL"));
+                }
+                Capturar(w, $"deshacer/deshecho-{t}");
+            }
+            w.Close();
+        }
+
+        // ---------------- comparacion: antes y después con dos renders de verdad de una escena de prueba ----------------
+        const string ComparacionHilo = @"[
+ {""id"":""m1"",""text"":""Pon un cubo rojo delante de la cámara"",""createdAt"":""{D9}"",""state"":""respondido"",""from"":null,""links"":[],""avisos"":[],
+  ""replies"":[{""text"":""Hecho: el cubo rojo está delante de la cámara."",""at"":""{D7}"",""bloques"":[
+   {""tipo"":""comparacion"",""id"":""c1"",""titulo"":""El cubo, delante de la cámara"",""antes"":{""ruta"":""Library/NomosVivo/capturas/muestra-antes.png""},""despues"":{""ruta"":""Library/NomosVivo/capturas/muestra-despues.png"",""pie"":""Más cerca y más grande""}}]}],
+  ""actividad"":[{""at"":""{D8}"",""tipo"":""paso"",""id"":""p1"",""deshecho"":false,""texto"":""Pongo el cubo delante de la cámara"",""estado"":""hecho"",""ms"":2100,
+   ""cambios"":{""creados"":[],""modificados"":[""Cubo rojo""],""borrados"":[]},""capturas"":{""antes"":""Library/NomosVivo/capturas/muestra-antes.png"",""despues"":""Library/NomosVivo/capturas/muestra-despues.png""}},
+   {""at"":""{D7}"",""tipo"":""paso"",""id"":""p2"",""deshecho"":false,""texto"":""Le pongo el material rojo"",""estado"":""hecho"",""ms"":800,""cambios"":{""creados"":[],""modificados"":[""Cubo rojo""],""borrados"":[]}}]}]";
+
+        /// <summary>
+        /// Una escena de prueba renderizada dos veces con NomosCapturaPaso (el cubo lejos y luego cerca): son las muestras de
+        /// Tests/Editor/Datos (salen también en «comparacion/»). Mide la caja (16:9) y el botón del historial («COMPARACION …»).
+        /// </summary>
+        static IEnumerator GuionComparacion()
+        {
+            var raiz = Path.Combine(Path.GetTempPath(), "nomos-capturas-raiz");
+            if (Directory.Exists(raiz)) Directory.Delete(raiz, true);
+            Directory.CreateDirectory(Path.Combine(raiz, "Tools", "Nomos"));
+            Directory.CreateDirectory(Path.Combine(raiz, ".nomos"));
+            Directory.CreateDirectory(Path.Combine(carpeta, "comparacion"));
+
+            // la escena de muestra: suelo, luz, cámara y un cubo rojo que se acerca
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var camara = new GameObject("Main Camera", typeof(Camera)) { tag = "MainCamera" }.GetComponent<Camera>();
+            camara.clearFlags = CameraClearFlags.SolidColor;
+            camara.backgroundColor = new Color(0.07f, 0.08f, 0.1f);
+            camara.transform.position = new Vector3(0, 2.2f, -6);
+            camara.transform.rotation = Quaternion.Euler(16, 0, 0);
+            var luz = new GameObject("Luz", typeof(Light)).GetComponent<Light>();
+            luz.type = LightType.Directional;
+            luz.intensity = 1.3f;
+            luz.transform.rotation = Quaternion.Euler(45, -35, 0);
+            var suelo = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            suelo.transform.localScale = new Vector3(3, 1, 3);
+            suelo.GetComponent<Renderer>().sharedMaterial = new Material(Shader.Find("Standard")) { color = new Color(0.1f, 0.11f, 0.13f) };
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.18f, 0.19f, 0.24f);
+            var poste = GameObject.CreatePrimitive(PrimitiveType.Cylinder);   // una referencia que no se mueve
+            poste.transform.position = new Vector3(-2.2f, 1, 1.5f);
+            poste.GetComponent<Renderer>().sharedMaterial = new Material(Shader.Find("Standard")) { color = new Color(0.55f, 0.57f, 0.62f) };
+            var cubo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            cubo.name = "Cubo rojo";
+            cubo.GetComponent<Renderer>().sharedMaterial = new Material(Shader.Find("Standard")) { color = new Color(0.85f, 0.16f, 0.14f) };
+            cubo.transform.position = new Vector3(-0.8f, 0.5f, 4);
+            cubo.transform.rotation = Quaternion.Euler(0, 25, 0);
+            yield return 0.5f;
+            string antes = NomosCapturaPaso.Tomar("muestra", "antes");
+            cubo.transform.position = new Vector3(1.3f, 0.75f, -1f);
+            cubo.transform.localScale = Vector3.one * 1.5f;
+            yield return 0.5f;
+            string despues = NomosCapturaPaso.Tomar("muestra", "despues");
+            string proyecto = Path.GetDirectoryName(Application.dataPath);
+            Directory.CreateDirectory(Path.Combine(raiz, "Library", "NomosVivo", "capturas"));
+            foreach (var (ruta, nombre) in new[] { (antes, "muestra-antes.png"), (despues, "muestra-despues.png") })
+            {
+                File.Copy(Path.Combine(proyecto, ruta), Path.Combine(raiz, "Library", "NomosVivo", "capturas", nombre), true);
+                File.Copy(Path.Combine(proyecto, ruta), Path.Combine(carpeta, "comparacion", nombre), true);
+            }
+
+            falso = new ServicioFalso();
+            falso.Retrasos["/vivo/toques"] = 20000;
+            Normal();
+            Servir("/status", "{\"paused\":false,\"teEsperan\":{\"total\":0,\"decisiones\":0,\"aprobaciones\":0,\"preguntas\":0}}");
+            Servir("/vivo/agentes", Vivo2Agentes);
+            Servir("/tasks", "[]");
+            Servir("/messages", ComparacionHilo);
+            File.WriteAllText(Path.Combine(raiz, ".nomos", "service.json"), $"{{\"pid\":1,\"port\":{falso.Puerto},\"token\":\"t\",\"startedAt\":\"x\"}}");
+            NomosServicio.RaizPruebas = raiz;
+            NomosServicio.FijarParaCapturas(NomosEstado.Listo);
+            var w = NomosVentana.Abrir();
+            w.Mostrar(0);
+            foreach (var tam in Tamanos())
+            {
+                string t = $"{tam.x}x{tam.y}";
+                w.position = new Rect(80, 80, tam.x, tam.y);
+                w.Refrescar(); yield return 1f; w.Refrescar(); yield return 1.5f;
+                var caja = w.conversacion.Raiz.Q(className: "comparacion-caja");
+                if (caja != null) Debug.Log($"COMPARACION {t} caja={caja.worldBound.width:0.#}x{caja.worldBound.height:0.#} proporcion={caja.worldBound.height / Mathf.Max(1, caja.worldBound.width):0.###} (16:9 = 0,5625)");
+                else Debug.Log($"COMPARACION {t} sin caja");
+                Capturar(w, $"comparacion/bloque-{t}");
+                var ver = w.conversacion.Raiz.Query<Button>().ToList().LastOrDefault(b => b.Q<Label>()?.text?.EndsWith("cambios") == true);
                 if (ver != null) { using (var e = NavigationSubmitEvent.GetPooled()) { e.target = ver; ver.SendEvent(e); } }
                 yield return 0.8f;
-                Capturar(w, $"deshacer/deshecho-{t}");
+                var imagenes = w.conversacion.Raiz.Q<Button>(className: "boton-capturas");
+                if (imagenes != null)
+                {
+                    float d = Mathf.Abs(imagenes.worldBound.center.y - imagenes.parent.Q<Label>().worldBound.center.y);
+                    Debug.Log($"ALINEACION historial {t} images/texto diferencia={d:0.##} " + (d <= 1f ? "OK" : "MAL"));
+                    using (var e = NavigationSubmitEvent.GetPooled()) { e.target = imagenes; imagenes.SendEvent(e); }
+                }
+                else Debug.Log($"ALINEACION historial {t} sin botón images");
+                yield return 0.8f;
+                w.conversacion.Raiz.Q<ScrollView>().scrollOffset = new Vector2(0, float.MaxValue);
+                yield return 0.8f;
+                Capturar(w, $"comparacion/historial-{t}");
+                ver = w.conversacion.Raiz.Query<Button>().ToList().LastOrDefault(b => b.Q<Label>()?.text?.EndsWith("cambios") == true);
+                if (ver != null) { using (var e = NavigationSubmitEvent.GetPooled()) { e.target = ver; ver.SendEvent(e); } }
+                yield return 0.5f;
             }
             w.Close();
         }

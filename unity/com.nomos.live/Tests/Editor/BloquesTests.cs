@@ -24,7 +24,8 @@ namespace Nomos.Live.Tests
  {""tipo"":""decision"",""id"":""b9"",""decisionId"":""d1""},
  {""tipo"":""aprobacion"",""id"":""b10"",""approvalId"":""a1""},
  {""tipo"":""aviso"",""id"":""b11"",""nivel"":""atencion"",""texto"":""Nomos está en pausa"",""accion"":{""etiqueta"":""Seguir"",""orden"":""seguir""}},
- {""tipo"":""prueba"",""id"":""b12"",""titulo"":""Tetris 3D listo"",""objetivo"":""Que las piezas caigan y giren"",""rutaObjeto"":""Caja""}]";
+ {""tipo"":""prueba"",""id"":""b12"",""titulo"":""Tetris 3D listo"",""objetivo"":""Que las piezas caigan y giren"",""rutaObjeto"":""Caja""},
+ {""tipo"":""comparacion"",""id"":""b13"",""titulo"":""La cámara"",""antes"":{""ruta"":""no/antes.png""},""despues"":{""ruta"":""no/despues.png"",""pie"":""Más baja""}}]";
 
         ContextoBloque ctx;
 
@@ -38,6 +39,27 @@ namespace Nomos.Live.Tests
             espera.PintarDecisiones(@"[{""id"":""d1"",""taskId"":""t1"",""reason"":""¿Color?"",""options"":[{""id"":""a"",""label"":""A"",""recommended"":true},{""id"":""b"",""label"":""B""}]}]");
             espera.PintarAprobaciones(@"{""pending"":1,""items"":[{""id"":""a1"",""state"":""pending"",""type"":""task"",""title"":""Luz""}]}");
             ctx = new ContextoBloque { MessageId = "m1" };
+        }
+
+        [Test]
+        public void Comparacion_ConSusImagenesTieneDivisorYSinEllasLoDice()
+        {
+            var dir = System.IO.Path.Combine(NomosServicio.Raiz, "Library", "NomosPruebasComparacion");
+            System.IO.Directory.CreateDirectory(dir);
+            try
+            {
+                var tex = new Texture2D(16, 9);
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, "a.png"), tex.EncodeToPNG());
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, "b.png"), tex.EncodeToPNG());
+                Object.DestroyImmediate(tex);
+                var con = NomosBloques.Dibujar(ctx, Json.Parse(@"{""tipo"":""comparacion"",""id"":""c"",""antes"":{""ruta"":""Library/NomosPruebasComparacion/a.png""},""despues"":{""ruta"":""Library/NomosPruebasComparacion/b.png""}}"));
+                Assert.IsNotNull(con.Q(className: "comparacion-divisor"));
+                Assert.AreEqual(2, con.Query<Image>().ToList().Count);
+                CollectionAssert.IsSupersetOf(con.Query<Label>().ToList().Select(l => l.text).ToList(), new[] { "Antes", "Después" });
+            }
+            finally { System.IO.Directory.Delete(dir, true); }
+            var sin = NomosBloques.Dibujar(ctx, Json.Parse(@"{""tipo"":""comparacion"",""id"":""c"",""antes"":{""ruta"":""no/a.png""},""despues"":{""ruta"":""no/b.png""}}"));
+            Assert.IsTrue(sin.Query<Label>().ToList().Any(l => l.text == BloqueComparacion.SinCaptura));
         }
 
         [Test]
