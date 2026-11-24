@@ -36,6 +36,7 @@ import { pedidoCli } from './pedidos.ts';
 import { preguntarOperacion } from './operacion.ts';
 import { galeriaCli } from './cli-galeria.ts';
 import { tallerCli } from './cli-taller.ts';
+import { reglaCli } from './reglas.ts';
 
 function openBrowser(url: string) {
   const [command, args] = process.platform === "win32" ? ["cmd", ["/c", "start", "", url]]
@@ -60,7 +61,7 @@ async function main() {
   const argv = await withData(process.argv.slice(2));
   if (await nuevoCli(argv) || skillsCli(argv) || embedCli(argv) || buildCli(argv) || await cleanCli(argv) || await autostartCli(argv) || await directorCli(argv) || await assetCli(argv) || await fastvfxCli(argv)
     || await equipoCli(argv, dir => openDb(dbFile(dir))) || await teamCli(argv, dir => openDb(dbFile(dir))) || await ueCli(argv) || await unityCli(argv) || await metricasCli(argv) || await sonidoCli(argv) || await imagenCli(argv) || pedidoCli(argv)
-    || await galeriaCli(argv) || await tallerCli(argv) || await tableroCli(argv)) return;
+    || await galeriaCli(argv) || await tallerCli(argv) || await tableroCli(argv) || await reglaCli(argv)) return;
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
     data: { type: "string", default: ".nomos" }, port: { type: "string", default: "8780" },
     force: { type: "boolean", default: false }, session: { type: "string" }, types: { type: "string" }, "no-open": { type: "boolean", default: false },

@@ -35,3 +35,10 @@ el mensaje te despierta otra vez.
 
 Ninguna sesión espera a que la persona abra el editor, a que mire el cursor ni a que conteste: haz el paso,
 responde y termina. El servicio y el plugin esperan por ti, sin gastar tokens; el siguiente mensaje te lanza.
+
+## Correcciones que se repiten
+
+Si el mensaje corrige cómo quedó algo (no es un pedido nuevo), anótalo: si se parece a una de «Correcciones anotadas» del
+brief, `nomos regla anotar --id <id> --cita "…"`; si no, `nomos regla anotar "<regla en una frase, general, sin nombrar
+este objeto>" --cita "…"`. No preguntes tú si la guarda: lo hace Nomos solo a la segunda. Las que la persona guarda
+salen en «Reglas de esta persona» y en `docs/nomos-reglas.md`: síguelas siempre.

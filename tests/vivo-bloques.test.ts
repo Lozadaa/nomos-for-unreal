@@ -10,6 +10,7 @@ import { createTask } from '../service/src/repo/tasks.ts';
 import { openDecision } from '../service/src/repo/decisions.ts';
 import { TIPOS, validarBloques } from '../service/src/vivo/bloques.ts';
 import { directorTick, ESPERA_PERSONA_MS, renderDirectorBrief } from '../service/src/director.ts';
+import { anotarCorreccion } from '../service/src/reglas.ts';
 import { removeDir } from './remove-dir.ts';
 import { fixture, requestJson } from './helpers.ts';
 
@@ -23,7 +24,7 @@ function base(t: any) {
   return {db, dataDir};
 }
 
-const ejemplos = (ids: {taskId: string; decisionId: string; approvalId: string}) => ({
+const ejemplos = (ids: {taskId: string; decisionId: string; approvalId: string; reglaId?: string}) => ({
   texto: {md: '**Hecho**: la cámara baja 40 cm.'},
   tarea: {taskId: ids.taskId},
   pregunta: {pregunta: '¿Cómo se ve el tablero?', opciones: [{id: 'frente', etiqueta: 'De frente', recomendada: true}, {id: 'cenital', etiqueta: 'Desde arriba'}]},
@@ -36,6 +37,7 @@ const ejemplos = (ids: {taskId: string; decisionId: string; approvalId: string})
   aprobacion: {approvalId: ids.approvalId},
   aviso: {nivel: 'atencion', texto: 'Nomos está en pausa', accion: {etiqueta: 'Seguir', orden: 'seguir'}},
   prueba: {titulo: 'Probar el tetris', objetivo: 'Haz una línea', rutaObjeto: '/Tetris3D'},
+  regla: {reglaId: ids.reglaId},
 });
 
 function datos(db: any) {
@@ -43,7 +45,8 @@ function datos(db: any) {
   const decision = openDecision(db, {taskId: task.id, reason: '¿Cámara?', evidence: [], options: [{id: 'a', label: 'A', description: 'a'}, {id: 'b', label: 'B', description: 'b'}]});
   const approvalId = 'ap-1', ahora = new Date().toISOString();
   db.prepare("insert into approvals(id,task_id,state,focus,created_at,updated_at) values (?,?,'pending','[]',?,?)").run(approvalId, task.id, ahora, ahora);
-  return {taskId: task.id, decisionId: decision.id, approvalId};
+  const reglaId = anotarCorreccion(db, undefined, {texto: 'Textos del pie, pequeños', cita: 'más pequeño'}).id;
+  return {taskId: task.id, decisionId: decision.id, approvalId, reglaId};
 }
 
 test('bloques: cada tipo del catálogo con su ejemplo es válido', t => {

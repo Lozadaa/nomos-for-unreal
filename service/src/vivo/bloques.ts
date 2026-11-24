@@ -4,7 +4,7 @@ import type { DatabaseSync } from 'node:sqlite';
  * Componentes en las respuestas de Nomos (docs/vivo-componentes.md): una respuesta es `text` y, si hace falta, de 1 a 6
  * bloques de un catálogo cerrado que valida el servicio. La IA elige entre lo que existe; no inventa componentes.
  */
-export const TIPOS = ['texto', 'tarea', 'pregunta', 'opciones', 'pasos', 'objeto', 'imagen', 'codigo', 'decision', 'aprobacion', 'aviso', 'prueba'] as const;
+export const TIPOS = ['texto', 'tarea', 'pregunta', 'opciones', 'pasos', 'objeto', 'imagen', 'codigo', 'decision', 'aprobacion', 'aviso', 'prueba', 'regla'] as const;
 export type TipoBloque = typeof TIPOS[number];
 export type Bloque = {tipo: TipoBloque; id: string; [campo: string]: unknown};
 export const MAX_BLOQUES = 6;
@@ -84,6 +84,8 @@ export function validarBloques(db: DatabaseSync, bloques: unknown): Bloque[] {
           if (!a || !texto(a.etiqueta) || !ORDENES.includes(String(a.orden))) mal(cual, `«accion» necesita «etiqueta» y «orden» (${ORDENES.join(', ')})`);
         }
         break;
+      // lo publica Nomos solo (reglas.ts) a la segunda corrección de lo mismo
+      case 'regla': if (!existe(db, 'reglas', b.reglaId)) mal(cual, `la regla «${String(b.reglaId)}» no existe`); break;
     }
     return b;
   });
@@ -97,6 +99,13 @@ export function pasosAlDia(db: DatabaseSync, b: Bloque): Bloque {
     const s = typeof p.taskId === 'string' ? estadoDe(p.taskId) : undefined;
     return !s ? p : {...p, estado: s === 'done' ? 'hecho' : ['pendiente', 'preparada'].includes(s) ? p.estado : 'ahora'};
   })};
+}
+
+/** `regla`: su texto, su estado y la cita más reciente al día (la persona contesta con POST /reglas/<id>). */
+export function reglaAlDia(db: DatabaseSync, b: Bloque): Bloque {
+  if (b.tipo !== 'regla') return b;
+  const r = db.prepare('select texto, estado, citas from reglas where id=?').get(String(b.reglaId));
+  return r ? {...b, texto: r.texto, estado: r.estado, cita: (JSON.parse(r.citas as string) as {cita: string}[]).at(-1)?.cita ?? ''} : b;
 }
 
 /** Qué se puede contestar desde el chat y cómo se lee lo elegido. */

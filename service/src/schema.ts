@@ -62,5 +62,9 @@ export function applySchema(db: DatabaseSync): void {
       type text not null, payload text not null, idempotency_key text not null unique,
       state text not null check(state in ('pending','running','done','failed')),
       attempts integer not null, error text, claimed_by text, started_at text, finished_at text);
+    create table if not exists reglas(
+      id text primary key, texto text not null,
+      estado text not null check(estado in ('anotada','propuesta','activa','rechazada')),
+      veces integer not null, citas text not null, created_at text not null, updated_at text not null);
   `);
 }

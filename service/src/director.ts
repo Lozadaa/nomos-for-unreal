@@ -20,6 +20,7 @@ import { listarPedidos } from './pedidos.ts';
 import { requiredTypes } from './watcher-cursors.ts';
 import { appendEvent, status, type EventRow } from './store.ts';
 import { motorDe } from './motor.ts';
+import { correccionesAnotadas, reglasActivas } from './reglas.ts';
 
 /** Hito 27: lo que despierta al director (SKILL.md paso 3, Decisiones y «Por aprobar», equipo y conflictos). */
 export const wakeTypes = [...new Set(['message.received', 'run.finished', 'worker.waiting', 'command.failed', 'review.finished', 'test.failed',
@@ -115,6 +116,9 @@ export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new
       const lista = ['creados', 'modificados', 'borrados'].flatMap(k => Array.isArray(c[k]) && c[k].length ? [`${k} ${c[k].slice(0, 3).join(', ')}`] : []);
       return `- ${String(r.at).slice(11, 16)} ${p.estado === 'hecho' ? 'hecho' : 'falló'}: ${cell(p.texto)}${lista.length ? ` · ${cell(lista.join('; '))}` : ''}`;
     })),
+    // que aprenda tus reglas solo (reglas.ts): las guardadas mandan; las anotadas, para reconocer «lo mismo» a la segunda
+    reglas: [...(r => r.length ? ['## Reglas de esta persona', '', ...r.map(x => `- ${cell(x.texto)}`), '', ''] : [])(reglasActivas(db)),
+      ...(c => c.length ? ['## Correcciones anotadas', '', ...more(c.map(x => `- ${x.id} · ${cell(x.texto)} · ${x.veces === 1 ? '1 vez' : `${x.veces} veces`}`), 5, ''), '', ''] : [])(correccionesAnotadas(db))].join('\n'),
     // Nomos en vivo: en Unity no hay workers de worktree; las tareas son directas (directa.ts) y las cierra el director
     motor: motorDe(dirname(resolve(dataDir))) === 'unity' ? [
       'Unity: no hay workers; las tareas las llevas tú y nacen en marcha. Haz el trabajo en `Assets/` y la escena con `nomos unity paso` (`references/vivo-unity.md`), en pasos chicos que se vean.',

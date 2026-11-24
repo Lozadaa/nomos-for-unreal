@@ -18,7 +18,7 @@ Un «Pedido manual» en Pendientes solo lo genera el usuario a mano: díselo una
 
 {{tareas}}
 
-{{ya}}## Pendientes del usuario
+{{ya}}{{reglas}}## Pendientes del usuario
 
 {{pendientes}}
 
@@ -27,6 +27,7 @@ Un «Pedido manual» en Pendientes solo lo genera el usuario a mano: díselo una
 Si el mensaje trae `[Unreal]`, la persona está en el editor: lo que cambie el nivel va con `nomos ue py --vivo`. Si trae `[Unity]`, lo que cambie la escena va con `nomos unity paso`.
 Al leer un mensaje puedes reaccionar con un emoji (`nomos reaccionar <id> 👀`) para que la persona sepa que lo viste; sigues debiéndole la respuesta cuando haga falta.
 Tu respuesta puede llevar componentes (una pregunta con opciones, la tarjeta de una tarea, un plan con marcas…): mira `references/componentes.md`.
+Si el mensaje corrige cómo quedó algo (no es un pedido nuevo), anótalo: si se parece a una de «Correcciones anotadas», `nomos regla anotar --id <id> --cita "…"`; si no, `nomos regla anotar "<regla en una frase, general, sin nombrar este objeto>" --cita "…"`. No preguntes tú si la guarda: lo hace Nomos solo a la segunda.
 {{motor}}
 
 {{mensajes}}

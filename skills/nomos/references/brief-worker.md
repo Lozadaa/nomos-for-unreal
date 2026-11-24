@@ -34,6 +34,7 @@ No tocar archivos fuera de este alcance. Si el alcance resulta insuficiente, pid
 - Los marcadores deben comenzar la línea; no los repitas como ejemplos de salida.
 - Antes de `NOMOS_DONE`: `git status --short` vacío y `revisar_acabado.py` sin fallos.
 - Si una trampa de Unreal te costó más de 5 min, añade una línea a `docs/aprendido.md` (la regla, no la historia; ≤ 160 caracteres). Ese archivo siempre está en tu alcance.
+- Si existe `docs/nomos-reglas.md`, léelo: son reglas de la persona y mandan sobre tu criterio.
 {{turn}}{{rapido}}
 ## Oficio visual
 

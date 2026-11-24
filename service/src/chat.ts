@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { appendEvent, createMessage, getMessage } from './store.ts';
-import { pasosAlDia, respuestaDeBloque, type Bloque } from './vivo/bloques.ts';
+import { pasosAlDia, reglaAlDia, respuestaDeBloque, type Bloque } from './vivo/bloques.ts';
 import { actividad, type Actividad } from './vivo/pasos.ts';
 
 /** Chat en vivo (hito 10): el usuario ve en qué punto está su mensaje y lo que el director creó por él. */
@@ -119,7 +119,7 @@ export function listMessages(db: DatabaseSync, limit = 200): ChatMessage[] {
     const contestados = new Map(events.filter(e => e.type === 'message.block_answered').map(e => { const p = JSON.parse(e.payload as string);
       return [String(p.bloqueId), {elegidas: p.elegidas as string[], texto: String(p.texto ?? ''), at: e.created_at as string}] as const; }));
     const replies = events.filter(e => replyTypes.includes(e.type as string)).map(e => { const p = JSON.parse(e.payload as string);
-      const bloques = Array.isArray(p.bloques) ? (p.bloques as Bloque[]).map(b => pasosAlDia(db, contestados.has(b.id) ? {...b, respuesta: contestados.get(b.id)} : b)) : [];
+      const bloques = Array.isArray(p.bloques) ? (p.bloques as Bloque[]).map(b => reglaAlDia(db, pasosAlDia(db, contestados.has(b.id) ? {...b, respuesta: contestados.get(b.id)} : b))) : [];
       return {text: String(p.text ?? ''), at: e.created_at as string, bloques}; });
     const links = events.filter(e => linkTypes[e.type as string]).map(e => {
       const payload = JSON.parse(e.payload as string) as {taskId: string; decisionId?: string};
