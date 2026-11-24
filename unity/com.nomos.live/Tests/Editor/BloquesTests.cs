@@ -24,7 +24,8 @@ namespace Nomos.Live.Tests
  {""tipo"":""decision"",""id"":""b9"",""decisionId"":""d1""},
  {""tipo"":""aprobacion"",""id"":""b10"",""approvalId"":""a1""},
  {""tipo"":""aviso"",""id"":""b11"",""nivel"":""atencion"",""texto"":""Nomos está en pausa"",""accion"":{""etiqueta"":""Seguir"",""orden"":""seguir""}},
- {""tipo"":""prueba"",""id"":""b12"",""titulo"":""Tetris 3D listo"",""objetivo"":""Que las piezas caigan y giren"",""rutaObjeto"":""Caja""}]";
+ {""tipo"":""prueba"",""id"":""b12"",""titulo"":""Tetris 3D listo"",""objetivo"":""Que las piezas caigan y giren"",""rutaObjeto"":""Caja""},
+ {""tipo"":""regla"",""id"":""b13"",""reglaId"":""r1"",""texto"":""Los textos del pie, más pequeños"",""estado"":""propuesta"",""cita"":""más pequeño el texto de abajo""}]";
 
         ContextoBloque ctx;
 
@@ -79,6 +80,30 @@ namespace Nomos.Live.Tests
             var e = NomosBloques.Dibujar(ctx, Json.Parse(@"{""tipo"":""objeto"",""id"":""b"",""ruta"":""/NoEsta"",""etiqueta"":""NoEsta""}"));
             Assert.IsFalse(e.Q<Button>().enabledSelf);
             Assert.IsTrue(e.Query<Label>().ToList().Any(l => l.text == BloqueObjeto.NoEsta));
+        }
+
+        [Test]
+        public void Bloques_Regla_PropuestaGuardadaYRechazada()
+        {
+            const string json = @"{{""tipo"":""regla"",""id"":""regla-r1"",""reglaId"":""r1"",""texto"":""Los textos del pie, más pequeños"",""estado"":""{0}"",""cita"":""más pequeño""}}";
+            var propuesta = NomosBloques.Dibujar(ctx, Json.Parse(string.Format(json, "propuesta")));
+            CollectionAssert.AreEqual(new[] { "No", "Guardar regla" }, propuesta.Query<Button>().ToList().Select(x => x.text).ToArray());
+            Assert.IsTrue(propuesta.Query<Button>().ToList().Last().ClassListContains("principal"));
+            Assert.IsTrue(propuesta.Query<Label>().ToList().Any(l => l.text == "«más pequeño»"), "la cita entre comillas angulares");
+
+            var guardada = NomosBloques.Dibujar(ctx, Json.Parse(string.Format(json, "activa")));
+            Assert.AreEqual(0, guardada.Query<Button>().ToList().Count, "plegada: sin botones");
+            Assert.IsTrue(guardada.Query<Label>().ToList().Any(l => l.text == BloqueRegla.Guardada));
+            Assert.IsTrue(guardada.Query(className: "i-ok").ToList().Count == 1, "circle-check en ok");
+
+            var rechazada = NomosBloques.Dibujar(ctx, Json.Parse(string.Format(json, "rechazada")));
+            Assert.AreEqual(0, rechazada.Query<Button>().ToList().Count);
+            Assert.IsTrue(rechazada.Query<Label>().ToList().Any(l => l.text == BloqueRegla.NoSeGuarda && l.ClassListContains("faint")));
+
+            // Actualizar repinta según el estado nuevo sin recrear el elemento
+            var e = NomosBloques.Dibujar(ctx, Json.Parse(string.Format(json, "propuesta")));
+            Assert.AreSame(e, NomosBloques.Actualizar(ctx, e, Json.Parse(string.Format(json, "activa"))));
+            Assert.IsTrue(e.Query<Label>().ToList().Any(l => l.text == BloqueRegla.Guardada));
         }
 
         [Test]

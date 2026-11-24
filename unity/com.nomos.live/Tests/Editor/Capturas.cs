@@ -30,7 +30,7 @@ namespace Nomos.Live.Tests
             int i = Array.IndexOf(args, "-capturas");
             carpeta = i >= 0 && i + 1 < args.Length ? args[i + 1] : Path.Combine(Path.GetTempPath(), "nomos-capturas");
             Directory.CreateDirectory(carpeta);
-            pasos = Array.IndexOf(args, "-vivo3") >= 0 ? GuionVivo3() : Array.IndexOf(args, "-vivo2") >= 0 ? GuionVivo2() : Array.IndexOf(args, "-conversacion") >= 0 ? GuionConversacion() : Guion();
+            pasos = Array.IndexOf(args, "-reglas") >= 0 ? GuionReglas() : Array.IndexOf(args, "-vivo3") >= 0 ? GuionVivo3() : Array.IndexOf(args, "-vivo2") >= 0 ? GuionVivo2() : Array.IndexOf(args, "-conversacion") >= 0 ? GuionConversacion() : Guion();
             EditorApplication.update += Avanzar;
         }
 
@@ -527,6 +527,57 @@ namespace Nomos.Live.Tests
                 yield return 17f;
                 Capturar(eq, $"vivo3/equipo-{tam.x}x{tam.y}");
             }
+            eq.Close();
+        }
+
+        // ---------------- reglas: el bloque que propone guardar una corrección y la sección «Reglas» de Equipo ----------------
+        const string ReglasHilo = @"[
+ {""id"":""m6"",""text"":""Más pequeño el texto de abajo"",""createdAt"":""{D9}"",""state"":""respondido"",""from"":null,""links"":[],""avisos"":[],""actividad"":[],
+  ""replies"":[{""text"":""Hecho: el texto del pie baja a 12 px."",""at"":""{D8}"",""bloques"":[]}]},
+ {""id"":""m7"",""text"":""Otra vez: el texto de abajo, más pequeño"",""createdAt"":""{D3}"",""state"":""respondido"",""from"":null,""links"":[],""avisos"":[],""actividad"":[],
+  ""replies"":[{""text"":""Esto me lo has corregido dos veces. ¿Lo guardo como regla del proyecto?"",""at"":""{D2}"",""bloques"":[
+   {""tipo"":""regla"",""id"":""regla-r1"",""reglaId"":""r1"",""texto"":""Los textos del pie, más pequeños que el cuerpo"",""estado"":""ESTADO"",""cita"":""Otra vez: el texto de abajo, más pequeño""}]}]}]";
+
+        const string ReglasActivas = @"{""activas"":[
+ {""id"":""r1"",""texto"":""Los textos del pie, más pequeños que el cuerpo"",""veces"":2,""cita"":""Otra vez: el texto de abajo, más pequeño""},
+ {""id"":""r2"",""texto"":""Los enemigos nunca usan el rojo del jugador"",""veces"":2,""cita"":""ese rojo es del jugador""}],""propuestas"":[]}";
+
+        /// <summary>`-reglas`: el bloque `regla` en sus tres estados y la sección «Reglas» de Equipo, a 480×720.</summary>
+        static IEnumerator GuionReglas()
+        {
+            var raiz = Path.Combine(Path.GetTempPath(), "nomos-capturas-raiz");
+            if (Directory.Exists(raiz)) Directory.Delete(raiz, true);
+            Directory.CreateDirectory(Path.Combine(raiz, "Tools", "Nomos"));
+            Directory.CreateDirectory(Path.Combine(raiz, ".nomos"));
+            falso = new ServicioFalso();
+            falso.Retrasos["/vivo/toques"] = 20000;
+            Normal();
+            Servir("/vivo/agentes", Vivo2Agentes);
+            Servir("/tasks", Vivo2Tareas);
+            File.WriteAllText(Path.Combine(raiz, ".nomos", "service.json"), $"{{\"pid\":1,\"port\":{falso.Puerto},\"token\":\"t\",\"startedAt\":\"x\"}}");
+            NomosServicio.RaizPruebas = raiz;
+            NomosServicio.FijarParaCapturas(NomosEstado.Listo);
+            NomosVivo.LeerAgentes(Fechas(Vivo2Agentes));
+            Directory.CreateDirectory(Path.Combine(carpeta, "reglas"));
+            var w = NomosVentana.Abrir();
+            w.position = new Rect(80, 80, 480, 720);
+            w.Mostrar(0);
+            foreach (var estado in new[] { "propuesta", "activa", "rechazada" })
+            {
+                Servir("/messages", ReglasHilo.Replace("ESTADO", estado));
+                w.Refrescar(); yield return 1f; w.Refrescar(); yield return 1.5f;
+                w.conversacion.Raiz.Q<ScrollView>().scrollOffset = new Vector2(0, float.MaxValue);
+                yield return 0.8f;
+                Capturar(w, $"reglas/bloque-{estado}-480x720");
+            }
+            w.Close();
+            Servir("/team", Equipo);
+            Servir("/reglas", ReglasActivas);
+            NomosEquipo.Abrir();
+            var eq = EditorWindow.GetWindow<NomosEquipo>();
+            eq.position = new Rect(80, 80, 480, 720);
+            yield return 17f;   // Equipo refresca cada 15 s
+            Capturar(eq, "reglas/equipo-480x720");
             eq.Close();
         }
 

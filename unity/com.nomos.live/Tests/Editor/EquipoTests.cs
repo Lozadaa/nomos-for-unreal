@@ -63,5 +63,21 @@ namespace Nomos.Live.Tests
             NomosEquipo.Pintar(cabecera, lista, @"{""github"":false,""me"":null,""peers"":[]}", "[]", Ahora);
             Assert.IsTrue(lista.Query<Label>().ToList().Any(l => l.text == NomosEquipo.Apagado));
         }
+
+        [Test]
+        public void Equipo_Reglas_AlFinalYSinReglasNoSeDibujan()
+        {
+            var lista = new VisualElement();
+            NomosEquipo.Pintar(new VisualElement(), lista, Equipo, Mias, Ahora,
+                @"{""activas"":[{""id"":""r1"",""texto"":""Los textos del pie, más pequeños"",""veces"":2,""cita"":""más pequeño""}],""propuestas"":[]}");
+            Assert.AreEqual("Reglas", lista.Query<Label>(className: "rotulo").ToList().Last().text);
+            var fila = lista.Q("regla-r1");
+            Assert.AreSame(fila, lista.Children().Last(), "la sección va al final");
+            StringAssert.Contains("«más pequeño»", fila.tooltip);
+
+            var vacia = new VisualElement();
+            NomosEquipo.Pintar(new VisualElement(), vacia, Equipo, Mias, Ahora, @"{""activas"":[],""propuestas"":[]}");
+            Assert.IsFalse(vacia.Query<Label>().ToList().Any(l => l.text == "Reglas"));
+        }
     }
 }

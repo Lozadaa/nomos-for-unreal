@@ -90,13 +90,13 @@ namespace Nomos.Live
             NomosServicio.Get("/team", (ok, equipo) =>
             {
                 if (!ok) { cabecera.Clear(); cabecera.Add(NomosUI.Texto(NomosConversacion.NoPudeLeer, "aviso")); return; }
-                NomosServicio.Get("/leases", (ok2, reservas) =>
+                NomosServicio.Get("/leases", (ok2, reservas) => NomosServicio.Get("/reglas", (ok3, reglas) =>
                 {
-                    var clave = equipo + "\n" + reservas;
+                    var clave = equipo + "\n" + reservas + "\n" + reglas;
                     if (clave == ultimo) return;   // sin cambios: nada se mueve
                     ultimo = clave;
-                    Pintar(cabecera, lista, equipo, ok2 ? reservas : "[]", DateTime.UtcNow);
-                });
+                    Pintar(cabecera, lista, equipo, ok2 ? reservas : "[]", DateTime.UtcNow, ok3 ? reglas : null);
+                }));
             });
         }
 
@@ -160,7 +160,7 @@ namespace Nomos.Live
         public static string PalabraDe(string estado) => estado == "trabajando" ? "Trabajando" : estado == "conectado" ? "Conectado" : "Ausente";
 
         /// <summary>Pinta la cabecera y las filas; con el equipo apagado, cómo encenderlo; con JSON ilegible, qué pasó.</summary>
-        public static void Pintar(VisualElement cabecera, VisualElement lista, string equipoJson, string reservasJson, DateTime ahora)
+        public static void Pintar(VisualElement cabecera, VisualElement lista, string equipoJson, string reservasJson, DateTime ahora, string reglasJson = null)
         {
             cabecera.Clear();
             lista.Clear();
@@ -174,6 +174,7 @@ namespace Nomos.Live
                 tarjeta.Add(NomosUI.Texto(Apagado));
                 tarjeta.Add(NomosUI.Texto("Cuando lo enciendas, aquí verás quién está conectado y en qué trabaja cada uno.", "dim", "abajo-8"));
                 lista.Add(tarjeta);
+                Reglas(lista, reglasJson);
                 return;
             }
             int conectados = filas.Count(f => f.estado != "ausente");
@@ -184,6 +185,39 @@ namespace Nomos.Live
             sinc.tooltip = "El equipo se sincroniza cada minuto: lo que ves puede ir hasta un minuto por detrás.";
             cabecera.Add(sinc);
             foreach (var f in filas) lista.Add(Elemento(f));
+            Reglas(lista, reglasJson);
+        }
+
+        /// <summary>
+        /// Al final, las reglas que guardó la persona (GET /reglas, `activas`): bookmark y el texto; la cita en el tooltip;
+        /// clic derecho «Quitar regla». Sin reglas (o sin poder leerlas), la sección no se dibuja.
+        /// </summary>
+        public static void Reglas(VisualElement lista, string reglasJson)
+        {
+            List<object> activas;
+            try { activas = Json.Lista(Json.De(Json.Parse(reglasJson ?? "{}"), "activas")); }
+            catch (FormatException) { return; }
+            if (activas.Count == 0) return;
+            lista.Add(NomosUI.Texto("Reglas", "rotulo"));
+            foreach (var r in activas)
+            {
+                string id = Json.Str(r, "id"), cita = Json.Str(r, "cita");
+                var fila = NomosUI.Fila("tarjeta", "fila-opcion", "regla");
+                fila.name = "regla-" + id;
+                var control = NomosUI.Caja("col-control");
+                control.Add(NomosUI.Icono("bookmark"));
+                fila.Add(control);
+                fila.Add(NomosUI.Texto(Json.Str(r, "texto"), "t-etiqueta", "crece"));
+                fila.tooltip = (cita.Length > 0 ? "«" + cita + "»\n" : "") + "Clic derecho: quitar la regla.";
+                NomosUI.Menu(fila, m => m.AddItem(new GUIContent("Quitar regla"), false, () =>
+                    // quitar = rechazarla: sale de docs/nomos-reglas.md y no se vuelve a proponer
+                    NomosServicio.Post("/reglas/" + Uri.EscapeDataString(id), new Dictionary<string, object> { { "estado", "rechazada" } }, (ok, _) =>
+                    {
+                        if (ok) fila.RemoveFromHierarchy();
+                        else fila.Add(NomosUI.Texto("No se quitó: Nomos no responde.", "aviso"));
+                    })));
+                lista.Add(fila);
+            }
         }
 
         static VisualElement Elemento(Fila f)

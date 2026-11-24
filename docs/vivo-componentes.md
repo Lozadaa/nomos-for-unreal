@@ -39,6 +39,7 @@ Nadie espera escuchando: la IA terminó su turno al preguntar y vuelve a arranca
 | `aprobacion` | Algo listo para aprobar, con Aprobar y Pedir cambios | `approvalId` |
 | `prueba` | Algo jugable listo: la ventana dibuja «Probar ahora» y entra en Play (no pide nada al servicio) | `titulo`, `objetivo?` (qué probar), `rutaObjeto?` (lo que encuadra al entrar) |
 | `aviso` | Algo que la persona tiene que saber o hacer | `nivel: 'info' \| 'atencion' \| 'error'`, `texto`, `accion?: {etiqueta, orden}` con `orden` entre `iniciar`, `seguir`, `recargar`, `reintentar` |
+| `regla` | Lo publica Nomos solo, nunca la IA: a la segunda corrección de lo mismo propone guardarlo como regla del proyecto. `bookmark-plus`, la regla y la cita más reciente; «Guardar regla» (principal) y «No» contestan con `POST /reglas/<reglaId>` sin despertar al director, y la tarjeta se pliega a «Regla guardada» (`circle-check`) o «No se guarda» (`faint`) | `reglaId` (la regla tiene que existir). En `GET /messages` trae `texto`, `estado` (`propuesta`, `activa`, `rechazada`) y `cita` al día |
 
 Ejemplo, tras «hazme un tetris»:
 

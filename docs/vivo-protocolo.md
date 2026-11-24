@@ -314,6 +314,27 @@ Qué hay ya con ese nombre. Compara sin espacios, signos ni acentos («Tetris 3D
   `{"mirada": false, "motivo": "…"}`.
 - Tareas abiertas y cerradas por título; pasos hechos en las últimas 24 h por texto o cambios.
 
+## Reglas de la persona
+
+Nomos aprende lo que la persona le corrige dos veces (`service/src/reglas.ts`, tabla `reglas`). El director anota cada
+corrección en su turno; reconocer que dos son «lo mismo» lo hace él, con la sección «Correcciones anotadas» del brief. El
+servicio solo cuenta y pregunta. Estados: `anotada` → (segunda vez) `propuesta` → `activa` o `rechazada`.
+
+- `POST /reglas/correccion {texto?, reglaId?, cita, messageId?}` → `201 {id, veces, estado, propuesta}`. Sin `reglaId`
+  crea una `anotada`; con él suma una vez. La segunda vez de una `anotada` la pasa a `propuesta` y publica en el mensaje
+  (`messageId`, o el último leído en 15 min) un `reply.published` con «Esto me lo has corregido dos veces. ¿Lo guardo
+  como regla del proyecto?» y un bloque `regla`. Una `propuesta`, `activa` o `rechazada` solo suma veces.
+- `POST /reglas/<id> {estado: "activa" | "rechazada"}` → `200 {id, estado}`: lo que contesta la persona. No crea mensaje ni
+  despierta al director. Reescribe `<juego>/docs/nomos-reglas.md` (una viñeta por regla activa con su cita más reciente;
+  sin ninguna, el archivo no existe). Los workers lo leen (brief de worker) y el brief del director lleva «Reglas de esta
+  persona».
+- `DELETE /reglas/<id>` → `200 {id, estado: "rechazada"}`: quitar una regla es rechazarla (no se vuelve a proponer).
+- `GET /reglas` → `{activas: [{id, texto, veces, cita}], propuestas: [...]}`. La ventana de Equipo pinta las activas al
+  final, con «Quitar regla» en el clic derecho.
+- Errores: `invalid_cita`, `invalid_regla` (falta `texto`), `invalid_estado` (400); `unknown_regla`, `unknown_message` (404).
+- CLI: `nomos regla anotar "<la regla en una frase>" --cita "<palabras de la persona>" [--mensaje ID]`,
+  `nomos regla anotar --id <reglaId> --cita "…"`, `nomos regla lista`, `nomos regla quitar <id>`.
+
 ## Qué tiene que hacer un plugin de motor
 
 1. Encontrar el servicio por `.nomos/service.json`; estados `SinNomos` (no hay `Tools/Nomos`), `Parado`, `Arrancando`, `Listo`.

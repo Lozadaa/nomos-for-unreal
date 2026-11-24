@@ -477,3 +477,8 @@
 .nomos .paso-historial .fila > .icono, .nomos .aviso-atencion > .fila > .icono { margin-top: 2px; }
 .nomos .linea-viva .boton { height: 20px; }
 .nomos .linea-viva .boton .icono { margin-top: 0; }
+
+/* reglas (bloque «regla» y la sección «Reglas» de Equipo): bookmark en la columna del control y el texto centrado con él
+   en la primera línea de 20 px; si ocupa varias, el icono sigue arriba */
+.nomos .bloque-regla .col-texto > .t-etiqueta, .nomos .regla > .t-etiqueta { min-height: 20px; margin: 0; padding: 2px 0; -unity-text-align: middle-left; }
+.nomos .tarjeta.regla { padding: 8px 12px; }
