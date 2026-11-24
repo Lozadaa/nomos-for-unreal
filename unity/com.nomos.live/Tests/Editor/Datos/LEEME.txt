@@ -1,0 +1,4 @@
+Respuestas reales del servicio (rama vivo, adb3572) contra PruebaVivoUnityPruebas, 2026-11-24: un mensaje de Unity, una
+tarea directa creada desde él, un paso «ahora», el mismo «hecho» con cambios, otro paso con error, /status, /tasks y
+POST /tasks/<id>/hecha (la segunda vez, 409). Se pidieron con curl desde Git Bash, que estropeó las tildes del cuerpo
+enviado («Añado», «cámara», «Qué»); se repusieron a mano. Todo lo demás es tal cual lo devolvió el servicio.

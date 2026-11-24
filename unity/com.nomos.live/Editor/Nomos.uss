@@ -381,3 +381,48 @@
 /* enlaces del Markdown: la mano al pasar */
 .nomos .sobre-enlace { cursor: link; }
 .nomos .resultado { border-color: var(--line2); }
+
+/* ---- vivo2: la tarjeta de tarea cambia en su sitio ---- */
+.nomos .tarjeta-tarea { transition-property: background-color, border-color; transition-duration: 0.18s; }
+.nomos .tarjeta-tarea .contenido { transition-property: opacity; transition-duration: 0.14s; }
+.nomos .tarjeta-tarea .contenido.cambia { opacity: 0.2; }
+.nomos .tarjeta-tarea .marca-hecha { display: none; margin-right: 8px; }
+.nomos .tarjeta-tarea.tarea-hecha .marca-hecha { display: flex; }
+.nomos .tarjeta-tarea.tarea-hecha .punto { display: none; }
+.nomos .tarjeta-tarea.tarea-hecha { border-color: var(--ok); }
+.nomos .tarjeta-tarea.tarea-atascada { border-color: var(--bad); }
+.nomos .tarjeta-tarea.tarea-atascada .que-hacer { color: var(--attn); }
+.nomos .tarjeta-tarea .estado-palabra { transition-property: color; transition-duration: 0.18s; }
+.nomos .tarjeta-tarea.tarea-hecha .estado-palabra { color: var(--ok); }
+.nomos .tarjeta-tarea.tarea-atascada .estado-palabra { color: var(--bad); }
+.nomos .error-tarjeta { display: none; }
+
+/* lo que Nomos hace por un mensaje, bajo el pedido */
+.nomos .actividad-viva { align-self: flex-end; max-width: 80%; margin-top: 4px; }
+.nomos .linea-viva { min-height: 24px; padding: 2px 8px; border-radius: var(--r-chip); background-color: var(--s1); border-width: 1px; border-color: var(--line); }
+.nomos .linea-viva .boton { height: 22px; margin-left: 8px; }
+.nomos .historial { margin-top: 4px; padding: 4px 8px; border-left-width: 2px; border-color: var(--line2); }
+.nomos .paso-historial { margin-top: 4px; }
+.nomos .chips-cambios { align-self: flex-start; margin-left: 20px; }
+.nomos .chips-cambios .chip-objeto { height: 22px; margin: 4px 8px 0 0; }
+
+/* contestar una pregunta */
+.nomos .opcion-pregunta.elegida { border-width: 1px; border-color: var(--fg); }
+.nomos .opcion-pregunta { border-width: 1px; border-color: rgba(0, 0, 0, 0); }
+.nomos .enviando-respuesta { min-height: 24px; }
+.nomos .contestada { transition-property: opacity, translate; transition-duration: 0.22s; }
+.nomos .contestada.plegando { opacity: 0; translate: 0 -6px; }
+
+/* el bloque prueba */
+
+/* cabecera en estrecho: los agentes, en puntos con su nombre al pasar el ratón */
+.nomos.estrecho .fichas { flex-direction: row; flex-wrap: wrap; }
+.nomos.estrecho .trabajando { border-left-width: 0; padding: 0 2px; margin: 4px 4px 0 0; height: 16px; }
+.nomos.estrecho .trabajando Label { display: none; }
+.nomos.estrecho .trabajando .punto { width: 10px; height: 10px; margin-right: 0; }
+.nomos.estrecho .cabecera { padding-bottom: 4px; }
+/* el texto de un botón principal va en inv (si no, blanco sobre blanco) */
+.nomos .boton.principal Label { color: var(--inv); }
+.nomos .linea-viva .boton .icono { width: 12px; height: 12px; }
+/* en estrecho, Pausar se queda en su icono (el tooltip dice qué hace) */
+.nomos.estrecho .cabecera-fila .boton Label { display: none; }

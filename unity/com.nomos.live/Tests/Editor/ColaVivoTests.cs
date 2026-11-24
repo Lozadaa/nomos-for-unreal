@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -16,6 +17,16 @@ public static class Paso_NomosPruebaMover
         Undo.RecordObject(go.transform, "mover");
         go.transform.position = new Vector3(1, 2, 3);
         Debug.Log("movido");
+    }
+}
+
+public static class Paso_NomosPruebaCrear
+{
+    public static void Ejecutar()
+    {
+        var go = new GameObject("Tetris3D");
+        go.AddComponent<BoxCollider>();
+        Undo.RegisterCreatedObjectUndo(go, "crear");
     }
 }
 
@@ -75,6 +86,27 @@ namespace Nomos.Live.Tests
             Assert.AreEqual(new Vector3(1, 2, 3), go.transform.position);
             Assert.IsFalse(File.Exists(Path.Combine(Dir, "en-curso.json")));
             Assert.IsTrue(File.Exists(Path.Combine(Dir, "latido.json")));
+        }
+
+        /// <summary>Lo que evita duplicados: el resultado dice qué creó el paso y escena.json lo lista con su componente.</summary>
+        [UnityTest]
+        public IEnumerator ColaVivo_PasoQueCrea_DevuelveCambiosYEscenaLoLista()
+        {
+            Vaciar();
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            NomosColaVivo.UsarCarpetaDePruebas(Dir);
+            Encolar("crear", nameof(Paso_NomosPruebaCrear));
+            yield return Hasta(() => File.Exists(Salida("crear")), 20);
+
+            var r = Json.Parse(File.ReadAllText(Salida("crear")));
+            Assert.IsTrue(Json.Bool(r, "ok"), Json.Str(r, "error"));
+            CollectionAssert.Contains(Json.Lista(Json.De(Json.De(r, "cambios"), "creados")), "Tetris3D");
+            Assert.IsEmpty(Json.Lista(Json.De(Json.De(r, "cambios"), "modificados")), "lo creado no sale como modificado");
+            var escena = Json.Parse(File.ReadAllText(Path.Combine(Dir, "escena.json")));
+            var objeto = Json.Lista(Json.De(escena, "objetos")).FirstOrDefault(o => Json.Str(o, "ruta") == "Tetris3D");
+            Assert.IsNotNull(objeto, "escena.json lista el objeto creado");
+            CollectionAssert.Contains(Json.Lista(Json.De(objeto, "componentes")), "BoxCollider");
+            CollectionAssert.DoesNotContain(Json.Lista(Json.De(objeto, "componentes")), "Transform");
         }
 
         const string ClaseMal = "Paso_NomosPruebaMal";

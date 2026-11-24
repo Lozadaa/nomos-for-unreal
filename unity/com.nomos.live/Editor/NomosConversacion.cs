@@ -35,7 +35,7 @@ namespace Nomos.Live
         readonly Dictionary<string, string> firmas = new Dictionary<string, string>();
         readonly List<(DateTime cuando, Agente agente, Toque toque)> actividad = new List<(DateTime, Agente, Toque)>();
         readonly List<(string clave, DateTime cuando, string texto)> enviando = new List<(string, DateTime, string)>();
-        readonly HashSet<string> gruposAbiertos = new HashSet<string>();
+        readonly HashSet<string> gruposAbiertos = new HashSet<string>(), historialAbierto = new HashSet<string>();
         List<object> mensajes = new List<object>();
         string ultimo;
         bool leido, primera = true;
@@ -168,15 +168,19 @@ namespace Nomos.Live
             foreach (var k in enPantalla.Keys.Where(k => !claves.Contains(k)).ToList()) { enPantalla[k].RemoveFromHierarchy(); enPantalla.Remove(k); firmas.Remove(k); }
             hilo.Query(className: "sugerencias").ForEach(f => f.RemoveFromHierarchy());
             hilo.Query(className: "fantasma").ForEach(f => f.RemoveFromHierarchy());
-            int nuevosAhora = 0;
+            int nuevosAhora = 0, entrando = 0;
             for (int i = 0; i < items.Count; i++)
             {
                 var it = items[i];
                 if (!enPantalla.TryGetValue(it.Clave, out var e) || firmas[it.Clave] != it.Firma)
                 {
                     var nuevo = it.Crear();
-                    if (e != null) { int at = hilo.IndexOf(e); e.RemoveFromHierarchy(); hilo.Insert(Math.Max(0, Math.Min(at, hilo.childCount)), nuevo); }
-                    else { if (!primera) Entrar(nuevo); if (!it.Clave.StartsWith("d:") && it.Clave != "escribiendo") nuevosAhora++; }
+                    if (e != null)
+                    {
+                        int at = hilo.IndexOf(e); e.RemoveFromHierarchy(); hilo.Insert(Math.Max(0, Math.Min(at, hilo.childCount)), nuevo);
+                        if (it.Clave.StartsWith("m:")) nuevosAhora++;   // un avance (paso, tarea) también es una novedad
+                    }
+                    else { if (!primera) Entrar(nuevo, Math.Min(entrando++ * 40, 200)); if (!it.Clave.StartsWith("d:") && it.Clave != "escribiendo") nuevosAhora++; }
                     enPantalla[it.Clave] = e = nuevo;
                     firmas[it.Clave] = it.Firma;
                 }
@@ -188,7 +192,7 @@ namespace Nomos.Live
             if (nuevosAhora > 0)
             {
                 if (abajo) Bajar(primera);
-                else { sinVer += nuevosAhora; nuevos.Q<Label>().text = $"{sinVer} {(sinVer == 1 ? "nuevo" : "nuevos")}"; nuevos.style.display = DisplayStyle.Flex; }
+                else { sinVer += nuevosAhora; nuevos.Q<Label>().text = $"{sinVer} {(sinVer == 1 ? "novedad" : "novedades")}"; nuevos.style.display = DisplayStyle.Flex; }
             }
             primera = false;
         }
@@ -199,14 +203,27 @@ namespace Nomos.Live
         {
             sinVer = 0;
             nuevos.style.display = DisplayStyle.None;
-            lista.schedule.Execute(() => lista.scrollOffset = new Vector2(0, float.MaxValue)).StartingIn(ya ? 0 : 30);
+            if (ya) { lista.schedule.Execute(() => lista.scrollOffset = new Vector2(0, float.MaxValue)); return; }
+            // baja suave, 180 ms con salida suave, hasta lo último (se mide un fotograma después, cuando ya creció)
+            lista.schedule.Execute(() =>
+            {
+                float desde = lista.scrollOffset.y, hasta = Mathf.Max(0, lista.contentContainer.layout.height - lista.contentViewport.layout.height);
+                double t0 = EditorApplication.timeSinceStartup;
+                IVisualElementScheduledItem paso = null;
+                paso = lista.schedule.Execute(() =>
+                {
+                    float t = Mathf.Clamp01((float)((EditorApplication.timeSinceStartup - t0) / 0.18));
+                    lista.scrollOffset = new Vector2(0, Mathf.Lerp(desde, hasta, 1 - (1 - t) * (1 - t)));
+                    if (t >= 1) paso.Pause();
+                }).Every(16);
+            }).StartingIn(30);
         }
 
         /// <summary>Entrada: sube 8 px y aparece en 180 ms (la clase «entra» se quita un fotograma después).</summary>
-        static void Entrar(VisualElement e)
+        static void Entrar(VisualElement e, long retraso = 0)
         {
             e.AddToClassList("entra");
-            e.schedule.Execute(() => e.RemoveFromClassList("entra")).StartingIn(16);
+            e.schedule.Execute(() => e.RemoveFromClassList("entra")).StartingIn(16 + retraso);
         }
 
         static VisualElement Envoltura(VisualElement dentro)
@@ -274,6 +291,8 @@ namespace Nomos.Live
                 bloque.Add(suya);
             }
             else bloque.Add(MiBurbuja(texto, Json.Str(m, "createdAt"), Estado(m), Json.Str(m, "contexto", null), Json.Str(m, "reaccion", null)));
+            var actividad = Json.Lista(Json.De(m, "actividad"));
+            if (actividad.Count > 0) bloque.Add(ActividadViva(id, actividad));
 
             if (de == null && Json.Bool(m, "demora"))
                 bloque.Add(NomosUI.Texto("Nomos está arrancando, tarda más de lo normal", "demora"));
@@ -286,13 +305,15 @@ namespace Nomos.Live
                 cajaFallo.Add(otra);
                 bloque.Add(cajaFallo);
             }
-            foreach (var a in Json.Lista(Json.De(m, "avisos")).Where(a => Json.Str(a, "tipo") != "fallo"))
+            foreach (var a in Json.Lista(Json.De(m, "avisos")).Where(a => Json.Str(a, "tipo") == "sin_cerrar"))
+                bloque.Add(SinCerrar(Json.Str(a, "text"), Json.Str(a, "taskId")));
+            foreach (var a in Json.Lista(Json.De(m, "avisos")).Where(a => Json.Str(a, "tipo") != "fallo" && Json.Str(a, "tipo") != "sin_cerrar"))
                 bloque.Add(NomosUI.Texto(Json.Str(a, "text"), "aviso-nomos"));
 
             // lo que Nomos creó a partir del mensaje: la tarjeta viva de la tarea, la misma que el bloque `tarea`
             var ctx = new ContextoBloque { MessageId = id, AbrirTarea = abrirTarea, Refrescar = Refrescar, Ventana = Raiz };
             foreach (var taskId in Json.Lista(Json.De(m, "links")).Where(l => Json.Str(l, "kind") != "correction").Select(l => Json.Str(l, "taskId")).Distinct())
-                bloque.Add(Json.Str(NomosTareas.Buscar(taskId), "state") == "done" ? Resultado(taskId) : Tarjeta(ctx, taskId));
+                bloque.Add(Tarjeta(ctx, taskId));   // la misma tarjeta cambia en su sitio: en marcha, hecha (resultado) o atascada
 
             bool primeraRespuesta = true;
             foreach (var r in Json.Lista(Json.De(m, "replies")))
@@ -314,22 +335,129 @@ namespace Nomos.Live
             return bloque;
         }
 
-        /// <summary>Tarjeta de resultado: lo que Nomos terminó, en una frase, y un botón para verlo.</summary>
-        VisualElement Resultado(string taskId)
+        // ---------------- lo que Nomos hace por un mensaje (`actividad`) ----------------
+
+        /// <summary>
+        /// Bajo el pedido de la persona: la última acción, con giro mientras está «ahora», marca al terminar y el motivo si
+        /// falló; «N cambios» despliega el historial (pasos y tareas, con su hora al pasar el ratón; lo creado se selecciona).
+        /// </summary>
+        VisualElement ActividadViva(string messageId, List<object> actividad)
         {
-            var t = NomosTareas.Buscar(taskId);
-            var caja = NomosUI.Caja("tarjeta", "tarjeta-chat", "resultado");
+            var caja = NomosUI.Caja("actividad-viva");
+            var ultima = actividad.Last();
+            var fila = NomosUI.Fila("linea-viva");
+            fila.Add(IconoEstado(Json.Str(ultima, "estado")));
+            var texto = NomosUI.Texto(TextoActividad(ultima), "apoyo", "corta", "sep-8");
+            texto.style.flexGrow = 1;
+            fila.Add(texto);
+            fila.tooltip = NomosUI.Hora(Json.Str(ultima, "at"));
+            if (actividad.Count > 1)
+            {
+                bool abierto = historialAbierto.Contains(messageId);
+                var ver = NomosUI.BotonIcono(abierto ? "chevron-down" : "chevron-right", $"{actividad.Count} cambios", null, "texto", "apoyo");
+                ver.clicked += () => { if (!historialAbierto.Remove(messageId)) historialAbierto.Add(messageId); firmas["m:" + messageId] = ""; Reconciliar(); };
+                ver.tooltip = abierto ? "Ocultar el historial" : "Ver todo lo que hizo";
+                fila.Add(ver);
+                caja.Add(fila);
+                if (abierto)
+                {
+                    var historial = NomosUI.Caja("historial");
+                    foreach (var a in actividad) historial.Add(Paso(a));
+                    caja.Add(historial);
+                }
+            }
+            else caja.Add(fila);
+            return caja;
+        }
+
+        static VisualElement Paso(object a)
+        {
+            var paso = NomosUI.Caja("paso-historial");
+            var fila = NomosUI.Fila();
+            fila.Add(IconoEstado(Json.Str(a, "estado")));
+            fila.Add(NomosUI.Texto(TextoActividad(a), "apoyo", "sep-8"));
+            paso.tooltip = NomosUI.Hora(Json.Str(a, "at")) + (Json.Num(a, "ms") > 0 ? $" · {Json.Num(a, "ms") / 1000:0.#} s" : "");
+            paso.Add(fila);
+            var cambios = Json.De(a, "cambios");
+            var creados = Json.Lista(Json.De(cambios, "creados")).Select(x => x?.ToString()).Where(x => !string.IsNullOrEmpty(x)).ToList();
+            if (creados.Count > 0)
+            {
+                var chips = NomosUI.Caja("chips", "chips-cambios");
+                foreach (var ruta in creados.Take(5))
+                {
+                    var r = ruta;
+                    var chip = NomosUI.BotonIcono("box", r.Split('/').Last(), () =>
+                    {
+                        var go = NomosVivo.Buscar("/" + r);
+                        if (go == null) return;
+                        Selection.activeGameObject = go;
+                        SceneView.lastActiveSceneView?.FrameSelected();
+                    }, "chip-objeto", "apoyo");
+                    chip.tooltip = NomosVivo.Buscar("/" + r) != null ? "Seleccionar " + r : r + " " + BloqueObjeto.NoEsta;
+                    chip.SetEnabled(NomosVivo.Buscar("/" + r) != null);
+                    chips.Add(chip);
+                }
+                int mod = Json.Lista(Json.De(cambios, "modificados")).Count, bor = Json.Lista(Json.De(cambios, "borrados")).Count;
+                if (mod + bor > 0) chips.Add(NomosUI.Texto((mod > 0 ? $"{mod} cambiado{(mod == 1 ? "" : "s")}" : "") + (mod > 0 && bor > 0 ? " · " : "") + (bor > 0 ? $"{bor} borrado{(bor == 1 ? "" : "s")}" : ""), "faint", "sep-8"));
+                paso.Add(chips);
+            }
+            return paso;
+        }
+
+        /// <summary>El texto de una entrada; si falló, con el motivo en llano.</summary>
+        public static string TextoActividad(object a)
+        {
+            string texto = Json.Str(a, "texto"), error = Json.Str(a, "error", null);
+            if (Json.Str(a, "estado") != "error" || error == null) return texto;
+            string llano = error == "editor_cerrado" ? "Unity estaba cerrado" : error == "sin_respuesta" ? "no respondió en 10 minutos"
+                : error == "paso_repetido" ? "ya estaba hecho" : error.Split('\n')[0];
+            return $"{texto}: {llano}";
+        }
+
+        /// <summary>loader-circle girando mientras está «ahora»; circle-check en ok al terminar; circle-x en bad si falló.</summary>
+        static VisualElement IconoEstado(string estado)
+        {
+            if (estado == "ahora")
+            {
+                var giro = NomosUI.Icono("loader-circle", "i-run");
+                float angulo = 0;
+                giro.schedule.Execute(() => { angulo += 8; giro.style.rotate = new Rotate(new Angle(angulo, AngleUnit.Degree)); }).Every(16);
+                return giro;
+            }
+            return estado == "error" ? NomosUI.Icono("circle-x", "i-bad") : NomosUI.Icono("circle-check", "i-ok");
+        }
+
+        /// <summary>«Nomos dejó «X» sin cerrar»: aviso de atención con «Marcar como hecha» y «Ver tarea».</summary>
+        VisualElement SinCerrar(string texto, string idAviso = null)
+        {
+            var titulo = System.Text.RegularExpressions.Regex.Match(texto, "«(.+)»").Groups[1].Value;
+            var tarea = NomosTareas.Todas().FirstOrDefault(t => string.IsNullOrEmpty(idAviso) ? Json.Str(t, "title") == titulo : Json.Str(t, "id") == idAviso);
+            string taskId = string.IsNullOrEmpty(idAviso) ? Json.Str(tarea, "id") : idAviso;
+            var caja = NomosUI.Caja("tarjeta", "tarjeta-chat", "aviso-atencion");
             var arriba = NomosUI.Fila();
-            arriba.Add(NomosUI.Icono("circle-check", "i-ok"));
-            arriba.Add(NomosUI.Texto("Listo para probar", "contexto", "sep-8"));
+            arriba.Add(NomosUI.Icono("bell", "i-attn"));
+            var t = NomosUI.Texto(texto, "sep-8");
+            t.style.flexShrink = 1;
+            arriba.Add(t);
             caja.Add(arriba);
-            caja.Add(NomosUI.Texto(Json.Str(t, "title"), "semi", "abajo-4"));
-            string resumen = Json.Str(t, "ahora");
-            if (resumen.Length > 0 && resumen != "Hecha") caja.Add(NomosUI.Texto(resumen, "dim", "apoyo", "abajo-4"));
-            var ver = NomosUI.BotonIcono("eye", "Ver la tarea", () => abrirTarea?.Invoke(taskId), "principal");
-            ver.style.alignSelf = Align.FlexStart;
-            ver.AddToClassList("abajo-12");
-            caja.Add(ver);
+            caja.Add(NomosUI.Texto("Si ya está terminada, márcala como hecha; si no, pídele a Nomos que la cierre.", "dim", "apoyo", "abajo-4"));
+            var aviso = NomosUI.Texto("", "aviso");
+            aviso.style.display = DisplayStyle.None;
+            var botones = NomosUI.Fila("abajo-8");
+            var hecha = NomosUI.Boton("Marcar como hecha", () => NomosTareas.MarcarHecha(Raiz, taskId, titulo, motivo =>
+            {
+                aviso.text = motivo;
+                aviso.style.display = motivo == null ? DisplayStyle.None : DisplayStyle.Flex;
+                if (motivo == null) Refrescar();
+            }), principal: true);
+            hecha.AddToClassList("sep-derecha");
+            hecha.SetEnabled(taskId.Length > 0);
+            botones.Add(hecha);
+            var ver = NomosUI.Boton("Ver tarea", () => abrirTarea?.Invoke(taskId));
+            ver.SetEnabled(taskId.Length > 0);
+            botones.Add(ver);
+            caja.Add(botones);
+            caja.Add(aviso);
             return caja;
         }
 

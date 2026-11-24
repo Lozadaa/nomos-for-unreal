@@ -45,6 +45,29 @@ namespace Nomos.Live
         }
 
         /// <summary>El título de una tarea ya vista (para los chips de la conversación); null si no se conoce.</summary>
+        /// <summary>Todas las tareas ya vistas.</summary>
+        public static IReadOnlyList<Dictionary<string, object>> Todas() => ultimas;
+
+        /// <summary>Se puede marcar como hecha desde la ventana: no está hecha y no tiene una run en marcha (Unity: todas directas).</summary>
+        public static bool SePuedeMarcar(object t) => t != null && Json.Str(t, "state") != "done"
+            && !NomosVivo.Agentes.Values.Any(a => a.taskId == Json.Str(t, "id") && a.rol != "director");
+
+        /// <summary>
+        /// «Marcar como hecha» (POST /tasks/&lt;id&gt;/hecha con por: persona), tras su confirmación. `alTerminar` recibe null si
+        /// fue bien o el motivo en llano si no (409: ya hecha o con una run viva).
+        /// </summary>
+        public static void MarcarHecha(VisualElement donde, string id, string titulo, Action<string> alTerminar)
+        {
+            if (string.IsNullOrEmpty(id)) { alTerminar?.Invoke("No encuentro esa tarea en la lista: recarga y vuelve a probar."); return; }
+            NomosConfirmar.Pedir(NomosTeEsperan.Contenedor(donde), $"«{titulo}» pasa a hecha y Nomos deja de llevarla.", "Marcar como hecha", () =>
+                NomosServicio.Post($"/tasks/{Uri.EscapeDataString(id)}/hecha", new Dictionary<string, object> { { "por", "persona" } }, r =>
+                {
+                    if (r.Ok) { alTerminar?.Invoke(null); return; }
+                    alTerminar?.Invoke(r.Codigo == 409 ? "No se pudo: ya está hecha o alguien la está haciendo ahora."
+                        : "No se pudo marcar: Nomos no responde. Vuelve a probar en un momento.");
+                }));
+        }
+
         /// <summary>Una tarea ya vista, o null (los bloques `tarea` del chat la pintan con esto).</summary>
         public static Dictionary<string, object> Buscar(string taskId) => ultimas.FirstOrDefault(t => Json.Str(t, "id") == taskId);
 
@@ -81,7 +104,8 @@ namespace Nomos.Live
                 lista.Add(NomosUI.Vacio("No hay tareas todavía.\nPídele algo a Nomos en Conversación y las verás aquí."));
                 return;
             }
-            var grupos = ultimas.GroupBy(t => Grupo(NomosUI.EstadoDeTarea(t).clase)).ToDictionary(g => g.Key, g => g.ToList());
+            // «Te esperan» con el mismo criterio que el contador (teEspera del servicio)
+            var grupos = ultimas.GroupBy(t => Json.Bool(t, "teEspera") ? "Te esperan" : Grupo(NomosUI.EstadoDeTarea(t).clase)).ToDictionary(g => g.Key, g => g.ToList());
             foreach (var nombre in new[] { "Te esperan", "En marcha", "En cola" })
             {
                 if (!grupos.TryGetValue(nombre, out var filas)) continue;
@@ -136,6 +160,11 @@ namespace Nomos.Live
             NomosUI.Menu(fila, m =>
             {
                 m.AddItem(new GUIContent("Ver el detalle"), false, () => AbrirDetalle(id));
+                if (SePuedeMarcar(t)) m.AddItem(new GUIContent("Marcar como hecha"), false, () => MarcarHecha(Raiz, id, titulo, motivo =>
+                {
+                    if (motivo == null) Refrescar(); else { Carga.Error(); Carga.LineaError.Q<Label>(className: "aviso").text = motivo; }
+                }));
+                else m.AddDisabledItem(new GUIContent("Marcar como hecha"));
                 m.AddItem(new GUIContent("Copiar su identificador"), false, () => EditorGUIUtility.systemCopyBuffer = id);
             });
             return fila;

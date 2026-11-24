@@ -27,6 +27,7 @@ namespace Nomos.Live
         internal NomosTareas tareas;
         internal NomosTeEsperan teEsperan;
         bool visible, pausado;
+        int esperanTotal;
         double proximo;
         int seccion;
 
@@ -93,6 +94,8 @@ namespace Nomos.Live
         void CreateGUI()
         {
             var raiz = NomosUI.Aplicar(rootVisualElement);
+            // estrecho (menos de 600 px): los agentes se compactan a puntos con su nombre al pasar el ratón
+            raiz.RegisterCallback<GeometryChangedEvent>(e => raiz.EnableInClassList("estrecho", e.newRect.width < 600));
 
             var cabecera = NomosUI.Caja("cabecera");
             var fila = NomosUI.Caja("cabecera-fila");
@@ -100,7 +103,7 @@ namespace Nomos.Live
             frase = NomosUI.Texto("", "titulo-ventana", "corta");
             iniciar = NomosUI.Boton("Iniciar", Iniciar, principal: true);
             iniciar.tooltip = "Arranca el servicio de Nomos de este proyecto.";
-            pausa = NomosUI.BotonIcono("pause", "Parar", PedirPausa);
+            pausa = NomosUI.BotonIcono("pause", "Pausar a Nomos", PedirPausa);
             fila.Add(punto); fila.Add(frase); fila.Add(NomosUI.Caja("hueco")); fila.Add(iniciar); fila.Add(pausa);
             cabecera.Add(fila);
             pista = NomosUI.Texto("", "dim", "abajo-4");
@@ -218,11 +221,12 @@ namespace Nomos.Live
             iniciar.style.display = e == NomosEstado.Parado ? DisplayStyle.Flex : DisplayStyle.None;
             iniciar.SetEnabled(true);
             pausa.style.display = e == NomosEstado.Listo ? DisplayStyle.Flex : DisplayStyle.None;
-            pausa.Q<Label>().text = pausado ? "Seguir" : "Parar";
+            pausa.Q<Label>().text = pausado ? "Seguir" : "Pausar a Nomos";
             var iconoPausa = pausa.Q(className: "icono");
             iconoPausa.style.backgroundImage = new StyleBackground(NomosIconos.Lucide(pausado ? "play" : "pause"));
-            pausa.tooltip = pausado ? "Nomos vuelve a repartir trabajo." : "Nomos termina lo que tiene entre manos y no empieza nada nuevo.";
-            int n = e == NomosEstado.Listo && teEsperan != null ? teEsperan.Cuenta : 0;
+            pausa.tooltip = pausado ? "Nomos vuelve a atender mensajes y a repartir trabajo." : "Nomos acaba lo que tiene entre manos y no empieza nada nuevo: ni tareas ni respuestas. Seguir lo reanuda.";
+            // un solo criterio, el del servicio: teEsperan.total de /status
+            int n = e == NomosEstado.Listo ? esperanTotal : 0;
             esperan.text = n == 0 ? "" : n == 1 ? "1 cosa te espera" : $"{n} cosas te esperan";
             esperan.style.display = n == 0 ? DisplayStyle.None : DisplayStyle.Flex;
             contador.text = n > 0 ? n.ToString(CultureInfo.InvariantCulture) : "";
@@ -280,7 +284,7 @@ namespace Nomos.Live
 
         void LeerPausa(string texto)
         {
-            try { pausado = Json.Bool(Json.Parse(texto), "paused"); } catch (FormatException) { }
+            try { var st = Json.Parse(texto); pausado = Json.Bool(st, "paused"); esperanTotal = (int)Json.Num(Json.De(st, "teEsperan"), "total", teEsperan?.Cuenta ?? 0); } catch (FormatException) { }
             PintarEstado();
         }
 
