@@ -140,6 +140,43 @@ test('POST /vivo/paso: ahora y hecho en el mismo mensaje; el mismo script hecho 
   assert.deepEqual(de(otroId).map((a: any) => [a.texto, a.estado, a.error]), [['subo el cubo', 'error', 'sin_respuesta']]);
 });
 
+test('la actividad de un paso lleva su id', async t => {
+  const g = await juego(t);
+  g.leido('pon un cubo');
+  const p = {id: 'p1', texto: 'creo el cubo', hash: 'h1'};
+  await g.call('POST', '/vivo/paso', {...p, estado: 'ahora'});
+  await g.call('POST', '/vivo/paso', {...p, estado: 'hecho', cambios: {creados: ['Cubo'], modificados: [], borrados: [], archivos: {creados: ['Assets/Cubo.prefab'], borrados: []}}});
+  const a = (await g.call('GET', '/messages')).body[0].actividad[0];
+  assert.equal(a.id, 'p1');
+  assert.equal(a.deshecho, false);
+  assert.deepEqual(a.cambios.archivos.creados, ['Assets/Cubo.prefab']);
+});
+
+test('un pedido deshecho marca sus pasos', async t => {
+  const g = await juego(t), messageId = g.leido('pon dos cubos');
+  for (const id of ['p1', 'p2']) {
+    await g.call('POST', '/vivo/paso', {id, texto: 'cubo ' + id, hash: 'h-' + id, estado: 'ahora'});
+    await g.call('POST', '/vivo/paso', {id, texto: 'cubo ' + id, hash: 'h-' + id, estado: 'hecho'});
+  }
+  const mal = await g.call('POST', '/vivo/deshecho', {messageId, pasos: ['p1', 'inventado']});
+  assert.equal(mal.status, 400);
+  assert.equal(mal.body.error, 'invalid_deshecho');
+  assert.equal((await g.call('POST', '/vivo/deshecho', {messageId, pasos: []})).status, 400);
+  assert.equal((await g.call('POST', '/vivo/deshecho', {messageId: 'no-existe', pasos: ['p1']})).status, 404);
+  const ok = await g.call('POST', '/vivo/deshecho', {messageId, pasos: ['p2', 'p1']});
+  assert.equal(ok.status, 201);
+  assert.equal(typeof ok.body.seq, 'number');
+  const m = (await g.call('GET', '/messages')).body.find((x: any) => x.id === messageId);
+  assert.deepEqual(m.actividad.map((a: any) => [a.id, a.deshecho]), [['p1', true], ['p2', true]]);
+  // el director se entera por el brief y repetir un paso deshecho no da paso_repetido
+  const brief = renderDirectorBrief(g.db, g.dataDir);
+  assert.match(brief, /cubo p1 \(deshecho por la persona\)/);
+  assert.doesNotMatch(brief, /hecho: cubo p1/);
+  const otra = await g.call('POST', '/vivo/paso', {id: 'p3', texto: 'cubo p1', hash: 'h-p1', estado: 'ahora'});
+  assert.equal(otra.status, 201);
+  assert.equal(otra.body.repetido, undefined);
+});
+
 test('componentes: prueba se valida; pasos con taskId se marcan con el estado de la tarea; teEspera y teEsperan cuentan lo mismo', async t => {
   const g = await juego(t, 'unreal'), messageId = g.leido('plan');
   const a = (await g.call('POST', '/tasks', {...tarea, directa: true})).body, b = (await g.call('POST', '/tasks', {...tarea, title: 'Menú', directa: true})).body;

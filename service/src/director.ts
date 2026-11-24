@@ -112,6 +112,9 @@ export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new
     ya: (pasos => pasos.length ? ['## Lo que ya hay', '', ...pasos, '', ''].join('\n') : '')(db.prepare(`select payload,created_at at from events
       where type='vivo.paso' and json_extract(payload,'$.estado') in ('hecho','error') order by seq desc limit 8`).all().map(r => {
       const p = JSON.parse(r.payload as string), c = p.cambios ?? {};
+      // un paso que la persona deshizo desde la ventana (vivo.deshecho) ya no está hecho
+      if (p.estado === 'hecho' && db.prepare(`select 1 from events d, json_each(d.payload,'$.pasos') j where d.type='vivo.deshecho' and j.value=?`).get(p.id))
+        return `- ${String(r.at).slice(11, 16)} ${cell(p.texto)} (deshecho por la persona)`;
       const lista = ['creados', 'modificados', 'borrados'].flatMap(k => Array.isArray(c[k]) && c[k].length ? [`${k} ${c[k].slice(0, 3).join(', ')}`] : []);
       return `- ${String(r.at).slice(11, 16)} ${p.estado === 'hecho' ? 'hecho' : 'falló'}: ${cell(p.texto)}${lista.length ? ` · ${cell(lista.join('; '))}` : ''}`;
     })),
