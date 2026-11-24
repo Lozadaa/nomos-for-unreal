@@ -4,6 +4,9 @@ Catálogo curado de paquetes gratis (GitHub / OpenUPM) que Nomos conoce. Lo lee 
 ya están en `Packages/manifest.json`; `nomos unity paquete "<nombre>" --si` añade al manifest solo las filas en estado
 `instalable`. Instalar código de terceros siempre se pregunta antes a la persona con un bloque `opciones`.
 
+Una fila puede llevar una octava columna, `Requiere`, con nombres de otras filas separados por comas: se instalan con ella.
+Las filas cuyo «Para qué» acaba en «; propia» son bibliotecas de la casa y salen nombradas en el brief del director.
+
 Licencia y último cambio: API de GitHub, 2026-11-24. El paquete y la URL (con su `?path=`) salen del `package.json` de cada
 repositorio, comprobado ese mismo día. Por defecto: VContainer para inyección de dependencias y R3 para programación
 reactiva (decisión de Richard, 2026-11-24).

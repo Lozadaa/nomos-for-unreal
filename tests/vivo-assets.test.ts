@@ -131,3 +131,48 @@ test('paquetes: el catálogo marca lo instalado; instalar pide permiso, solo lo 
   assert.equal((await g.nomos('paquete', 'LitMotion', '--quitar', '--si')).code, 0);
   assert.equal(manifest()['com.annulusgames.lit-motion'], undefined, 'deshacer es quitar la línea');
 });
+
+/** Un catálogo de prueba con las dos bibliotecas de la casa: UI base requiere Fuentes. */
+function catalogoPropio(t: TestContext, g: {root: string}) {
+  const archivo = join(g.root, 'paquetes.md'), antes = process.env.NOMOS_PAQUETES;
+  writeFileSync(archivo, ['| Nombre | Para qué | Paquete | URL de git (UPM) | Licencia | Último cambio | Estado | Requiere |', '|---|---|---|---|---|---|---|---|',
+    '| Fuentes | Fuentes libres con Font Assets; propia | com.lozadaa.fuentes | https://github.com/Lozadaa/unity-fuentes.git?path=Packages/com.lozadaa.fuentes#v0.1.0 | OFL-1.1 | 2026-11-24 | instalable | — |',
+    '| UI base | Elementos de UI Toolkit por tokens; propia | com.lozadaa.ui-base | https://github.com/Lozadaa/unity-ui-base.git?path=Packages/com.lozadaa.ui-base#v0.1.0 | propia | 2026-11-24 | instalable | Fuentes |',
+    '| LitMotion | Tweens | com.annulusgames.lit-motion | https://github.com/annulusgames/LitMotion.git | MIT | 2026-11-22 | instalable |', ''].join('\n'));
+  process.env.NOMOS_PAQUETES = archivo;
+  t.after(() => { if (antes === undefined) delete process.env.NOMOS_PAQUETES; else process.env.NOMOS_PAQUETES = antes; });
+}
+
+test('paquetes: instalar una fila instala también lo que requiere; quitarla no arrastra a lo requerido', async t => {
+  const g = await juego(t);
+  catalogoPropio(t, g);
+  const manifest = () => JSON.parse(readFileSync(join(g.proyecto, 'Packages', 'manifest.json'), 'utf8')).dependencies;
+  const filas = JSON.parse((await g.nomos('paquetes', '--json')).stdout);
+  assert.deepEqual(filas.map((p: any) => [p.nombre, p.requiere, p.propia]), [['Fuentes', [], true], ['UI base', ['Fuentes'], true], ['LitMotion', [], false]]);
+
+  const si = await g.nomos('paquete', 'UI base', '--si');
+  assert.equal(si.code, 0, si.stderr);
+  assert.deepEqual(ultima(si.stdout).requiere, ['Fuentes']);
+  assert.match(manifest()['com.lozadaa.ui-base'], /unity-ui-base\.git/);
+  assert.match(manifest()['com.lozadaa.fuentes'], /unity-fuentes\.git/);
+  assert.equal(ultima((await g.nomos('paquete', 'UI base', '--si')).stdout).ya, true, 'con las dos puestas no hay nada que hacer');
+
+  assert.equal((await g.nomos('paquete', 'UI base', '--quitar', '--si')).code, 0);
+  assert.equal(manifest()['com.lozadaa.ui-base'], undefined);
+  assert.match(manifest()['com.lozadaa.fuentes'], /unity-fuentes\.git/, 'Fuentes se queda');
+  const otra = await g.nomos('paquete', 'UI base', '--si');
+  assert.equal(ultima(otra.stdout).requiere, undefined, 'Fuentes ya estaba: no se reescribe');
+});
+
+test('el brief nombra las bibliotecas propias y dice si están instaladas; sin ellas, no dice nada', async t => {
+  const g = await juego(t);
+  assert.doesNotMatch(renderDirectorBrief(g.db, g.dataDir), /Bibliotecas propias/);
+  catalogoPropio(t, g);
+  const manifest = join(g.proyecto, 'Packages', 'manifest.json'), m = JSON.parse(readFileSync(manifest, 'utf8'));
+  m.dependencies['com.lozadaa.fuentes'] = 'https://github.com/Lozadaa/unity-fuentes.git';
+  writeFileSync(manifest, JSON.stringify(m));
+  const brief = renderDirectorBrief(g.db, g.dataDir);
+  assert.ok(brief.includes('Bibliotecas propias: Fuentes (instalada), UI base (sin instalar). Antes de elegir una fuente o escribir UI, instálalas (pregunta)'
+    + ' y lee `references/biblioteca-fuentes.md` y `references/biblioteca-ui-base.md`.'), brief);
+  assert.ok(brief.split('\n').length <= 60);
+});

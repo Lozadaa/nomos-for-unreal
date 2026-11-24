@@ -408,7 +408,10 @@ descarga. Solo lee la caché local de Unity, `%APPDATA%/Unity/Asset Store-5.x/<a
   `dependencies` como un paso. Sin `--si`: `{"ok":false,"error":"pide_permiso"}` (instalar código de terceros siempre se
   pregunta). Solo las filas `instalable`; las demás dan `no_instalable` con su `estado`. Otros errores:
   `paquete_desconocido`, `sin_manifest`. Ya instalado: `{"ok":true,"ya":true}`. «Deshacer» del chat no lo cubre: se
-  deshace con `--quitar`.
+  deshace con `--quitar`. Octava columna opcional `Requiere` (nombres de otras filas): se instalan en el mismo paso y la línea
+  lleva `requiere: [...]`; `--quitar` no las arrastra. Cada fila trae además `requiere` y `propia` («Para qué» acaba en
+  «; propia»); con filas propias el brief añade «Bibliotecas propias: Fuentes (instalada | sin instalar), …» y manda leer
+  `references/biblioteca-<nombre>.md`. `NOMOS_PAQUETES` cambia el archivo del catálogo (pruebas).
 - Brief del director (Unity): una sola línea «Assets y paquetes: N assets descargados (importados: …), M paquetes
   instalables en el catálogo (instalados: …); `nomos unity assets` / `nomos unity paquetes`. Úsalos antes de escribir a
   mano lo que ya hacen; para instalar, pregunta».

@@ -8,7 +8,7 @@ import { dbFile } from '../legacy.ts';
 import { encolar, pasoRegistrado, runEnMarcha } from '../editor/vivo.ts';
 import { nomosSkills } from '../skills-install.ts';
 import { vivoDirUnity } from './vivo.ts';
-import { listarPaquetes, type Paquete } from './paquetes.ts';
+import { lineaPropias, listarPaquetes, type Paquete } from './paquetes.ts';
 
 /**
  * Los assets de la Asset Store que la persona ya descargó: se leen de la caché local de Unity, nunca de la tienda (sus
@@ -70,7 +70,7 @@ export function lineaAssets(projectDir: string, db: DatabaseSync): string {
   const importados = lista.filter(a => a.importado).map(a => a.nombre), instalados = paquetes.filter(p => p.instalado).map(p => p.nombre);
   return `Assets y paquetes: ${lista.length} assets descargados (importados: ${importados.join(', ') || 'ninguno'}), ${paquetes.filter(p => p.instalable).length} paquetes`
     + ` instalables en el catálogo (instalados: ${instalados.join(', ') || 'ninguno'}); \`nomos unity assets\` / \`nomos unity paquetes\`.`
-    + ' Úsalos antes de escribir a mano lo que ya hacen; para instalar, pregunta.';
+    + ' Úsalos antes de escribir a mano lo que ya hacen; para instalar, pregunta.' + lineaPropias(paquetes);
 }
 
 export const LIMITE_MB = 50;

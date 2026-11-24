@@ -74,6 +74,10 @@ instalados. Para inyección de dependencias, VContainer; para programación reac
 Instalar es `nomos unity paquete "<nombre>" --si`, solo después de preguntar a la persona con un bloque `opciones`;
 sin `--si` devuelve `pide_permiso`. Se deshace con `--quitar`. Las filas `manual` se explican a la persona, no se instalan.
 
+Bibliotecas propias: si el catálogo trae «Fuentes» y «UI base», el brief dice si están instaladas. Antes de elegir una
+fuente o escribir UI, instálalas (preguntando) y lee `references/biblioteca-fuentes.md` y `references/biblioteca-ui-base.md`.
+Una fila con `Requiere` instala también lo que nombra.
+
 ## Cada paso recompila
 
 Unity no tiene Python: cada paso es una compilación y una recarga de scripts, varios segundos. Junta en un solo paso los
