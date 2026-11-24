@@ -1,16 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using UnityEditor;
-using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace Nomos.Live
 {
     /// <summary>
-    /// La ventana «Nomos»: fila de estado y tres secciones (Conversación, Tareas, Te esperan). UI Toolkit escrito en C#,
-    /// con los estilos e iconos del editor. Refresca cada 3 s solo mientras se ve.
+    /// La ventana «Nomos»: arriba qué pasa y qué puedes hacer; debajo Conversación, Tareas y Te esperan.
+    /// UI Toolkit con el estilo de Nomos (Nomos.uss). Refresca cada 3 s solo mientras se ve.
     /// </summary>
     public class NomosVentana : EditorWindow
     {
@@ -18,15 +18,14 @@ namespace Nomos.Live
         const double Refresco = 3;
         static readonly string[] Segmentos = { "Conversación", "Tareas", "Te esperan" };
 
-        Image punto;
-        Label frase, sinNomos;
+        VisualElement punto, sinNomos, cuerpo, contenido;
+        Label frase, pista, esperan, contador;
         Button iniciar, pausa;
-        VisualElement cuerpo, contenido;
         internal VisualElement fichas;
-        readonly ToolbarToggle[] toggles = new ToolbarToggle[3];
-        NomosConversacion conversacion;
-        NomosTareas tareas;
-        NomosTeEsperan teEsperan;
+        readonly Button[] segmentos = new Button[3];
+        internal NomosConversacion conversacion;
+        internal NomosTareas tareas;
+        internal NomosTeEsperan teEsperan;
         bool visible, pausado;
         double proximo;
         int seccion;
@@ -43,7 +42,7 @@ namespace Nomos.Live
             }
             var w = CreateInstance<NomosVentana>();
             w.titleContent = new GUIContent("Nomos");
-            w.minSize = new Vector2(320, 360);
+            w.minSize = new Vector2(360, 420);
             w.position = Guardada(KPosicion, new Vector2(480, 720));
             w.Show();   // flotante; se puede acoplar arrastrando la pestaña
             return w;
@@ -93,60 +92,75 @@ namespace Nomos.Live
 
         void CreateGUI()
         {
-            var raiz = rootVisualElement;
-            raiz.style.flexGrow = 1;
+            var raiz = NomosUI.Aplicar(rootVisualElement);
 
-            var fila = new VisualElement();
-            fila.style.flexDirection = FlexDirection.Row;
-            fila.style.alignItems = Align.Center;
-            fila.style.paddingLeft = fila.style.paddingRight = 6;
-            fila.style.paddingTop = fila.style.paddingBottom = 4;
-            fila.style.flexWrap = Wrap.Wrap;
-            punto = NomosIconos.Imagen(null, 16);
-            frase = new Label();
-            frase.style.marginLeft = 4;
-            frase.style.marginRight = 8;
-            iniciar = new Button(NomosServicio.Iniciar) { text = "Iniciar", tooltip = "Arranca el servicio de Nomos de este proyecto" };
-            pausa = new Button(CambiarPausa);
-            fichas = new VisualElement();
-            fichas.style.flexDirection = FlexDirection.Row;
-            fichas.style.flexWrap = Wrap.Wrap;
-            fichas.style.flexGrow = 1;
-            fichas.style.marginLeft = 6;
-            fila.Add(punto); fila.Add(frase); fila.Add(iniciar); fila.Add(pausa); fila.Add(fichas);
-            raiz.Add(fila);
+            var cabecera = NomosUI.Caja("cabecera");
+            var fila = NomosUI.Caja("cabecera-fila");
+            punto = NomosUI.Punto("e-cola");
+            frase = NomosUI.Texto("", "titulo-ventana", "corta");
+            iniciar = NomosUI.Boton("Iniciar", Iniciar, principal: true);
+            iniciar.tooltip = "Arranca el servicio de Nomos de este proyecto.";
+            pausa = NomosUI.Boton("Parar", CambiarPausa);
+            fila.Add(punto); fila.Add(frase); fila.Add(NomosUI.Caja("hueco")); fila.Add(iniciar); fila.Add(pausa);
+            cabecera.Add(fila);
+            pista = NomosUI.Texto("", "dim", "abajo-4");
+            cabecera.Add(pista);
+            esperan = NomosUI.Texto("", "attn", "abajo-4");
+            esperan.RegisterCallback<ClickEvent>(_ => Mostrar(2));
+            cabecera.Add(esperan);
+            fichas = NomosUI.Caja("fichas");
+            cabecera.Add(fichas);
+            raiz.Add(cabecera);
 
-            sinNomos = new Label("Este proyecto no tiene Nomos. Desde el repo de Nomos: `nomos embed <juego>`");
-            sinNomos.style.whiteSpace = WhiteSpace.Normal;
-            sinNomos.style.marginLeft = sinNomos.style.marginRight = 8;
-            sinNomos.style.marginTop = 12;
+            sinNomos = NomosUI.Caja("lista");
+            var tarjeta = NomosUI.Caja("tarjeta");
+            tarjeta.Add(NomosUI.Texto("Este proyecto todavía no tiene Nomos.", "titulo-seccion"));
+            tarjeta.Add(NomosUI.Texto("Para traerlo, abre una terminal en el repo de Nomos y escribe:", "dim", "abajo-8"));
+            tarjeta.Add(NomosUI.Texto("nomos embed <carpeta de este juego>", "mono", "abajo-8"));
+            tarjeta.Add(NomosUI.Texto("Luego vuelve aquí: esta ventana lo detecta sola.", "dim", "abajo-8"));
+            sinNomos.Add(tarjeta);
             raiz.Add(sinNomos);
 
-            cuerpo = new VisualElement();
+            cuerpo = NomosUI.Caja();
             cuerpo.style.flexGrow = 1;
-            var barra = new Toolbar();
+            var barra = NomosUI.Caja("segmentos");
             for (int i = 0; i < Segmentos.Length; i++)
             {
                 int indice = i;
-                toggles[i] = new ToolbarToggle { text = Segmentos[i] };
-                toggles[i].style.flexGrow = 1;
-                toggles[i].RegisterValueChangedCallback(e => { if (e.newValue) Mostrar(indice); else if (seccion == indice) toggles[indice].SetValueWithoutNotify(true); });
-                barra.Add(toggles[i]);
+                var b = new Button(() => Mostrar(indice)) { text = "" };
+                b.AddToClassList("segmento");
+                b.Add(NomosUI.Texto(Segmentos[i]));
+                if (i == 2) { contador = NomosUI.Texto("", "contador"); b.Add(contador); }
+                segmentos[i] = b;
+                barra.Add(b);
             }
             cuerpo.Add(barra);
-            contenido = new VisualElement();
+            contenido = NomosUI.Caja();
             contenido.style.flexGrow = 1;
+            contenido.style.overflow = Overflow.Hidden;
             cuerpo.Add(contenido);
             raiz.Add(cuerpo);
 
             conversacion = new NomosConversacion(AbrirDetalleDeTarea);
             tareas = new NomosTareas();
             teEsperan = new NomosTeEsperan();
-            teEsperan.CuentaCambio += PintarContador;
+            teEsperan.CuentaCambio += _ => PintarEstado();
+
+            raiz.RegisterCallback<KeyDownEvent>(e =>
+            {
+                if (e.keyCode == KeyCode.Escape && seccion == 1 && tareas.Volver()) e.StopPropagation();
+            });
 
             Mostrar(Mathf.Clamp(EditorPrefs.GetInt(KSeccion, 0), 0, 2));
             PintarFichas();
             NomosServicio.Comprobar();
+        }
+
+        void Iniciar()
+        {
+            iniciar.SetEnabled(false);   // respuesta inmediata: la frase pasa a «arrancando»
+            NomosServicio.Iniciar();
+            PintarEstado();
         }
 
         void AbrirDetalleDeTarea(string taskId)
@@ -155,17 +169,29 @@ namespace Nomos.Live
             tareas.AbrirDetalle(taskId);
         }
 
-        void Mostrar(int indice)
+        internal void Mostrar(int indice)
         {
             seccion = indice;
             EditorPrefs.SetInt(KSeccion, indice);
-            for (int i = 0; i < toggles.Length; i++) toggles[i]?.SetValueWithoutNotify(i == indice);
-            contenido?.Clear();
-            contenido?.Add(indice == 0 ? conversacion.Raiz : indice == 1 ? tareas.Raiz : teEsperan.Raiz);
+            for (int i = 0; i < segmentos.Length; i++) segmentos[i]?.EnableInClassList("activo", i == indice);
+            if (contenido == null) return;
+            contenido.Clear();
+            contenido.Add(indice == 0 ? conversacion.Raiz : indice == 1 ? tareas.Raiz : teEsperan.Raiz);
             proximo = 0;
         }
 
-        void PintarContador(int n) => toggles[2].text = n > 0 ? $"Te esperan ({n})" : "Te esperan";
+        /// <summary>Lo primero que se lee: qué pasa, en una frase llana.</summary>
+        internal string FraseEstado()
+        {
+            var e = NomosServicio.Estado;
+            if (e == NomosEstado.SinNomos) return "Nomos no está en este proyecto";
+            if (e == NomosEstado.Arrancando) return "Nomos está arrancando…";
+            if (e == NomosEstado.Parado) return NomosServicio.Frase;
+            if (pausado) return "Nomos está en pausa";
+            int tareasEnMarcha = NomosVivo.Agentes.Values.Select(a => a.taskId).Where(t => t.Length > 0 && t != "director").Distinct().Count();
+            if (tareasEnMarcha > 0) return "Nomos está trabajando en " + NomosUI.Cuenta(tareasEnMarcha, "tarea", "tareas");
+            return NomosVivo.Agentes.Count > 0 ? "Nomos está atendiendo tus mensajes" : "Nomos está listo";
+        }
 
         internal void PintarEstado()
         {
@@ -173,36 +199,35 @@ namespace Nomos.Live
             var e = NomosServicio.Estado;
             bool hay = e != NomosEstado.SinNomos;
             sinNomos.style.display = hay ? DisplayStyle.None : DisplayStyle.Flex;
-            cuerpo.style.display = hay ? DisplayStyle.Flex : DisplayStyle.None;
-            punto.image = NomosIconos.Punto();
-            punto.tintColor = NomosIconos.Estado(e);
-            frase.text = e == NomosEstado.SinNomos ? "" : FraseConAgentes();
+            // parado no hay nada que leer: solo la frase y Iniciar (unas filas fantasma dirían que algo está cargando)
+            cuerpo.style.display = hay && e != NomosEstado.Parado ? DisplayStyle.Flex : DisplayStyle.None;
+            foreach (var c in new[] { "e-ok", "e-toca", "e-mal", "e-cola", "e-run" }) punto.RemoveFromClassList(c);
+            punto.AddToClassList(e == NomosEstado.Listo ? (pausado ? "e-toca" : "e-ok") : e == NomosEstado.Arrancando ? "e-run" : e == NomosEstado.Parado ? "e-mal" : "e-cola");
+            frase.text = FraseEstado();
+            frase.tooltip = frase.text;
+            pista.text = e == NomosEstado.Parado ? "Pulsa Iniciar para arrancarlo. Tarda unos segundos."
+                : e == NomosEstado.Arrancando ? "Suele tardar menos de medio minuto." : "";
+            pista.style.display = pista.text.Length > 0 ? DisplayStyle.Flex : DisplayStyle.None;
             iniciar.style.display = e == NomosEstado.Parado ? DisplayStyle.Flex : DisplayStyle.None;
+            iniciar.SetEnabled(true);
             pausa.style.display = e == NomosEstado.Listo ? DisplayStyle.Flex : DisplayStyle.None;
             pausa.text = pausado ? "Seguir" : "Parar";
-            pausa.tooltip = pausado ? "El director vuelve a repartir trabajo" : "El director deja de repartir trabajo nuevo";
+            pausa.tooltip = pausado ? "Nomos vuelve a repartir trabajo." : "Nomos termina lo que tiene entre manos y no empieza nada nuevo.";
+            int n = e == NomosEstado.Listo && teEsperan != null ? teEsperan.Cuenta : 0;
+            esperan.text = n == 0 ? "" : n == 1 ? "1 cosa te espera" : $"{n} cosas te esperan";
+            esperan.style.display = n == 0 ? DisplayStyle.None : DisplayStyle.Flex;
+            contador.text = n > 0 ? n.ToString(CultureInfo.InvariantCulture) : "";
+            fichas.style.display = e == NomosEstado.Listo && NomosVivo.Agentes.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
-        string FraseConAgentes()
-        {
-            int n = NomosVivo.Agentes.Count;
-            return NomosServicio.Estado == NomosEstado.Listo && n > 0 ? $"Listo · {n} {(n == 1 ? "agente" : "agentes")}" : NomosServicio.Frase;
-        }
-
-        /// <summary>Una ficha por agente en marcha: punto de su color, nombre y rol, y «en &lt;escena&gt;» si toca otra.</summary>
+        /// <summary>Una ficha por agente en marcha: punto y borde de su color, nombre y rol, y «en &lt;escena&gt;» si toca otra.</summary>
         void PintarFichas()
         {
             if (fichas == null) return;
             fichas.Clear();
             foreach (var a in NomosVivo.Agentes.Values)
             {
-                var ficha = NomosUI.Fila();
-                ficha.style.marginRight = 8;
-                ficha.Add(NomosIconos.Imagen(NomosIconos.Punto(), 10, a.color));
-                var texto = new Label(NomosVivo.TextoFicha(a));
-                texto.style.marginLeft = 2;
-                ficha.Add(texto);
-                ficha.tooltip = NomosVivo.Tooltip(a);
+                var ficha = NomosUI.ChipAgente(a, "ficha");
                 var agente = a;
                 ficha.RegisterCallback<ClickEvent>(_ => NomosVivo.Enfocar(agente));
                 NomosUI.Menu(ficha, m => NomosVivo.Menu(agente, m));
@@ -211,11 +236,16 @@ namespace Nomos.Live
             PintarEstado();
         }
 
-        void CambiarPausa() =>
-            NomosServicio.Post(pausado ? "/director/resume" : "/director/pause", new System.Collections.Generic.Dictionary<string, object>(), (ok, texto) =>
+        void CambiarPausa()
+        {
+            pausado = !pausado;   // respuesta inmediata; se corrige si el servicio dice otra cosa
+            PintarEstado();
+            NomosServicio.Post(pausado ? "/director/pause" : "/director/resume", new Dictionary<string, object>(), (ok, texto) =>
             {
                 if (ok) LeerPausa(texto);
+                else { pausado = !pausado; PintarEstado(); }
             });
+        }
 
         void LeerPausa(string texto)
         {
@@ -229,109 +259,15 @@ namespace Nomos.Live
             proximo = EditorApplication.timeSinceStartup + Refresco;
             // ponytail: sondeo de 3 s desde C# (cero tokens); si se nota lento, una petición larga sobre /events como la de los toques
             if (NomosServicio.Estado != NomosEstado.Listo) return;
+            Refrescar();
+        }
+
+        internal void Refrescar()
+        {
             NomosServicio.Get("/status", (ok, texto) => { if (ok) LeerPausa(texto); });
-            teEsperan.Refrescar();   // también es el contador de su segmento
+            teEsperan.Refrescar();   // también es el contador
+            tareas.Refrescar();   // también da los títulos a los chips de la conversación
             if (seccion == 0) conversacion.Refrescar();
-            else if (seccion == 1) tareas.Refrescar();
         }
-    }
-
-    /// <summary>Iconos del propio editor (nunca dibujados a mano). Se toma el primer nombre que exista en esta versión.</summary>
-    public static class NomosIconos
-    {
-        public static Texture2D Buscar(params string[] nombres)
-        {
-            foreach (var n in nombres)
-            {
-                var t = EditorGUIUtility.FindTexture(n);
-                if (t != null) return t;
-            }
-            return null;
-        }
-
-        /// <summary>Color del punto de estado (verde listo, ámbar arrancando, rojo parado).</summary>
-        public static Color Estado(NomosEstado e) =>
-            e == NomosEstado.Listo ? new Color(0.3f, 0.8f, 0.35f) : e == NomosEstado.Arrancando ? new Color(0.95f, 0.7f, 0.2f) : new Color(0.9f, 0.3f, 0.25f);
-
-        /// <summary>Flecha del editor (apunta a la derecha); el cursor la gira y la tiñe.</summary>
-        public static Texture2D Flecha() => Buscar(EditorGUIUtility.isProSkin ? "d_PlayButton" : "PlayButton", "PlayButton");
-
-        /// <summary>Un punto claro del editor que se tiñe con el color del agente.</summary>
-        public static Texture2D Punto() => Buscar("sv_icon_dot0_pix16_gizmo", "winbtn_mac_inact");
-
-        public static Image Imagen(Texture2D t, float tam, Color? tinte = null)
-        {
-            var img = new Image { image = t, scaleMode = ScaleMode.ScaleToFit };
-            img.style.width = img.style.height = tam;
-            img.style.flexShrink = 0;
-            if (tinte.HasValue) img.tintColor = tinte.Value;
-            return img;
-        }
-    }
-
-    /// <summary>Piezas de interfaz que comparten las secciones.</summary>
-    public static class NomosUI
-    {
-        public static Label Texto(string texto, bool negrita = false, bool tenue = false)
-        {
-            var l = new Label(texto);
-            l.style.whiteSpace = WhiteSpace.Normal;
-            if (negrita) l.style.unityFontStyleAndWeight = FontStyle.Bold;
-            if (tenue) l.style.opacity = 0.7f;
-            return l;
-        }
-
-        public static VisualElement Fila()
-        {
-            var f = new VisualElement();
-            f.style.flexDirection = FlexDirection.Row;
-            f.style.alignItems = Align.Center;
-            return f;
-        }
-
-        /// <summary>Elemento con su menú de clic derecho (sin filas fijas de botones).</summary>
-        public static void Menu(VisualElement e, Action<GenericMenu> llenar) =>
-            e.RegisterCallback<MouseDownEvent>(ev =>
-            {
-                if (ev.button != 1) return;
-                var m = new GenericMenu();
-                llenar(m);
-                m.ShowAsContext();
-                ev.StopPropagation();
-            });
-
-        /// <summary>Caja de una línea que envía con Enter y se quita con Esc.</summary>
-        public static TextField Caja(string marcador, Action<string> enviar, Action cancelar = null)
-        {
-            var campo = new TextField();
-            campo.textEdition.placeholder = marcador;
-            campo.RegisterCallback<KeyDownEvent>(e =>
-            {
-                if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter)
-                {
-                    var t = campo.value?.Trim();
-                    if (!string.IsNullOrEmpty(t)) enviar(t);
-                    e.StopImmediatePropagation();
-                }
-                else if (e.keyCode == KeyCode.Escape && cancelar != null)
-                {
-                    cancelar();
-                    e.StopImmediatePropagation();
-                }
-            }, TrickleDown.TrickleDown);
-            return campo;
-        }
-
-        public static string Hace(DateTime cuando, DateTime ahora)
-        {
-            var d = ahora - cuando;
-            if (d.TotalMinutes < 1) return "ahora";
-            if (d.TotalHours < 1) return $"hace {(int)d.TotalMinutes} min";
-            if (d.TotalDays < 1) return $"hace {(int)d.TotalHours} h";
-            return $"hace {(int)d.TotalDays} d";
-        }
-
-        public static DateTime? Fecha(string iso) =>
-            DateTime.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var f) ? f : (DateTime?)null;
     }
 }

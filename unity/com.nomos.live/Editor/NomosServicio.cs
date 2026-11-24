@@ -205,6 +205,15 @@ namespace Nomos.Live
             };
         }
 
+        /// <summary>Solo capturas: fija un estado (Arrancando se mantiene 10 min sin mirar el servicio).</summary>
+        internal static void FijarParaCapturas(NomosEstado e)
+        {
+            SessionState.SetFloat(KLimite, (float)(Ahora + 600));
+            Programar(e == NomosEstado.Listo ? CadaListo : 600);
+            Estado = e;
+            Cambio?.Invoke();
+        }
+
         /// <summary>Solo pruebas: vuelve al estado inicial.</summary>
         public static void Reiniciar()
         {
