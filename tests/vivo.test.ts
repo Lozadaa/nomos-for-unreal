@@ -216,3 +216,15 @@ test('nomos_caliente.py en modo persona: abre y cierra el paso (también si fall
     assert.deepEqual(oks, [true, false, true]);
   } finally { removeDir(dir); }
 });
+
+test('puertoLibre salta un puerto ocupado y devuelve el siguiente libre', async () => {
+  const { createServer } = await import('node:net');
+  const { puertoLibre } = await import('../service/src/puerto.ts');
+  const ocupado = createServer();
+  await new Promise<void>(r => ocupado.listen(0, '127.0.0.1', () => r()));
+  const p = (ocupado.address() as { port: number }).port;
+  try {
+    const elegido = await puertoLibre(p);
+    assert.ok(elegido > p && elegido < p + 20);
+  } finally { await new Promise(r => ocupado.close(r)); }
+});

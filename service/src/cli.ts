@@ -8,6 +8,7 @@ import { readServiceInfo, isAlive, serviceUrl } from "./service-info.ts";
 import { request, serviceInfo, ServiceError } from "./client.ts";
 import { watch } from "./watcher.ts";
 import { openDb } from "./db.ts";
+import { puertoLibre } from "./puerto.ts";
 import { seed } from "./seed.ts";
 import { directorCli } from './cli-director.ts';
 import { renderDirectorBrief } from './director.ts';
@@ -65,7 +66,7 @@ async function main() {
     force: { type: "boolean", default: false }, session: { type: "string" }, types: { type: "string" }, "no-open": { type: "boolean", default: false },
     "new-token": { type: "boolean", default: false }, "no-guardian": { type: "boolean", default: false } } });
   const [command, ...args] = positionals; const dataDir = resolve(values.data!);
-  const session = values.session?.trim(); const port = Number(values.port);
+  const session = values.session?.trim(); let port = Number(values.port);
   const commands = ["start", "status", "vigila", "ack", "typing", "reply", "stop", "seed", "doctor", "reanudacion", "brief"];
   if (!commands.includes(command) || !Number.isInteger(port) || port < 1 || port > 65535
     || (["ack", "vigila"].includes(command) && !session) || (values.types!==undefined && command!=='vigila') || (values["new-token"] && command!=='start')
@@ -113,6 +114,8 @@ async function main() {
       if (missing.length) throw new Error(`Falta lo necesario para Nomos: ${missing.map(r => `${r.name} (${r.lost})`).join('; ')}. Detalle: nomos doctor`);
       // máquina y reglas: en un juego sin config.json, el primer start en una terminal pregunta las reglas de operación
       if (!existsSync(join(dataDir, 'config.json'))) await preguntarOperacion(dataDir).catch(() => null);
+      // Nomos en vivo: sin --port explícito, el Nomos de otro juego en el 8780 no impide arrancar este
+      if (!process.argv.some(a => a === "--port" || a.startsWith("--port="))) port = await puertoLibre(port);
       const child = spawn(process.execPath, [join(import.meta.dirname, "server.ts"), "--serve", "--data", dataDir, "--port", String(port),
         ...(values["new-token"] ? ["--new-token"] : [])],
         { detached: true, stdio: "ignore", windowsHide: true });
