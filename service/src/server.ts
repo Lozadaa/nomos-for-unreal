@@ -1,4 +1,5 @@
-import { reaccionar } from './chat.ts';
+import { contestarBloque, reaccionar } from './chat.ts';
+import { validarBloques } from './vivo/bloques.ts';
 import * as http from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import { createMessage, getMessage, ackEvent, publishReply, heartbeat, status, appendEvent } from "./store.ts";
@@ -155,8 +156,11 @@ export function createServer(db: DatabaseSync, token: string, webDir: string, da
           if (!["web", "unreal", "unity"].includes(origin as string)) return json(res, 400, { error: "invalid_origin" });
           return json(res, 201, createMessage(db, data.text + lineaMotor(origin as string, data.contexto), origin as string));
         }
-        if (parts.length === 4) return json(res, 201, publishReply(db, parts[2], data.text));
+        if (parts.length === 4) return json(res, 201, publishReply(db, parts[2], data.text, validarBloques(db, data.bloques)));
       }
+      // componentes: la persona contesta un bloque de una respuesta (crea su mensaje y despierta al director)
+      if (parts.length === 6 && parts[1] === "messages" && parts[3] === "bloques" && parts[5] === "respuesta")
+        return json(res, 201, contestarBloque(db, parts[2], decodeURIComponent(parts[4]), data.elegidas, data.texto));
       // Nomos en vivo: una reacción (un emoji) a un mensaje, sin escribir respuesta; la última sustituye a la anterior
       if (parts.length === 4 && parts[1] === "messages" && parts[3] === "reaccion") return json(res, 201, reaccionar(db, parts[2], data.emoji));
       // hito 10: el director avisa de que empieza a redactar la respuesta
@@ -177,7 +181,7 @@ export function createServer(db: DatabaseSync, token: string, webDir: string, da
       const message = (error as NodeJS.ErrnoException).code === "ERR_INVALID_URL" ? "invalid_url"
         : error instanceof Error ? error.message : "internal_error";
       const code = message === "body_too_large" ? 413 : ["invalid_json", "invalid_url"].includes(message) ? 400
-        : ["decision_stale", "not_empty", "invalid_transition", "approval_pending", "foreign_task"].includes(message) ? 409
+        : ["decision_stale", "not_empty", "invalid_transition", "approval_pending", "foreign_task", "bloque_contestado"].includes(message) ? 409
         : message.startsWith("invalid_") || ["unknown_option", "meshy_kind_not_allowed", "cascadeur_not_justified"].includes(message) ? 400
         : message.startsWith("unknown_") ? 404 : 500;
       if (!res.headersSent) json(res, code, { error: code === 500 ? "internal_error" : message });

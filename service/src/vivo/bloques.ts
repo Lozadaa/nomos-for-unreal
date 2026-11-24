@@ -1,0 +1,96 @@
+import type { DatabaseSync } from 'node:sqlite';
+
+/**
+ * Componentes en las respuestas de Nomos (docs/vivo-componentes.md): una respuesta es `text` y, si hace falta, de 1 a 6
+ * bloques de un catálogo cerrado que valida el servicio. La IA elige entre lo que existe; no inventa componentes.
+ */
+export const TIPOS = ['texto', 'tarea', 'pregunta', 'opciones', 'pasos', 'objeto', 'imagen', 'codigo', 'decision', 'aprobacion', 'aviso'] as const;
+export type TipoBloque = typeof TIPOS[number];
+export type Bloque = {tipo: TipoBloque; id: string; [campo: string]: unknown};
+export const MAX_BLOQUES = 6;
+const ORDENES = ['iniciar', 'seguir', 'recargar', 'reintentar'];
+const NIVELES = ['info', 'atencion', 'error'];
+const ESTADOS_PASO = ['hecho', 'ahora', 'pendiente'];
+
+/** Un error que dice qué bloque, por qué y cuáles hay: la IA corrige a la primera. */
+function mal(cual: string, porque: string): never {
+  throw new Error(`invalid_bloque: ${cual}: ${porque}. Tipos válidos: ${TIPOS.join(', ')}`);
+}
+const texto = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
+const existe = (db: DatabaseSync, tabla: string, id: unknown) => texto(id) && !!db.prepare(`select 1 from ${tabla} where id=?`).get(String(id));
+
+function opcionesDe(b: Bloque, cual: string, min: number, max: number) {
+  const opciones = b.opciones;
+  if (!Array.isArray(opciones) || opciones.length < min || opciones.length > max) mal(cual, `«opciones» lleva de ${min} a ${max}`);
+  const ids = new Set<string>();
+  for (const [i, o] of (opciones as Record<string, unknown>[]).entries()) {
+    if (!o || typeof o !== 'object' || !texto(o.id) || !texto(o.etiqueta)) mal(cual, `la opción ${i + 1} necesita «id» y «etiqueta»`);
+    if (ids.has(String(o.id))) mal(cual, `el id de opción «${o.id}» se repite`);
+    ids.add(String(o.id));
+  }
+}
+
+/** Valida una lista de bloques contra el catálogo y la base (tareas, decisiones y aprobaciones que existan). */
+export function validarBloques(db: DatabaseSync, bloques: unknown): Bloque[] {
+  if (bloques === undefined || bloques === null) return [];
+  if (!Array.isArray(bloques)) mal('bloques', 'tiene que ser una lista');
+  if (bloques.length > MAX_BLOQUES) mal('bloques', `como mucho ${MAX_BLOQUES}, llegaron ${bloques.length}`);
+  const ids = new Set<string>();
+  return bloques.map((crudo, i) => {
+    if (!crudo || typeof crudo !== 'object') mal(`bloque ${i + 1}`, 'no es un objeto');
+    const b = crudo as Bloque, cual = `bloque ${i + 1}${texto(b.id) ? ` («${b.id}»)` : ''}`;
+    if (!TIPOS.includes(b.tipo)) mal(cual, `el tipo «${String(b.tipo)}» no existe`);
+    if (!texto(b.id) || String(b.id).length > 32) mal(cual, 'necesita un «id» corto');
+    if (ids.has(b.id)) mal(cual, `el id «${b.id}» se repite en la respuesta`);
+    ids.add(b.id);
+    switch (b.tipo) {
+      case 'texto': if (!texto(b.md)) mal(cual, 'necesita «md»'); break;
+      case 'tarea': if (!existe(db, 'tasks', b.taskId)) mal(cual, `la tarea «${String(b.taskId)}» no existe`); break;
+      case 'decision': if (!existe(db, 'decisions', b.decisionId)) mal(cual, `la decisión «${String(b.decisionId)}» no existe`); break;
+      case 'aprobacion': if (!existe(db, 'approvals', b.approvalId)) mal(cual, `la aprobación «${String(b.approvalId)}» no existe`); break;
+      case 'pregunta':
+        if (!texto(b.pregunta)) mal(cual, 'necesita «pregunta»');
+        opcionesDe(b, cual, 2, 6);
+        if (b.varias !== undefined && typeof b.varias !== 'boolean') mal(cual, '«varias» es true o false');
+        if (b.libre !== undefined && typeof b.libre !== 'boolean') mal(cual, '«libre» es true o false');
+        break;
+      case 'opciones': opcionesDe(b, cual, 2, 5); break;
+      case 'pasos': {
+        const pasos = b.pasos;
+        if (!Array.isArray(pasos) || pasos.length < 2 || pasos.length > 8) mal(cual, '«pasos» lleva de 2 a 8');
+        for (const [j, p] of (pasos as Record<string, unknown>[]).entries())
+          if (!p || !texto(p.texto) || !ESTADOS_PASO.includes(String(p.estado))) mal(cual, `el paso ${j + 1} necesita «texto» y «estado» (${ESTADOS_PASO.join(', ')})`);
+        break;
+      }
+      case 'objeto': if (!texto(b.ruta) || !texto(b.etiqueta)) mal(cual, 'necesita «ruta» y «etiqueta»'); break;
+      case 'imagen':
+        if (!texto(b.ruta) && !texto(b.artifactId)) mal(cual, 'necesita «ruta» (dentro del proyecto) o «artifactId»');
+        if (texto(b.ruta) && (String(b.ruta).includes('..') || /^([a-z]:|[\\/])/i.test(String(b.ruta)))) mal(cual, '«ruta» va dentro del proyecto');
+        break;
+      case 'codigo': if (!texto(b.texto) && !texto(b.ruta)) mal(cual, 'necesita «texto» o «ruta»'); break;
+      case 'aviso':
+        if (!NIVELES.includes(String(b.nivel)) || !texto(b.texto)) mal(cual, `necesita «nivel» (${NIVELES.join(', ')}) y «texto»`);
+        if (b.accion !== undefined) {
+          const a = b.accion as Record<string, unknown>;
+          if (!a || !texto(a.etiqueta) || !ORDENES.includes(String(a.orden))) mal(cual, `«accion» necesita «etiqueta» y «orden» (${ORDENES.join(', ')})`);
+        }
+        break;
+    }
+    return b;
+  });
+}
+
+/** Qué se puede contestar desde el chat y cómo se lee lo elegido. */
+export function respuestaDeBloque(b: Bloque, elegidas: unknown, libre: unknown): {elegidas: string[]; texto: string} {
+  if (b.tipo !== 'pregunta' && b.tipo !== 'opciones') throw new Error(`invalid_respuesta: el bloque «${b.id}» (${b.tipo}) no se contesta`);
+  const opciones = b.opciones as {id: string; etiqueta: string}[];
+  const lista = Array.isArray(elegidas) ? elegidas.map(String) : [];
+  const otra = typeof libre === 'string' ? libre.trim() : '';
+  if (otra && !(b.tipo === 'pregunta' && b.libre)) throw new Error('invalid_respuesta: este bloque no admite «Otra cosa»');
+  if (!lista.length && !otra) throw new Error('invalid_respuesta: elige al menos una opción');
+  if (lista.length > 1 && !(b.tipo === 'pregunta' && b.varias)) throw new Error('invalid_respuesta: solo se puede elegir una');
+  const desconocida = lista.find(id => !opciones.some(o => o.id === id));
+  if (desconocida) throw new Error(`invalid_respuesta: la opción «${desconocida}» no existe`);
+  const etiquetas = lista.map(id => opciones.find(o => o.id === id)!.etiqueta);
+  return {elegidas: lista, texto: [...etiquetas, ...(otra ? [otra] : [])].join(', ')};
+}

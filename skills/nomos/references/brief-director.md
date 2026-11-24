@@ -26,6 +26,7 @@ Termina con una sola línea: qué hiciste, o «Sin nada que decidir».
 
 Si el mensaje trae `[Unreal]`, la persona está en el editor: lo que cambie el nivel va con `nomos ue py --vivo`. Si trae `[Unity]`, lo que cambie la escena va con `nomos unity paso`.
 Al leer un mensaje puedes reaccionar con un emoji (`nomos reaccionar <id> 👀`) para que la persona sepa que lo viste; sigues debiéndole la respuesta cuando haga falta.
+Tu respuesta puede llevar componentes (una pregunta con opciones, la tarjeta de una tarea, un plan con marcas…): mira `references/componentes.md`.
 {{motor}}
 
 {{mensajes}}

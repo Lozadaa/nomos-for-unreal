@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { appendEvent, getMessage } from './store.ts';
+import { appendEvent, createMessage, getMessage } from './store.ts';
+import { respuestaDeBloque, type Bloque } from './vivo/bloques.ts';
 
 /** Chat en vivo (hito 10): el usuario ve en qué punto está su mensaje y lo que el director creó por él. */
 export const typingTimeoutMs = 3 * 60_000;
@@ -10,7 +11,7 @@ export type MessageState = 'recibido' | 'leido' | 'respondiendo' | 'respondido';
 export type MessageLink = {kind: 'task' | 'decision' | 'correction'; taskId: string; decisionId?: string; at: string};
 export type ChatMessage = {id: string; text: string; createdAt: string; state: MessageState; readAt: string | null; typingAt: string | null;
   repliedAt: string | null; timedOut: boolean; /** hito 27: «Ana (UI)» si lo envió un compañero del equipo */ from: string | null;
-  /** Nomos en vivo: lo que la persona tenía delante en el motor («escena: X · selección: a, b»); va aparte del texto, que el chat enseña limpio */ contexto: string | null; replies: {text: string; at: string}[]; links: MessageLink[];
+  /** Nomos en vivo: lo que la persona tenía delante en el motor («escena: X · selección: a, b»); va aparte del texto, que el chat enseña limpio */ contexto: string | null; replies: {text: string; at: string; /** componentes (docs/vivo-componentes.md) */ bloques: unknown[]}[]; links: MessageLink[];
   /** Garantía en vivo (docs/vivo-protocolo.md): hay un director arrancando o en marcha y aún no lo acusó */ entregado: boolean;
   /** entregado hace más de 90 s sin acuse: «Nomos está arrancando, tarda más de lo normal» */ demora: boolean;
   /** el servicio dejó de intentarlo: el motivo en llano, qué hacer (también está en `avisos`) */ fallo: string | null;
@@ -19,6 +20,27 @@ export type ChatMessage = {id: string; text: string; createdAt: string; state: M
 
 const linkTypes: Record<string, MessageLink['kind']> = {'task.created': 'task', 'decision.opened': 'decision', 'worker.message_sent': 'correction'};
 const replyTypes = ['message.replied', 'reply.published'];
+
+const ORIGENES_PERSONA = ['web', 'unreal', 'unity'];
+
+/**
+ * La persona contesta un bloque (`pregunta` u `opciones`) de una respuesta de Nomos: queda contestado y bloqueado, y se
+ * crea un mensaje suyo con lo elegido y `respondeA`, que despierta al director como cualquier otro. Nadie espera escuchando.
+ */
+export function contestarBloque(db: DatabaseSync, messageId: string, bloqueId: string, elegidas: unknown, libre?: unknown): {messageId: string; seq: number; texto: string} {
+  const original = db.prepare('select origin from messages where id=?').get(messageId);
+  if (!original) throw new Error('unknown_message');
+  const eventos = db.prepare(`select payload from events where message_id=? and type in (${replyTypes.map(() => '?').join(',')}) order by seq desc`).all(messageId, ...replyTypes);
+  const bloque = eventos.map(e => (JSON.parse(e.payload as string).bloques ?? []) as Bloque[]).flat().find(b => b.id === bloqueId);
+  if (!bloque) throw new Error('unknown_bloque');
+  if (db.prepare("select 1 from events where message_id=? and type='message.block_answered' and json_extract(payload,'$.bloqueId')=?").get(messageId, bloqueId))
+    throw new Error('bloque_contestado');
+  const respuesta = respuestaDeBloque(bloque, elegidas, libre);
+  appendEvent(db, 'message.block_answered', messageId, {messageId, bloqueId, ...respuesta});
+  const origen = ORIGENES_PERSONA.includes(String(original.origin)) ? String(original.origin) : 'web';
+  const pregunta = bloque.tipo === 'pregunta' ? String(bloque.pregunta) : null;
+  return {...createMessage(db, respuesta.texto, origen, {respondeA: {messageId, bloqueId, elegidas: respuesta.elegidas, ...(pregunta ? {pregunta} : {})}}), texto: respuesta.texto};
+}
 
 /** Un emoji solo (con sus modificadores, banderas o secuencias con ZWJ), sin texto alrededor. */
 const unEmoji = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2})(?:\uFE0F|\p{Emoji_Modifier}|\u200D(?:\p{Extended_Pictographic})\uFE0F?)*$/u;
@@ -69,7 +91,12 @@ export function listMessages(db: DatabaseSync, limit = 200): ChatMessage[] {
   return rows.map(row => {
     const id = row.id as string;
     const events = db.prepare('select type,payload,created_at from events where message_id=? order by seq').all(id);
-    const replies = events.filter(e => replyTypes.includes(e.type as string)).map(e => ({text: String(JSON.parse(e.payload as string).text ?? ''), at: e.created_at as string}));
+    // componentes: cada bloque contestado trae su `respuesta` (lo elegido y cuándo)
+    const contestados = new Map(events.filter(e => e.type === 'message.block_answered').map(e => { const p = JSON.parse(e.payload as string);
+      return [String(p.bloqueId), {elegidas: p.elegidas as string[], texto: String(p.texto ?? ''), at: e.created_at as string}] as const; }));
+    const replies = events.filter(e => replyTypes.includes(e.type as string)).map(e => { const p = JSON.parse(e.payload as string);
+      const bloques = Array.isArray(p.bloques) ? (p.bloques as Bloque[]).map(b => contestados.has(b.id) ? {...b, respuesta: contestados.get(b.id)} : b) : [];
+      return {text: String(p.text ?? ''), at: e.created_at as string, bloques}; });
     const links = events.filter(e => linkTypes[e.type as string]).map(e => {
       const payload = JSON.parse(e.payload as string) as {taskId: string; decisionId?: string};
       return {kind: linkTypes[e.type as string], taskId: payload.taskId, ...(payload.decisionId ? {decisionId: payload.decisionId} : {}), at: e.created_at as string};
