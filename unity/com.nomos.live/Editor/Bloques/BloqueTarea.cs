@@ -13,6 +13,8 @@ namespace Nomos.Live
     /// </summary>
     public class BloqueTarea : IBloque
     {
+        public const string Cargando = "Cargando la tarea…", NoEncuentro = "No encuentro esta tarea";
+
         public VisualElement Crear(ContextoBloque ctx, Dictionary<string, object> b)
         {
             string id = Json.Str(b, "taskId");
@@ -75,7 +77,8 @@ namespace Nomos.Live
                 if (!primera) { punto.AddToClassList("late"); punto.schedule.Execute(() => punto.RemoveFromClassList("late")).StartingIn(180); }
             }
             tarjeta.Q<Label>(className: "estado-palabra").text = estado == "tarea-hecha" ? "Hecha" : palabra;
-            tarjeta.Q<Label>(className: "titulo").text = t == null ? "Cargando la tarea…" : Json.Str(t, "title");
+            // con la lista de Tareas ya leída, una tarea que no está no se queda «cargando»
+            tarjeta.Q<Label>(className: "titulo").text = t != null ? Json.Str(t, "title") : NomosTareas.Version > 0 ? NoEncuentro : Cargando;
             string ahora = Json.Str(t, "ahora"), motivo = Json.Str(t, "motivo", null);
             bool directa = Json.Num(t, "directa") > 0 || Json.Bool(t, "directa");
             string linea = estado == "tarea-atascada" ? (motivo ?? ahora) : estado == "tarea-hecha" ? ahora

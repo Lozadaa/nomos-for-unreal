@@ -159,6 +159,38 @@ namespace Nomos.Live.Tests
         }
 
         [Test]
+        public void Hilo_real_una_tarjeta_por_tarea_que_carga_y_la_que_no_esta_lo_dice()
+        {
+            // GET /tasks y GET /messages tal cual del recorrido real (ciclo/6): salían dos «Cargando la tarea…»
+            const string datos = "Packages/com.nomos.live/Tests/Editor/Datos/";
+            new NomosTareas().Pintar(File.ReadAllText(datos + "tareas-recorrido.json"));
+            var tarea = NomosTareas.Buscar("f5623ce5-a3a5-4da6-a7ea-10c8c490e8a2");
+            Assert.IsNotNull(tarea, "la tarea del recorrido está en la lista de Tareas");
+            var c = new NomosConversacion(null);
+            c.Pintar(File.ReadAllText(datos + "mensajes-recorrido.json"));
+            var tarjetas = c.Raiz.Query(className: "tarjeta-tarea").ToList();
+            Assert.AreEqual(1, tarjetas.Count, "una tarjeta por tarea y mensaje");
+            Assert.AreEqual("Cubo que gira con espacio", tarjetas[0].Q<Label>(className: "titulo").text);
+            var falta = NomosBloques.Dibujar(new ContextoBloque { MessageId = "m" }, Json.Parse(@"{""tipo"":""tarea"",""id"":""b"",""taskId"":""no-existe""}"));
+            Assert.AreEqual(BloqueTarea.NoEncuentro, falta.Q<Label>(className: "titulo").text);
+        }
+
+        [Test]
+        public void Hilo_real_la_tarjeta_se_pone_al_dia_si_la_tarea_llega_despues()
+        {
+            // la ventana pinta el mensaje antes de que /tasks traiga la tarea recién creada; el siguiente refresco la completa
+            const string datos = "Packages/com.nomos.live/Tests/Editor/Datos/";
+            new NomosTareas().Pintar("[]");
+            var c = new NomosConversacion(null);
+            string mensajes = File.ReadAllText(datos + "mensajes-recorrido.json");
+            c.Pintar(mensajes);
+            Assert.AreEqual(BloqueTarea.NoEncuentro, c.Raiz.Q(className: "tarjeta-tarea").Q<Label>(className: "titulo").text);
+            new NomosTareas().Pintar(File.ReadAllText(datos + "tareas-recorrido.json"));
+            c.Pintar(mensajes);   // el mismo JSON: el sondeo de 3 s
+            Assert.AreEqual("Cubo que gira con espacio", c.Raiz.Q(className: "tarjeta-tarea").Q<Label>(className: "titulo").text);
+        }
+
+        [Test]
         public void Datos_TareasAbiertasAntesQueHechas()
         {
             var tareas = (List<object>)Json.Parse(@"[

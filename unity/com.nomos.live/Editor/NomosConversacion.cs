@@ -317,7 +317,10 @@ namespace Nomos.Live
 
             // lo que Nomos creó a partir del mensaje: la tarjeta viva de la tarea, la misma que el bloque `tarea`
             var ctx = new ContextoBloque { MessageId = id, AbrirTarea = abrirTarea, Refrescar = Refrescar, Ventana = Raiz };
-            foreach (var taskId in Json.Lista(Json.De(m, "links")).Where(l => Json.Str(l, "kind") != "correction").Select(l => Json.Str(l, "taskId")).Distinct())
+            // una tarea, una tarjeta por mensaje: si una respuesta trae su bloque `tarea`, va ahí, junto a la respuesta
+            var enRespuestas = new HashSet<string>(Json.Lista(Json.De(m, "replies")).SelectMany(r => Json.Lista(Json.De(r, "bloques")))
+                .Where(b => Json.Str(b, "tipo") == "tarea").Select(b => Json.Str(b, "taskId")));
+            foreach (var taskId in Json.Lista(Json.De(m, "links")).Where(l => Json.Str(l, "kind") != "correction").Select(l => Json.Str(l, "taskId")).Distinct().Where(id => !enRespuestas.Contains(id)))
                 bloque.Add(Tarjeta(ctx, taskId));   // la misma tarjeta cambia en su sitio: en marcha, hecha (resultado) o atascada
 
             bool primeraRespuesta = true;
