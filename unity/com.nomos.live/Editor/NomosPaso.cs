@@ -28,6 +28,22 @@ namespace Nomos.Live
         static readonly HashSet<EntityId> vistos = new HashSet<EntityId>();
 
         public static bool Abierto => abierto;
+        /// <summary>Hasta que el editor publica los cambios del último fotograma del paso (dos actualizaciones tras End).</summary>
+        public static bool Cerrando => cerrando > 0;
+
+        // lo que el paso creó, modificó o borró (rutas de jerarquía con «/», sin la barra inicial): va en el resultado
+        static readonly HashSet<EntityId> creados = new HashSet<EntityId>(), modificados = new HashSet<EntityId>();
+        static readonly List<string> borrados = new List<string>();
+        static readonly Dictionary<EntityId, string> rutasAlEmpezar = new Dictionary<EntityId, string>();
+        const int MaxRutas = 2000;
+
+        /// <summary>Los cambios del último paso: {creados, modificados, borrados} con rutas de jerarquía.</summary>
+        public static Dictionary<string, object> UltimosCambios { get; private set; } = Vacios();
+
+        public static Dictionary<string, object> Vacios() => new Dictionary<string, object>
+            { { "creados", new List<object>() }, { "modificados", new List<object>() }, { "borrados", new List<object>() } };
+
+        static string RutaSinBarra(GameObject go) => Ruta(go).TrimStart('/');
 
         public static void Begin(string runId, string texto)
         {
@@ -38,6 +54,14 @@ namespace Nomos.Live
             Undo.IncrementCurrentGroup();
             grupo = Undo.GetCurrentGroup();
             Undo.SetCurrentGroupName("Nomos · " + NomosPaso.texto);
+            creados.Clear(); modificados.Clear(); borrados.Clear(); rutasAlEmpezar.Clear();
+            // las rutas de antes: un objeto borrado ya no se puede preguntar dónde estaba
+            foreach (var raiz in SceneManager.GetActiveScene().GetRootGameObjects())
+                foreach (var t in raiz.GetComponentsInChildren<Transform>(true))
+                {
+                    if (rutasAlEmpezar.Count >= MaxRutas) break;
+                    rutasAlEmpezar[t.gameObject.GetEntityId()] = RutaSinBarra(t.gameObject);
+                }
             ObjectChangeEvents.changesPublished += Cambios;
             EditorApplication.update += Tick;
             abierto = true;
@@ -68,6 +92,7 @@ namespace Nomos.Live
         static void Soltar()
         {
             Enviar();
+            UltimosCambios = Resumen();
             cerrando = 0;
             ObjectChangeEvents.changesPublished -= Cambios;
             EditorApplication.update -= Tick;
@@ -80,21 +105,37 @@ namespace Nomos.Live
                 switch (stream.GetEventType(i))
                 {
                     case ObjectChangeKind.ChangeGameObjectOrComponentProperties:
-                        stream.GetChangeGameObjectOrComponentPropertiesEvent(i, out var a); Anotar(a.entityId); break;
+                        stream.GetChangeGameObjectOrComponentPropertiesEvent(i, out var a); Anotar(a.entityId); modificados.Add(a.entityId); break;
                     case ObjectChangeKind.CreateGameObjectHierarchy:
-                        stream.GetCreateGameObjectHierarchyEvent(i, out var b); Anotar(b.entityId); break;
+                        stream.GetCreateGameObjectHierarchyEvent(i, out var b); Anotar(b.entityId); creados.Add(b.entityId); break;
+                    case ObjectChangeKind.DestroyGameObjectHierarchy:
+                        stream.GetDestroyGameObjectHierarchyEvent(i, out var h);
+                        if (rutasAlEmpezar.TryGetValue(h.entityId, out var ruta)) borrados.Add(ruta);
+                        creados.Remove(h.entityId); modificados.Remove(h.entityId);
+                        break;
                     case ObjectChangeKind.ChangeGameObjectStructureHierarchy:
-                        stream.GetChangeGameObjectStructureHierarchyEvent(i, out var c); Anotar(c.entityId); break;
+                        stream.GetChangeGameObjectStructureHierarchyEvent(i, out var c); Anotar(c.entityId); modificados.Add(c.entityId); break;
                     case ObjectChangeKind.ChangeGameObjectStructure:
-                        stream.GetChangeGameObjectStructureEvent(i, out var d); Anotar(d.entityId); break;
+                        stream.GetChangeGameObjectStructureEvent(i, out var d); Anotar(d.entityId); modificados.Add(d.entityId); break;
                     case ObjectChangeKind.ChangeGameObjectParent:
-                        stream.GetChangeGameObjectParentEvent(i, out var e); Anotar(e.entityId); break;
+                        stream.GetChangeGameObjectParentEvent(i, out var e); Anotar(e.entityId); modificados.Add(e.entityId); break;
                     case ObjectChangeKind.ChangeAssetObjectProperties:
                         stream.GetChangeAssetObjectPropertiesEvent(i, out var f); Anotar(f.entityId); break;
                     case ObjectChangeKind.CreateAssetObject:
                         stream.GetCreateAssetObjectEvent(i, out var g); Anotar(g.entityId); break;
                 }
             }
+        }
+
+        /// <summary>Rutas actuales de lo creado y modificado (un componente cuenta como su objeto); lo creado no sale como modificado.</summary>
+        static Dictionary<string, object> Resumen()
+        {
+            List<object> Rutas(IEnumerable<EntityId> ids, ISet<string> fuera) => ids
+                .Select(id => EditorUtility.EntityIdToObject(id)).Select(o => o is Component c ? c.gameObject : o as GameObject)
+                .Where(g => g != null && !EditorUtility.IsPersistent(g)).Select(RutaSinBarra).Where(r => !fuera.Contains(r)).Distinct().Take(MaxActores).Cast<object>().ToList();
+            var c = Rutas(creados, new HashSet<string>());
+            var m = Rutas(modificados, new HashSet<string>(c.Cast<string>()));
+            return new Dictionary<string, object> { { "creados", c }, { "modificados", m }, { "borrados", borrados.Distinct().Take(MaxActores).Cast<object>().ToList() } };
         }
 
         static void Anotar(EntityId id)

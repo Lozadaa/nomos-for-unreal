@@ -103,6 +103,13 @@ namespace Nomos.Live
         {
             string id = Json.Str(trabajo, "id"), clase = Json.Str(trabajo, "clase");
             if (File.Exists(Path.Combine(Salida, id + ".json"))) { Limpiar(clase); return; }   // ya terminado antes de la recarga
+            if (Json.Bool(trabajo, "ejecutado"))
+            {
+                // el paso ya corrió: nunca se ejecuta dos veces. Se espera a que el editor publique sus cambios y se cierra
+                if (NomosPaso.Cerrando) return;
+                Terminar(trabajo, Json.Str(trabajo, "fallo", null) == null, Json.Str(trabajo, "salida"), Json.Str(trabajo, "fallo", null));
+                return;
+            }
             var tipo = Buscar(clase);
             if (tipo != null) { Ejecutar(trabajo, tipo); return; }
             var errores = Json.Str(trabajo, "errores", null);
@@ -141,7 +148,11 @@ namespace Nomos.Live
                 NomosPaso.End();
                 Application.logMessageReceived -= anotar;
             }
-            Terminar(trabajo, error == null, salida.ToString(), error);
+            // en disco antes de nada: si Unity recarga ahora, al volver no se repite el paso, solo se cierra
+            trabajo["ejecutado"] = true;
+            trabajo["salida"] = salida.ToString();
+            trabajo["fallo"] = error;
+            Escribir(EnCurso, trabajo);
         }
 
         /// <summary>Escribe salida/&lt;id&gt;.json, suelta en-curso.json y borra el script del paso (y su .meta).</summary>
@@ -152,7 +163,9 @@ namespace Nomos.Live
             Escribir(Path.Combine(Salida, id + ".json"), new Dictionary<string, object>
             {
                 { "ok", ok }, { "salida", salida }, { "error", error }, { "ms", (long)Math.Round((Unix() - Json.Num(trabajo, "t0", Unix())) * 1000) },
+                { "cambios", Json.Bool(trabajo, "ejecutado") ? NomosPaso.UltimosCambios : NomosPaso.Vacios() },
             });
+            NomosEscena.Escribir();   // la escena tras el paso: el servicio la mira para no duplicar
             SessionState.SetInt(KTrabajos, SessionState.GetInt(KTrabajos, 0) + 1);
             Limpiar(Json.Str(trabajo, "clase"));
         }
