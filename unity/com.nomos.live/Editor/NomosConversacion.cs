@@ -306,7 +306,7 @@ namespace Nomos.Live
                 bloque.Add(cajaFallo);
             }
             foreach (var a in Json.Lista(Json.De(m, "avisos")).Where(a => Json.Str(a, "tipo") == "sin_cerrar"))
-                bloque.Add(SinCerrar(Json.Str(a, "text")));
+                bloque.Add(SinCerrar(Json.Str(a, "text"), Json.Str(a, "taskId")));
             foreach (var a in Json.Lista(Json.De(m, "avisos")).Where(a => Json.Str(a, "tipo") != "fallo" && Json.Str(a, "tipo") != "sin_cerrar"))
                 bloque.Add(NomosUI.Texto(Json.Str(a, "text"), "aviso-nomos"));
 
@@ -428,11 +428,11 @@ namespace Nomos.Live
         }
 
         /// <summary>«Nomos dejó «X» sin cerrar»: aviso de atención con «Marcar como hecha» y «Ver tarea».</summary>
-        VisualElement SinCerrar(string texto)
+        VisualElement SinCerrar(string texto, string idAviso = null)
         {
             var titulo = System.Text.RegularExpressions.Regex.Match(texto, "«(.+)»").Groups[1].Value;
-            var tarea = NomosTareas.Todas().FirstOrDefault(t => Json.Str(t, "title") == titulo);
-            string taskId = Json.Str(tarea, "id");
+            var tarea = NomosTareas.Todas().FirstOrDefault(t => string.IsNullOrEmpty(idAviso) ? Json.Str(t, "title") == titulo : Json.Str(t, "id") == idAviso);
+            string taskId = string.IsNullOrEmpty(idAviso) ? Json.Str(tarea, "id") : idAviso;
             var caja = NomosUI.Caja("tarjeta", "tarjeta-chat", "aviso-atencion");
             var arriba = NomosUI.Fila();
             arriba.Add(NomosUI.Icono("bell", "i-attn"));
