@@ -18,7 +18,29 @@ export type ChatMessage = {id: string; text: string; createdAt: string; state: M
   /** el servicio dejó de intentarlo: el motivo en llano, qué hacer (también está en `avisos`) */ fallo: string | null;
   /** avisos del servicio en la conversación (pausa, fallo); no son respuestas y no cambian `state` */ avisos: {tipo: string; text: string; at: string; taskId?: string}[];
   /** reacción de Nomos al mensaje (un emoji) o null */ reaccion: string | null;
-  /** lo que Nomos hizo por este mensaje, sin IA: pasos en vivo y cambios de sus tareas (docs/vivo-protocolo.md) */ actividad: Actividad[]};
+  /** lo que Nomos hizo por este mensaje, sin IA: pasos en vivo y cambios de sus tareas (docs/vivo-protocolo.md) */ actividad: Actividad[];
+  /** tiempo y tokens de las runs de director que lo acusaron; null sin medición (docs/vivo-protocolo.md) */ coste: Coste | null};
+
+/** Lo que costó un mensaje: suma de las runs de director terminadas cuyo intervalo contiene su acuse. */
+export type Coste = {ms: number; entrada: number; salida: number; cache: number; turnos: number};
+
+/** Tokens de `spends` (los deja `runTokens` de transcript.ts); la nota `sin transcripción` no es JSON y no cuenta. */
+function costeDe(db: DatabaseSync, ackedAt: string | null): Coste | null {
+  if (!ackedAt) return null;
+  const runs = db.prepare(`select r.started_at s, r.finished_at f, (select note from spends where run_id=r.id and kind='tokens' limit 1) n
+    from runs r where r.role='director' and r.finished_at is not null and r.started_at<=? and r.finished_at>=?`).all(ackedAt, ackedAt);
+  const coste: Coste = {ms: 0, entrada: 0, salida: 0, cache: 0, turnos: 0};
+  let medido = false;
+  for (const r of runs) {
+    coste.ms += Date.parse(r.f as string) - Date.parse(r.s as string);
+    let u: any;
+    try { u = JSON.parse(String(r.n)); } catch { continue; }
+    if (!u || typeof u !== 'object') continue;
+    medido = true;
+    coste.entrada += u.input ?? 0; coste.salida += u.output ?? 0; coste.cache += (u.cacheRead ?? 0) + (u.cacheWrite ?? 0); coste.turnos += u.turns ?? 0;
+  }
+  return medido ? coste : null;
+}
 
 const linkTypes: Record<string, MessageLink['kind']> = {'task.created': 'task', 'decision.opened': 'decision', 'worker.message_sent': 'correction'};
 const replyTypes = ['message.replied', 'reply.published'];
@@ -123,6 +145,7 @@ export function listMessages(db: DatabaseSync, limit = 200): ChatMessage[] {
     return {id, text: peer ? peer[2] : limpio, contexto: motor ? motor[1] : null, from: peer ? peer[1] : null, createdAt: row.created_at as string, state, readAt: row.acked_at as string | null, typingAt,
       repliedAt: lastReply, timedOut: !!row.timed_out_at, replies, links, entregado, demora, fallo, avisos,
       reaccion: reaccion ? String(JSON.parse(reaccion.payload as string).emoji ?? '') || null : null,
-      actividad: actividad(db, events, links.filter(l => l.kind === 'task').map(l => l.taskId), ahora)};
+      actividad: actividad(db, events, links.filter(l => l.kind === 'task').map(l => l.taskId), ahora),
+      coste: costeDe(db, row.acked_at as string | null)};
   });
 }

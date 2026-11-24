@@ -249,6 +249,11 @@ namespace Nomos.Live
         public static string Hora(string iso) => Fecha(iso) is DateTime f ? f.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture) : "";
 
         public static string Cuenta(int n, string uno, string varios) => n == 1 ? $"1 {uno}" : $"{n} {varios}";
+
+        /// <summary>Tokens para leer de un vistazo: «12,4 k» a partir de mil; por debajo, la cifra entera.</summary>
+        public static string Tokens(double n) => n >= 1000
+            ? (n / 1000).ToString("0.#", CultureInfo.InvariantCulture).Replace('.', ',') + " k"
+            : Math.Round(n).ToString("0", CultureInfo.InvariantCulture);
     }
 
     /// <summary>

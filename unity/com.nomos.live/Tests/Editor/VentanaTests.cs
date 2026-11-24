@@ -286,5 +286,22 @@ namespace Nomos.Live.Tests
             CollectionAssert.IsEmpty(faltan, "sin la mano: " + string.Join(", ", faltan));
             StringAssert.Contains("cursor: link", System.IO.File.ReadAllText("Packages/com.nomos.live/Editor/Nomos.uss"));
         }
+
+        [Test]
+        public void Tokens_con_k_a_partir_de_mil()
+        {
+            Assert.AreEqual("12,4 k", NomosUI.Tokens(12400));
+            Assert.AreEqual("830", NomosUI.Tokens(830));
+            Assert.AreEqual("210 k", NomosUI.Tokens(210000));
+        }
+
+        [Test]
+        public void Coste_en_dos_lineas_y_nada_sin_medicion()
+        {
+            var c = Json.Parse(@"{""ms"":48200,""entrada"":9100,""salida"":3300,""cache"":210000,""turnos"":3}");
+            Assert.AreEqual("Nomos tardó 48 s en 3 turnos
+12,4 k tokens (9,1 k de entrada, 3,3 k de salida) · 210 k de caché", NomosConversacion.TextoCoste(c));
+            Assert.IsNull(NomosConversacion.TextoCoste(null));
+        }
     }
 }

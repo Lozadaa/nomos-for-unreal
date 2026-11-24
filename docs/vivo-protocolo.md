@@ -65,6 +65,12 @@ Lo que escribe la persona en la ventana de Nomos.
 - `reaccion`: un emoji que Nomos puso al mensaje, o `null`.
 - `actividad`: lo que Nomos hizo por ese mensaje, sin IA, ordenado por `at` (ver «Pasos y actividad»).
 - En `replies[].bloques`, un bloque `pasos` cuyos pasos llevan `taskId` trae cada `estado` al día con su tarea.
+- `coste: {ms, entrada, salida, cache, turnos}` o `null`: lo que costó el mensaje. Suma las runs de director terminadas
+  que lo acusaron (su `readAt` cae entre el inicio y el fin de la run), con los tokens que deja `run.tokens` en `spends`
+  (`entrada = input`, `salida = output`, `cache = cacheRead + cacheWrite`, `turnos = turns`, `ms` la suma de
+  duraciones). Es `null` si ninguna de esas runs está medida (sin transcripción o aún sin medir: la medición llega unos
+  30 s después de cerrar la run). El plugin lo enseña en el tooltip de la hora del mensaje, en dos líneas: «Nomos tardó
+  48 s en 3 turnos» y «12,4 k tokens (9,1 k de entrada, 3,3 k de salida) · 210 k de caché».
 
 ## `POST /messages/<id>/reaccion`
 

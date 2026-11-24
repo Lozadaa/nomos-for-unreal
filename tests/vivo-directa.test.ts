@@ -280,3 +280,38 @@ test('nomos existe: archivos por nombre o clase (sin Library ni Temp) y objetos 
   assert.deepEqual(r.escena.objetos.map((o: any) => o.ruta), ['Juego/Tetris3D', 'Tetris3D (1)']);
   assert.equal(r.escena.escena, 'Main');
 });
+
+/** Tarea 7: una run de director terminada en [desde, hasta] (segundos respecto al acuse) con su fila de tokens, si `nota` la trae. */
+function runDirector(db: ReturnType<typeof openDb>, acuse: string, desde: number, hasta: number, nota?: string) {
+  const r = startRun(db, {taskId: 'director', role: 'director', provider: 'claude'});
+  finishRun(db, r.id, 'done', 'x');
+  const at = (s: number) => new Date(Date.parse(acuse) + s * 1000).toISOString();
+  db.prepare('update runs set started_at=?, finished_at=? where id=?').run(at(desde), at(hasta), r.id);
+  if (nota !== undefined) db.prepare("insert into spends(id,created_at,updated_at,budget_id,run_id,kind,amount,note) values(?,?,?,'b',?,'tokens',0,?)")
+    .run(`s-${r.id}`, acuse, acuse, r.id, nota);
+}
+const usage = (input: number, output: number, cacheRead: number, cacheWrite: number, turns: number) =>
+  JSON.stringify({input, output, cacheRead, cacheWrite, turns, model: 'claude-opus'});
+const acuseDe = (db: ReturnType<typeof openDb>, id: string) => String(db.prepare('select acked_at from messages where id=?').get(id)!.acked_at);
+
+test('el mensaje suma el coste de sus runs', async t => {
+  const g = await juego(t), id = g.leido('pon un cubo'), acuse = acuseDe(g.db, id);
+  runDirector(g.db, acuse, -2, 30, usage(5000, 2000, 100000, 10000, 2));
+  runDirector(g.db, acuse, -1, 17, usage(4100, 1300, 90000, 10000, 1));
+  const m = (await g.call('GET', '/messages')).body.find((x: any) => x.id === id);
+  assert.deepEqual(m.coste, {ms: 50_000, entrada: 9100, salida: 3300, cache: 210000, turnos: 3});
+});
+
+test('sin medición no hay coste', async t => {
+  const g = await juego(t), id = g.leido('pon un cubo'), acuse = acuseDe(g.db, id);
+  runDirector(g.db, acuse, -2, 30, 'sin transcripción');
+  runDirector(g.db, acuse, -1, 10);
+  assert.equal((await g.call('GET', '/messages')).body.find((x: any) => x.id === id).coste, null);
+});
+
+test('una run que no acusó el mensaje no le cuenta', async t => {
+  const g = await juego(t), id = g.leido('pon un cubo'), acuse = acuseDe(g.db, id);
+  runDirector(g.db, acuse, -60, -10, usage(1, 1, 1, 1, 1));
+  runDirector(g.db, acuse, -1, 9, usage(100, 50, 0, 0, 1));
+  assert.deepEqual((await g.call('GET', '/messages')).body.find((x: any) => x.id === id).coste, {ms: 10_000, entrada: 100, salida: 50, cache: 0, turnos: 1});
+});

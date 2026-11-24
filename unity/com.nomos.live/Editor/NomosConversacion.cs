@@ -290,7 +290,7 @@ namespace Nomos.Live
                 Copiable(suya, texto);
                 bloque.Add(suya);
             }
-            else bloque.Add(MiBurbuja(texto, Json.Str(m, "createdAt"), Estado(m), Json.Str(m, "contexto", null), Json.Str(m, "reaccion", null)));
+            else bloque.Add(MiBurbuja(texto, Json.Str(m, "createdAt"), Estado(m), Json.Str(m, "contexto", null), Json.Str(m, "reaccion", null), Json.De(m, "coste")));
             var actividad = Json.Lista(Json.De(m, "actividad"));
             if (actividad.Count > 0) bloque.Add(ActividadViva(id, actividad));
 
@@ -469,7 +469,7 @@ namespace Nomos.Live
         }
 
         /// <summary>Tu burbuja: el texto tal cual; abajo a la derecha la hora y la marca de su estado; la reacción en su esquina.</summary>
-        static VisualElement MiBurbuja(string texto, string creado, string estado, string contexto, string reaccion)
+        static VisualElement MiBurbuja(string texto, string creado, string estado, string contexto, string reaccion, object coste = null)
         {
             var burbuja = NomosUI.Caja("burbuja", "mia");
             burbuja.Add(NomosUI.Texto(texto));
@@ -478,6 +478,8 @@ namespace Nomos.Live
             pie.Add(NomosUI.Texto(hora, "hora"));
             pie.Add(Marca(estado));
             pie.tooltip = Palabras(estado) + (hora.Length > 0 ? " · " + hora : "");
+            if (TextoCoste(coste) is string gasto) pie.tooltip += "
+" + gasto;
             burbuja.Add(pie);
             if (contexto != null) burbuja.tooltip = "Contexto: " + contexto;
             Copiable(burbuja, texto);
@@ -489,6 +491,21 @@ namespace Nomos.Live
                 chip.schedule.Execute(() => chip.AddToClassList("visible")).StartingIn(16);   // entra con un rebote de 120 ms
             }
             return burbuja;
+        }
+
+        /// <summary>
+        /// Lo que costó el pedido (`coste` de GET /messages), en dos líneas para el tooltip de la hora; null sin medición
+        /// (llega unos 30 s después de cerrar la run).
+        /// </summary>
+        public static string TextoCoste(object coste)
+        {
+            if (Json.Obj(coste) == null) return null;
+            int s = (int)Math.Round(Json.Num(coste, "ms") / 1000);
+            string tiempo = s < 60 ? $"{s} s" : $"{s / 60} min {s % 60} s";
+            double entrada = Json.Num(coste, "entrada"), salida = Json.Num(coste, "salida");
+            return $"Nomos tardó {tiempo} en {NomosUI.Cuenta((int)Json.Num(coste, "turnos"), "turno", "turnos")}
+"
+                + $"{NomosUI.Tokens(entrada + salida)} tokens ({NomosUI.Tokens(entrada)} de entrada, {NomosUI.Tokens(salida)} de salida) · {NomosUI.Tokens(Json.Num(coste, "cache"))} de caché";
         }
 
         public static string Palabras(string estado)
