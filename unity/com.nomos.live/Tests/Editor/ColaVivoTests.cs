@@ -178,6 +178,42 @@ namespace Nomos.Live.Tests
             finally { NomosProbar.EnPlay = antes; }
         }
 
+        [UnityTest]
+        public IEnumerator Importar_un_paquete_pequeno_trae_sus_archivos_en_cambios()
+        {
+            const string carpeta = "Assets/NomosPruebasAsset", txt = carpeta + "/hola.txt";
+            Vaciar();
+            AssetDatabase.DeleteAsset(carpeta);
+            try
+            {
+                string ruta = Path.GetFullPath("Packages/com.nomos.live/Tests/Editor/Datos/nomos-prueba.unitypackage");
+                File.WriteAllText(Path.Combine(Dir, "entrada", "imp.json"), Json.Write(new System.Collections.Generic.Dictionary<string, object>
+                    { { "id", "imp" }, { "tipo", "importar" }, { "ruta", ruta }, { "nombre", "nomos-prueba" }, { "runId", "director" }, { "texto", "Importo nomos-prueba" } }));
+                NomosColaVivo.UsarCarpetaDePruebas(Dir);
+                yield return Hasta(() => File.Exists(Salida("imp")), 60);
+                NomosColaVivo.UsarCarpetaDePruebas(null);
+                Assert.IsTrue(File.Exists(Salida("imp")), "sin resultado");
+                var r = Json.Parse(File.ReadAllText(Salida("imp")));
+                Assert.IsTrue(Json.Bool(r, "ok"), Json.Str(r, "error"));
+                Assert.IsTrue(File.Exists(txt), "el .txt del paquete está en el proyecto");
+                CollectionAssert.Contains(Json.Lista(Json.De(Json.De(Json.De(r, "cambios"), "archivos"), "creados")).Select(x => x?.ToString()).ToList(), txt,
+                    "lo importado va en cambios.archivos: «Deshacer» lo manda a la papelera");
+            }
+            finally { AssetDatabase.DeleteAsset(carpeta); }
+        }
+
+        [UnityTest]
+        public IEnumerator Importar_un_paquete_que_no_esta_devuelve_asset_desconocido()
+        {
+            Vaciar();
+            File.WriteAllText(Path.Combine(Dir, "entrada", "nada.json"),
+                "{\"id\":\"nada\",\"tipo\":\"importar\",\"ruta\":\"C:/no/existe.unitypackage\",\"nombre\":\"x\",\"runId\":\"director\",\"texto\":\"Importo x\"}");
+            NomosColaVivo.UsarCarpetaDePruebas(Dir);
+            yield return Hasta(() => File.Exists(Salida("nada")), 20);
+            NomosColaVivo.UsarCarpetaDePruebas(null);
+            Assert.AreEqual("asset_desconocido", Json.Str(Json.Parse(File.ReadAllText(Salida("nada"))), "error"));
+        }
+
         [Test]
         public void Los_errores_de_consola_van_al_resultado()
         {

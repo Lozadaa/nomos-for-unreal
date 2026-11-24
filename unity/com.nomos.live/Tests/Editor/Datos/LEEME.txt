@@ -5,3 +5,6 @@ enviado («Añado», «cámara», «Qué»); se repusieron a mano. Todo lo demá
 
 comparacion-antes.png y comparacion-despues.png: dos renders de verdad (NomosCapturaPaso, 640×360) de la escena de
 muestra del guion Capturas.Correr -comparacion (suelo, poste y un cubo rojo que se acerca), en PruebaVivoUnityPruebas.
+
+nomos-prueba.unitypackage: un paquete mínimo hecho a mano (tar.gz con una carpeta y un .txt, Assets/NomosPruebasAsset/hola.txt)
+para la prueba EditMode de importar. No viene de la Asset Store.

@@ -103,6 +103,8 @@ namespace Nomos.Live
         {
             // una prueba (nomos unity probar) no tiene clase: la lleva NomosProbar
             if (Json.Str(trabajo, "tipo") == "prueba") { if (!File.Exists(Path.Combine(Salida, Json.Str(trabajo, "id") + ".json"))) NomosProbar.Seguir(trabajo); else Borrar(EnCurso); return; }
+            // importar un .unitypackage de la caché (nomos unity importar): lo lleva NomosImportar
+            if (Json.Str(trabajo, "tipo") == "importar") { if (!File.Exists(Path.Combine(Salida, Json.Str(trabajo, "id") + ".json"))) NomosImportar.Seguir(trabajo); else Borrar(EnCurso); return; }
             string id = Json.Str(trabajo, "id"), clase = Json.Str(trabajo, "clase");
             if (File.Exists(Path.Combine(Salida, id + ".json"))) { Limpiar(clase); return; }   // ya terminado antes de la recarga
             if (Json.Bool(trabajo, "ejecutado"))

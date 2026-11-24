@@ -46,6 +46,7 @@ namespace Nomos.Live
             { "prueba", new BloquePrueba() },
             { "regla", new BloqueRegla() },
             { "ajuste", new BloqueAjuste() },
+            { "asset", new BloqueAsset() },
             { "comparacion", new BloqueComparacion() },
         };
 

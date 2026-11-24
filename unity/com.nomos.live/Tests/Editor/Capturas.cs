@@ -30,7 +30,7 @@ namespace Nomos.Live.Tests
             int i = Array.IndexOf(args, "-capturas");
             carpeta = i >= 0 && i + 1 < args.Length ? args[i + 1] : Path.Combine(Path.GetTempPath(), "nomos-capturas");
             Directory.CreateDirectory(carpeta);
-            pasos = Array.IndexOf(args, "-ajuste") >= 0 ? GuionAjuste() : Array.IndexOf(args, "-reglas") >= 0 ? GuionReglas() : Array.IndexOf(args, "-comparacion") >= 0 ? GuionComparacion() : Array.IndexOf(args, "-deshacer") >= 0 ? GuionDeshacer() : Array.IndexOf(args, "-vivo3") >= 0 ? GuionVivo3() : Array.IndexOf(args, "-vivo2") >= 0 ? GuionVivo2() : Array.IndexOf(args, "-conversacion") >= 0 ? GuionConversacion() : Guion();
+            pasos = Array.IndexOf(args, "-asset") >= 0 ? GuionAsset() : Array.IndexOf(args, "-ajuste") >= 0 ? GuionAjuste() : Array.IndexOf(args, "-reglas") >= 0 ? GuionReglas() : Array.IndexOf(args, "-comparacion") >= 0 ? GuionComparacion() : Array.IndexOf(args, "-deshacer") >= 0 ? GuionDeshacer() : Array.IndexOf(args, "-vivo3") >= 0 ? GuionVivo3() : Array.IndexOf(args, "-vivo2") >= 0 ? GuionVivo2() : Array.IndexOf(args, "-conversacion") >= 0 ? GuionConversacion() : Guion();
             EditorApplication.update += Avanzar;
         }
 
@@ -720,6 +720,49 @@ namespace Nomos.Live.Tests
                 Capturar(w, $"ajuste/despues-{tam.x}x{tam.y}");
                 Undo.PerformUndo();
             }
+            w.Close();
+        }
+
+        // ---------------- asset: lo que Nomos propone de la Asset Store, en sus tres estados ----------------
+        const string AssetHilo = @"[
+ {""id"":""m9"",""text"":""Que el golpe se sienta más"",""createdAt"":""{D3}"",""state"":""respondido"",""from"":null,""links"":[],""avisos"":[],""actividad"":[],
+  ""replies"":[{""text"":""Esto lo resuelve un asset sin programarlo:"",""at"":""{D2}"",""bloques"":[
+   {""tipo"":""asset"",""id"":""a1"",""nombre"":""Feel"",""autor"":""More Mountains"",""url"":""https://assetstore.unity.com/packages/tools/particles-effects/feel-183370"",
+    ""motivo"":""Temblor de cámara, rebote y congelar un instante al golpear, en un solo componente"",ESTADO}]}]}]";
+
+        /// <summary>`-asset`: el bloque `asset` sin descargar, descargado y ya importado, a 480×720 y 960×1080.</summary>
+        static IEnumerator GuionAsset()
+        {
+            var raiz = Path.Combine(Path.GetTempPath(), "nomos-capturas-raiz");
+            if (Directory.Exists(raiz)) Directory.Delete(raiz, true);
+            Directory.CreateDirectory(Path.Combine(raiz, "Tools", "Nomos"));
+            Directory.CreateDirectory(Path.Combine(raiz, ".nomos"));
+            falso = new ServicioFalso();
+            falso.Retrasos["/vivo/toques"] = 20000;
+            Normal();
+            Servir("/vivo/agentes", Vivo2Agentes);
+            Servir("/tasks", Vivo2Tareas);
+            File.WriteAllText(Path.Combine(raiz, ".nomos", "service.json"), $"{{\"pid\":1,\"port\":{falso.Puerto},\"token\":\"t\",\"startedAt\":\"x\"}}");
+            NomosServicio.RaizPruebas = raiz;
+            NomosServicio.FijarParaCapturas(NomosEstado.Listo);
+            NomosVivo.LeerAgentes(Fechas(Vivo2Agentes));
+            Directory.CreateDirectory(Path.Combine(carpeta, "asset"));
+            var w = NomosVentana.Abrir();
+            w.Mostrar(0);
+            var estados = new[] {
+                ("tienda", @"""descargado"":false,""importado"":false"),
+                ("importar", @"""descargado"":true,""importado"":false,""ruta"":""C:/cache/Feel.unitypackage"""),
+                ("ya-esta", @"""descargado"":true,""importado"":true,""ruta"":""C:/cache/Feel.unitypackage""") };
+            foreach (var tam in Tamanos())
+                foreach (var (nombre, estado) in estados)
+                {
+                    w.position = new Rect(80, 80, tam.x, tam.y);
+                    Servir("/messages", AssetHilo.Replace("ESTADO", estado));
+                    w.Refrescar(); yield return 1f; w.Refrescar(); yield return 1.5f;
+                    w.conversacion.Raiz.Q<ScrollView>().scrollOffset = new Vector2(0, float.MaxValue);
+                    yield return 0.8f;
+                    Capturar(w, $"asset/{nombre}-{tam.x}x{tam.y}");
+                }
             w.Close();
         }
 

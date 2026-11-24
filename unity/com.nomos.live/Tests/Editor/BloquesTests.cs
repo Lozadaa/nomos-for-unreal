@@ -28,7 +28,31 @@ namespace Nomos.Live.Tests
  {""tipo"":""prueba"",""id"":""b12"",""titulo"":""Tetris 3D listo"",""objetivo"":""Que las piezas caigan y giren"",""rutaObjeto"":""Caja""},
  {""tipo"":""comparacion"",""id"":""b15"",""titulo"":""La cámara"",""antes"":{""ruta"":""no/antes.png""},""despues"":{""ruta"":""no/despues.png"",""pie"":""Más baja""}},
  {""tipo"":""regla"",""id"":""b13"",""reglaId"":""r1"",""texto"":""Los textos del pie, más pequeños"",""estado"":""propuesta"",""cita"":""más pequeño el texto de abajo""},
- {""tipo"":""ajuste"",""id"":""b14"",""rutaObjeto"":""Caja"",""parametro"":""escala"",""etiqueta"":""Escala"",""min"":0.5,""max"":3,""paso"":0.1}]";
+ {""tipo"":""ajuste"",""id"":""b14"",""rutaObjeto"":""Caja"",""parametro"":""escala"",""etiqueta"":""Escala"",""min"":0.5,""max"":3,""paso"":0.1},
+ {""tipo"":""asset"",""id"":""b16"",""nombre"":""Feel"",""autor"":""More Mountains"",""url"":""https://assetstore.unity.com/packages/tools/particles-effects/feel-183370"",""motivo"":""Temblor y rebote al golpear""}]";
+
+        const string AssetJson = @"{{""tipo"":""asset"",""id"":""a1"",""nombre"":""Feel"",""autor"":""More Mountains"",""url"":""https://assetstore.unity.com/packages/x"",""motivo"":""Temblor al golpear"",{0}}}";
+
+        [Test]
+        public void Bloques_Asset_TiendaImportarYYaEsta()
+        {
+            var tienda = NomosBloques.Dibujar(ctx, Json.Parse(string.Format(AssetJson, @"""descargado"":false,""importado"":false")));
+            Assert.IsTrue(tienda.Query<Label>().ToList().Any(l => l.text == BloqueAsset.Tienda), "sin descargar: a su ficha");
+            Assert.IsTrue(tienda.Query<Label>().ToList().Any(l => l.text == "Temblor al golpear"));
+
+            var importar = NomosBloques.Dibujar(ctx, Json.Parse(string.Format(AssetJson, @"""descargado"":true,""importado"":false,""ruta"":""C:/cache/Feel.unitypackage""")));
+            var boton = importar.Query<Button>().ToList().Single();
+            Assert.AreEqual(BloqueAsset.Importar, boton.text);
+            Assert.IsTrue(boton.ClassListContains("principal"));
+
+            var ya = NomosBloques.Dibujar(ctx, Json.Parse(string.Format(AssetJson, @"""descargado"":true,""importado"":true,""ruta"":""C:/cache/Feel.unitypackage""")));
+            Assert.AreEqual(0, ya.Query<Button>().ToList().Count, "plegado: sin botones");
+            Assert.IsTrue(ya.Query<Label>().ToList().Any(l => l.text == BloqueAsset.YaEsta));
+
+            // el servicio lo pone al día: se repinta en su sitio
+            Assert.AreSame(tienda, NomosBloques.Actualizar(ctx, tienda, Json.Parse(string.Format(AssetJson, @"""descargado"":true,""importado"":true,""ruta"":""x"""))));
+            Assert.IsTrue(tienda.Query<Label>().ToList().Any(l => l.text == BloqueAsset.YaEsta));
+        }
 
         ContextoBloque ctx;
 
