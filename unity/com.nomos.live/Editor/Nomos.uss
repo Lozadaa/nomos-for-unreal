@@ -465,3 +465,6 @@
 /* las respuestas rápidas, alineadas a la izquierda como los demás bloques de Nomos */
 .nomos .chips.chips-opciones { align-self: flex-start; }
 .nomos .chips-opciones .chip { margin: 8px 8px 0 0; }
+
+/* el detalle de una opción es texto de segundo nivel: gana a la regla de etiquetas de .opcion-pregunta */
+.nomos .opcion-pregunta .t-detalle.detalle-opcion { color: var(--dim); }
