@@ -191,7 +191,7 @@ namespace Nomos.Live
 
         /// <summary>« · rol», o nada si no hay rol o dice lo mismo que el nombre («Director · director»).</summary>
         public static string RolVisible(Agente a) =>
-            a.rol.Length == 0 || string.Equals(a.rol, a.nombre, StringComparison.CurrentCultureIgnoreCase) ? "" : " · " + a.rol;
+            a.rol.Length == 0 || string.Equals(a.rol, a.nombre, StringComparison.CurrentCultureIgnoreCase) ? "" : " · " + a.rol.ToLowerInvariant();
 
         public static string Tooltip(Agente a)
         {

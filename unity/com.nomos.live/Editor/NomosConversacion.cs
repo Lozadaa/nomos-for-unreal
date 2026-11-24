@@ -49,7 +49,6 @@ namespace Nomos.Live
             this.abrirTarea = abrirTarea;
             Raiz.style.flexGrow = 1;
             Carga = new NomosCarga(Refrescar);
-            Raiz.Add(Carga.Cabecera);
             Raiz.Add(Carga.LineaError);
             var zona = NomosUI.Caja("zona-hilo");
             lista.AddToClassList("lista");
@@ -67,7 +66,8 @@ namespace Nomos.Live
             Raiz.Add(ordenes);
 
             var escribir = NomosUI.Fila("escribir");
-            caja = NomosUI.Campo("Pídele algo a Nomos (/ para órdenes)", Enviar, varias: true);
+            caja = NomosUI.Campo("Pídele algo a Nomos", Enviar, varias: true);
+            caja.tooltip = "Enter envía, Mayús+Enter salta de línea. Escribe / para órdenes: parar, seguir, estado, recargar.";
             caja.RemoveFromClassList("campo");
             caja.RegisterValueChangedCallback(e => AlEscribir(e.newValue));
             escribir.Add(caja);
@@ -292,7 +292,7 @@ namespace Nomos.Live
             // lo que Nomos creó a partir del mensaje: la tarjeta viva de la tarea, la misma que el bloque `tarea`
             var ctx = new ContextoBloque { MessageId = id, AbrirTarea = abrirTarea, Refrescar = Refrescar, Ventana = Raiz };
             foreach (var taskId in Json.Lista(Json.De(m, "links")).Where(l => Json.Str(l, "kind") != "correction").Select(l => Json.Str(l, "taskId")).Distinct())
-                bloque.Add(Tarjeta(ctx, taskId));
+                bloque.Add(Json.Str(NomosTareas.Buscar(taskId), "state") == "done" ? Resultado(taskId) : Tarjeta(ctx, taskId));
 
             bool primeraRespuesta = true;
             foreach (var r in Json.Lista(Json.De(m, "replies")))
@@ -312,6 +312,25 @@ namespace Nomos.Live
                 }
             }
             return bloque;
+        }
+
+        /// <summary>Tarjeta de resultado: lo que Nomos terminó, en una frase, y un botón para verlo.</summary>
+        VisualElement Resultado(string taskId)
+        {
+            var t = NomosTareas.Buscar(taskId);
+            var caja = NomosUI.Caja("tarjeta", "tarjeta-chat", "resultado");
+            var arriba = NomosUI.Fila();
+            arriba.Add(NomosUI.Icono("circle-check", "i-ok"));
+            arriba.Add(NomosUI.Texto("Listo para probar", "contexto", "sep-8"));
+            caja.Add(arriba);
+            caja.Add(NomosUI.Texto(Json.Str(t, "title"), "semi", "abajo-4"));
+            string resumen = Json.Str(t, "ahora");
+            if (resumen.Length > 0 && resumen != "Hecha") caja.Add(NomosUI.Texto(resumen, "dim", "apoyo", "abajo-4"));
+            var ver = NomosUI.BotonIcono("eye", "Ver la tarea", () => abrirTarea?.Invoke(taskId), "principal");
+            ver.style.alignSelf = Align.FlexStart;
+            ver.AddToClassList("abajo-12");
+            caja.Add(ver);
+            return caja;
         }
 
         static VisualElement Tarjeta(ContextoBloque ctx, string taskId)

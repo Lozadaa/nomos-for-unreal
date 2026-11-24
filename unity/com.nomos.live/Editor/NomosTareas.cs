@@ -27,7 +27,6 @@ namespace Nomos.Live
         {
             Raiz.style.flexGrow = 1;
             Carga = new NomosCarga(Refrescar);
-            Raiz.Add(Carga.Cabecera);
             Raiz.Add(Carga.LineaError);
             lista.AddToClassList("lista");
             Raiz.Add(lista);

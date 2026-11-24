@@ -47,6 +47,7 @@ namespace Nomos.Live
             {
                 string id = Json.Str(o, "id");
                 var fila = NomosUI.Caja("opcion-pregunta");
+                var cabeza = NomosUI.Fila("cabeza-opcion");
                 BaseBoolField campo = varias ? new Toggle() : (BaseBoolField)new RadioButton();
                 campo.text = Json.Str(o, "etiqueta");
                 campo.AddToClassList(NomosUI.Pulsable);
@@ -68,10 +69,14 @@ namespace Nomos.Live
                     if (i != campos.IndexOf(campo) && i >= 0 && i < campos.Count) { campos[i].Focus(); e.StopPropagation(); }
                 });
                 campos.Add(campo);
-                fila.Add(campo);
+                cabeza.Add(campo);
+                if (Json.Bool(o, "recomendada")) cabeza.Add(NomosUI.Texto("Recomendada", "chip-nota", "sep-8"));
+                fila.Add(cabeza);
                 string detalle = Json.Str(o, "detalle");
                 if (detalle.Length > 0) fila.Add(NomosUI.Texto(detalle, "dim", "apoyo", "detalle-opcion"));
-                if (Json.Bool(o, "recomendada")) fila.Add(NomosUI.Texto("Recomendada", "recomendada-nota", "detalle-opcion"));
+                // toda la fila elige, no solo el círculo
+                NomosUI.AlPulsar(fila, () => { if (varias) campo.value = !campo.value; else campo.value = true; });
+                campo.RegisterCallback<ClickEvent>(e => e.StopPropagation());
                 opciones.Add(fila);
             }
             caja.Add(opciones);

@@ -270,8 +270,7 @@ namespace Nomos.Live
         public NomosCarga(Action pedir)
         {
             this.pedir = pedir;
-            Cabecera = NomosUI.Fila("carga-cabecera");
-            Cabecera.Add(NomosUI.Caja("hueco"));
+            Cabecera = NomosUI.Fila("carga-cabecera");   // va en la fila de los segmentos, a la derecha
             actualizado = NomosUI.Texto("Actualizado ahora", "faint", "sep-8");
             actualizado.style.display = DisplayStyle.None;
             Cabecera.Add(actualizado);
@@ -395,18 +394,23 @@ namespace Nomos.Live
             l = Enlace.Replace(l, m => $"<link=\"{m.Groups[2].Value}\"><u>{m.Groups[1].Value}</u></link>");
             l = Negrita.Replace(l, m => "<b>" + (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value) + "</b>");
             l = Cursiva.Replace(l, m => "<i>" + (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value) + "</i>");
-            // ponytail: el código va con espaciado fijo sobre Geist (<mspace>); Geist Mono en línea pide un FontAsset en Resources
-            return Regex.Replace(l, "\u0001(\\d+)\u0002", m => "<mspace=0.6em>" + Escapar(trozos[int.Parse(m.Groups[1].Value)]) + "</mspace>");
+            // ponytail: el código en línea va en Geist normal. La etiqueta <font> de 6000.6 solo encuentra fuentes en Resources/«Fonts & Materials» (una registrada en tiempo de ejecución sale en crudo) y <mspace> monta las letras anchas; si hace falta, un FontAsset de Geist Mono en Resources
+            const string abre = "", cierra = "";
+            return Regex.Replace(l, "\u0001(\\d+)\u0002", m => abre + Escapar(trozos[int.Parse(m.Groups[1].Value)]) + cierra);
         }
 
         static string Escapar(string s) => s.Replace("<", "<noparse><</noparse>");
 
-        /// <summary>Una etiqueta con el Markdown pintado.</summary>
+        /// <summary>Una etiqueta con el Markdown pintado; un clic en un enlace lo abre en el navegador.</summary>
         public static Label Etiqueta(string md)
         {
             var l = new Label(ATexto(md)) { enableRichText = true };
-            // ponytail: el enlace se ve subrayado pero no se abre; PointerUpLinkTagEvent no está a la vista en 6000.6
+            // en 6000.6 el evento vive en UnityEngine.UIElements.Experimental
+            l.RegisterCallback<UnityEngine.UIElements.Experimental.PointerUpLinkTagEvent>(e => { if (e.linkID.StartsWith("http")) Application.OpenURL(e.linkID); });
+            l.RegisterCallback<UnityEngine.UIElements.Experimental.PointerOverLinkTagEvent>(_ => l.AddToClassList("sobre-enlace"));
+            l.RegisterCallback<UnityEngine.UIElements.Experimental.PointerOutLinkTagEvent>(_ => l.RemoveFromClassList("sobre-enlace"));
             return l;
         }
     }
+
 }

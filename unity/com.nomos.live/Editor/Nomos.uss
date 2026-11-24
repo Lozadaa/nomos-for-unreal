@@ -338,3 +338,46 @@
 .nomos .cabecera { flex-shrink: 0; }
 .nomos .fichas { flex-direction: column; flex-wrap: nowrap; }
 .nomos .carga-cabecera .solo-icono .icono { width: 16px; height: 16px; }
+
+/* ---- vuelta de correcciones ---- */
+/* botones de radio y casillas con iconos de Lucide: aro dim sin elegir, fg elegido; la fila entera sube a s2 */
+.nomos .opcion-pregunta { padding: 6px 8px; margin: 0 0 4px 0; border-radius: var(--r-chip); transition-property: background-color; transition-duration: 0.12s; }
+.nomos .opcion-pregunta:hover { background-color: var(--s2); }
+.nomos .cabeza-opcion { flex-direction: row; align-items: center; }
+.nomos .opcion-pregunta .unity-radio-button__checkmark-background,
+.nomos .opcion-pregunta .unity-toggle__input .unity-toggle__checkmark {
+    width: 16px; height: 16px; border-width: 0; background-color: rgba(0, 0, 0, 0);
+    background-image: url("Icons/circle.svg"); -unity-background-image-tint-color: var(--dim); -unity-background-scale-mode: scale-to-fit;
+}
+.nomos .opcion-pregunta .unity-toggle__input .unity-toggle__checkmark { background-image: url("Icons/square.svg"); }
+.nomos .opcion-pregunta RadioButton:checked .unity-radio-button__checkmark-background { -unity-background-image-tint-color: var(--fg); justify-content: center; align-items: center; }
+.nomos .opcion-pregunta .unity-radio-button__checkmark { width: 8px; height: 8px; border-width: 0; background-color: rgba(0, 0, 0, 0); background-image: none; }
+.nomos .opcion-pregunta RadioButton:checked .unity-radio-button__checkmark { background-image: url("Icons/circle-fill.svg"); -unity-background-image-tint-color: var(--fg); -unity-background-scale-mode: scale-to-fit; }
+.nomos .opcion-pregunta Toggle:checked .unity-toggle__checkmark { background-image: url("Icons/check.svg"); -unity-background-image-tint-color: var(--fg); }
+.nomos .opcion-pregunta .unity-label, .nomos .opcion-pregunta .unity-radio-button__label, .nomos .opcion-pregunta .unity-toggle__text { color: var(--fg); margin-left: 8px; }
+.nomos .detalle-opcion { margin-left: 28px; }
+.nomos .chip-nota { color: var(--faint); font-size: var(--t-apoyo); height: 18px; padding: 0 6px; border-width: 1px; border-color: var(--line2); border-radius: var(--r-chip); -unity-text-align: middle-center; }
+
+/* barra de desplazamiento fina, sin flechas: pulgar line2 que pasa a dim; pista transparente */
+.nomos .unity-scroller--vertical { width: 6px; min-width: 6px; margin: 0 2px 0 0; border-width: 0; background-color: rgba(0, 0, 0, 0); }
+.nomos .unity-scroller--horizontal { display: none; }
+.nomos .unity-scroller__low-button, .nomos .unity-scroller__high-button { display: none; }
+.nomos .unity-scroller--vertical > .unity-slider { margin: 0; flex-grow: 1; }
+.nomos .unity-scroller--vertical .unity-base-slider__tracker { background-color: rgba(0, 0, 0, 0); border-width: 0; width: 6px; left: 0; }
+.nomos .unity-scroller--vertical .unity-base-slider__dragger { background-color: var(--line2); border-width: 0; border-radius: 3px; width: 6px; left: 0; }
+.nomos .unity-scroller--vertical .unity-base-slider__dragger:hover { background-color: var(--dim); }
+.nomos .unity-scroller--vertical .unity-base-slider__dragger-border { display: none; }
+
+/* la caja de escribir: 40 px, 12 px dentro, texto centrado, el botón redondo dentro a la derecha */
+.nomos .escribir { min-height: 40px; padding: 6px 6px 6px 12px; align-items: center; }
+.nomos .escribir #unity-text-input { padding: 4px 0; min-height: 24px; -unity-text-align: middle-left; }
+.nomos .escribir TextField { align-self: center; }
+.nomos .enviar { width: 28px; height: 28px; min-width: 28px; border-radius: 14px; margin: 0 0 0 6px; align-self: center; }
+
+/* Recargar en la fila de los segmentos */
+.nomos .recargar-seccion { flex-direction: row; align-items: center; flex-shrink: 0; }
+.nomos .recargar-seccion .carga-cabecera { margin: 0 0 0 4px; min-height: 28px; }
+
+/* enlaces del Markdown: la mano al pasar */
+.nomos .sobre-enlace { cursor: link; }
+.nomos .resultado { border-color: var(--line2); }
