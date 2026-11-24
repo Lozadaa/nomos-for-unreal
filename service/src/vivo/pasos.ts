@@ -11,10 +11,11 @@ export const REPETIDO_MS = 10 * 60_000;
 const ESTADOS = ['ahora', 'hecho', 'error'];
 const texto = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
 
-/** El último paso hecho con este contenido en los últimos 10 min, o null. */
+/** El último paso hecho (y no deshecho) con este contenido en los últimos 10 min, o null. */
 export function pasoReciente(db: DatabaseSync, hash: string, now = Date.now()) {
-  const row = db.prepare(`select payload, created_at at from events where type='vivo.paso' and json_extract(payload,'$.estado')='hecho'
-    and json_extract(payload,'$.hash')=? and created_at>=? order by seq desc limit 1`).get(hash, new Date(now - REPETIDO_MS).toISOString());
+  const row = db.prepare(`select payload, created_at at from events e where type='vivo.paso' and json_extract(payload,'$.estado')='hecho'
+    and json_extract(payload,'$.hash')=? and created_at>=? and not exists (select 1 from events d, json_each(d.payload,'$.pasos') j
+      where d.type='vivo.deshecho' and j.value=json_extract(e.payload,'$.id')) order by seq desc limit 1`).get(hash, new Date(now - REPETIDO_MS).toISOString());
   if (!row) return null;
   const p = JSON.parse(row.payload as string);
   return {hace_s: Math.round((now - Date.parse(row.at as string)) / 1000), paso: String(p.texto ?? ''), ...(p.cambios ? {cambios: p.cambios} : {})};
@@ -35,22 +36,41 @@ export function registrarPaso(db: DatabaseSync, data: Record<string, unknown>): 
   const opcional = (k: string, ok: (v: unknown) => boolean) => data[k] !== undefined && ok(data[k]) ? {[k]: data[k]} : {};
   const payload = {id: data.id, texto: String(data.texto).slice(0, 120), estado: data.estado, hash: data.hash, ...(tarea ? {taskId: tarea} : {}),
     ...opcional('ms', v => typeof v === 'number'), ...opcional('limiteMs', v => typeof v === 'number'),
-    ...opcional('cambios', v => !!v && typeof v === 'object'), ...opcional('error', v => typeof v === 'string')};
+    ...opcional('cambios', v => !!v && typeof v === 'object'), ...opcional('error', v => typeof v === 'string'),
+    ...opcional('prueba', v => v === true), ...opcional('ok', v => typeof v === 'boolean'),
+    ...(Array.isArray(data.errores) ? {errores: data.errores.slice(0, 10).map(e => String(e).slice(0, 300))} : {}),
+    ...opcional('objetos', v => !!v && typeof v === 'object' && !Array.isArray(v)),
+    ...opcional('capturas', v => !!v && typeof v === 'object' && ['antes', 'despues'].every(k => typeof (v as Record<string, unknown>)[k] === 'string'))};
   return {seq: appendEvent(db, 'vivo.paso', messageId, payload).seq, messageId};
 }
 
 export type Actividad = {at: string; tipo: 'paso' | 'tarea'; texto: string; estado: 'ahora' | 'hecho' | 'error'; taskId?: string;
-  cambios?: unknown; ms?: number; error?: string};
+  cambios?: unknown; ms?: number; error?: string; id?: string; deshecho?: boolean;
+  capturas?: {antes: string; despues: string}; prueba?: true; ok?: boolean; errores?: string[]; objetos?: Record<string, boolean>};
+
+/** `POST /vivo/deshecho`: la ventana deshizo esos pasos de un mensaje (docs/vivo-protocolo.md). Solo pasos `hecho` de ese mensaje. */
+export function registrarDeshecho(db: DatabaseSync, data: Record<string, unknown>): {seq: number} {
+  if (!texto(data.messageId)) throw new Error('invalid_deshecho');
+  if (!db.prepare('select 1 from messages where id=?').get(data.messageId)) throw new Error('unknown_message');
+  const pasos = data.pasos;
+  if (!Array.isArray(pasos) || pasos.length === 0 || !pasos.every(texto)) throw new Error('invalid_deshecho');
+  const estado = db.prepare(`select json_extract(payload,'$.estado') e from events where type='vivo.paso' and message_id=?
+    and json_extract(payload,'$.id')=? order by seq desc limit 1`);
+  if (pasos.some(id => estado.get(data.messageId, id)?.e !== 'hecho')) throw new Error('invalid_deshecho');
+  return appendEvent(db, 'vivo.deshecho', data.messageId as string, {messageId: data.messageId, pasos});
+}
 type Ev = {type: unknown; payload: unknown; created_at: unknown};
 
 /** `actividad` de un mensaje en `GET /messages`: sus pasos y los cambios de estado de las tareas que salieron de él. */
 export function actividad(db: DatabaseSync, events: Ev[], taskIds: string[], now = Date.now()): Actividad[] {
   const pasos = new Map<string, Actividad & {limite: number}>();
+  const deshechos = new Set(events.filter(e => e.type === 'vivo.deshecho').flatMap(e => JSON.parse(e.payload as string).pasos as string[]));
   for (const e of events.filter(e => e.type === 'vivo.paso')) {
     const p = JSON.parse(e.payload as string), previo = pasos.get(p.id);
-    pasos.set(p.id, {...previo, at: previo?.at ?? e.created_at as string, tipo: 'paso', texto: p.texto, estado: p.estado,
+    pasos.set(p.id, {...previo, at: previo?.at ?? e.created_at as string, tipo: 'paso', id: p.id, deshecho: deshechos.has(p.id), texto: p.texto, estado: p.estado,
       limite: previo?.limite ?? p.limiteMs ?? REPETIDO_MS, ...(p.cambios ? {cambios: p.cambios} : {}), ...(p.ms !== undefined ? {ms: p.ms} : {}),
-      ...(p.error ? {error: p.error} : {})});
+      ...(p.error ? {error: p.error} : {}), ...(p.capturas ? {capturas: p.capturas} : {}),
+      ...(p.prueba ? {prueba: true} : {}), ...(p.ok !== undefined ? {ok: p.ok} : {}), ...(p.errores ? {errores: p.errores} : {}), ...(p.objetos ? {objetos: p.objetos} : {})});
   }
   const items: Actividad[] = [...pasos.values()].map(({limite, ...a}) =>
     a.estado === 'ahora' && now - Date.parse(a.at) > limite ? {...a, estado: 'error', error: 'sin_respuesta'} : a);

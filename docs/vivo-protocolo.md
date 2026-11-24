@@ -240,7 +240,14 @@ Lo llama la CLI al empezar y al acabar cada paso (2 s de plazo; si falla, sigue)
   El inicio se enlaza al mensaje que el director está atendiendo (el último que acusó en 15 min) o, si no hay, al de
   `tarea`; el cierre, al mismo mensaje que su inicio.
 - `ahora` con un `hecho` del mismo `hash` en los últimos 10 min y sin `repetir: true`: `200 {"repetido": {"hace_s", "paso", "cambios?"}}`,
-  sin registrar nada.
+  sin registrar nada. Un paso que la persona deshizo (`vivo.deshecho`) no cuenta: repetirlo no da `paso_repetido`.
+- `capturas` (Unity): `{"antes": "Library/NomosVivo/capturas/<id>-antes.png", "despues": "…-despues.png"}`, rutas
+  relativas al proyecto. Solo si el paso cambió la escena y había cámara (`Camera.main` o la de la vista de escena),
+  640×360; el paquete guarda las de los últimos 40 pasos. También va en `salida/<id>.json`, en la línea final de
+  `nomos unity paso` y en la `actividad` del paso.
+- `cambios.archivos` (Unity): `{"creados": ["Assets/…"], "borrados": ["Assets/…"]}`, los archivos de `Assets/` que el paso
+  importó por primera vez o borró (fuera `Assets/Editor/NomosPasos`); Undo no los cubre. `creados`, `modificados` y
+  `borrados` siguen siendo rutas de jerarquía.
 
 ### `actividad` en `GET /messages`
 
@@ -253,14 +260,51 @@ Lo llama la CLI al empezar y al acabar cada paso (2 s de plazo; si falla, sigue)
 ]
 ```
 
-- `tipo: "paso"`: uno por paso enlazado al mensaje, con su último estado; `ms`, `cambios` y `error` si los hay. Un paso en
-  `ahora` pasado su `limiteMs` (10 min por defecto) sale como `error` con `error: "sin_respuesta"`.
+- `tipo: "paso"`: uno por paso enlazado al mensaje, con su último estado; `id` (el del paso), `deshecho` (`true` si un
+  `vivo.deshecho` lo nombra) y `ms`, `cambios` y `error` si los hay. Un paso en `ahora` pasado su `limiteMs` (10 min por
+  defecto) sale como `error` con `error: "sin_respuesta"`. Las de tipo `tarea` no llevan `id` ni `deshecho`.
 - `tipo: "tarea"`: los cambios de las tareas que salieron del mensaje (sus `links`): «Tarea «X» creada» (`hecho`),
   «… en marcha» (`ahora`; `hecho` en cuanto pasa a otra cosa), «… terminada» (`hecho`), «… atascada: motivo» (`error`).
 - `estado`: `ahora` (en curso), `hecho` (marca) o `error` (en `bad`). Los eventos nuevos (`vivo.paso`, `task.moved`,
   `message.notice`) salen por `GET /events` (SSE) como los demás: al llegar uno, volver a pedir `GET /messages`.
 - `avisos` puede traer `tipo: "sin_cerrar"` («Nomos dejó «X» sin cerrar.»): el director terminó y dejó abierta una tarea
   directa sin nombrarla en una respuesta. Sale una vez por tarea, en el mensaje del que salió.
+
+### Deshacer un pedido: `POST /vivo/deshecho`
+
+La ventana deshace todos los pasos de un mensaje sin ninguna IA: el Undo del motor es una pila y solo se deshace si arriba
+están los grupos `Nomos · <texto>` de esos pasos, del último al primero (Unity: `NomosDeshacer.Deshacer`). Si la persona
+hizo algo después, no se toca nada (`cambios_despues`) y la línea viva lo dice 6 s. Los `cambios.archivos.creados` de
+cada paso deshecho van a la papelera del sistema. Rehacer queda en el Ctrl+Y del motor. Después, la ventana avisa:
+
+```json
+{"messageId": "<id>", "pasos": ["<id de paso>", "…"]}
+```
+
+- Respuesta `201 {"seq"}` y evento `vivo.deshecho {messageId, pasos}` en ese mensaje. No despierta al director: se entera
+  en su siguiente turno, porque el brief lista esos pasos en «Lo que ya hay» como «(deshecho por la persona)».
+- `404 unknown_message`; `400 invalid_deshecho` si `pasos` está vacío o trae un id que no es un paso `hecho` de ese mensaje.
+
+### Probar lo que hizo: `nomos unity probar`
+
+`nomos unity probar [--segundos N] [--objeto RUTA]… [--tarea ID] [--proyecto CARPETA]` (`N` de 2 a 30, 5 por defecto)
+encola un trabajo sin `clase`: `{"id", "tipo": "prueba", "segundos", "objetos": [rutas], "runId", "texto": "Pruebo el juego N s"}`.
+El paquete (`NomosProbar`) entra en Play, recoge de la consola los `Error`, `Exception` y `Assert`, al cumplirse el
+tiempo mira cada objeto, captura (`<id>-prueba.png`) y sale. Su estado va en `en-curso.json` (sobrevive a la recarga
+al entrar en Play); si la persona sale antes, cierra con lo recogido. Termina siempre con una línea JSON (exit 1 si no es `ok`):
+
+```json
+{"ok": false, "prueba": true, "ms": 5100, "errores": ["NullReferenceException: x"], "objetos": {"Tablero": true}, "captura": "Library/NomosVivo/capturas/<id>-prueba.png"}
+{"ok": false, "error": "ya_en_play"}
+```
+
+- `error`: `ya_en_play` (la persona ya está en Play: no se la saca), `no_compila`, `editor_cerrado` o `vivo_timeout`.
+- `ok` es `false` si hay algún error de consola o falta algún objeto.
+- Se registra como un paso con `prueba: true` y hash `sha-256("prueba:" + id)` (nunca `paso_repetido`); al cerrarse
+  lleva `ok`, `errores` (como mucho 10, de 300 caracteres) y `objetos`, y la `actividad` los devuelve.
+- `POST /tasks/<id>/hecha` responde además `aviso: "sin_probar"` si la tarea es directa, el proyecto es de Unity y
+  después del último paso `hecho` de esa tarea que cambió algo no hay ninguna prueba con `ok: true`. No bloquea:
+  `nomos task hecha` lo dice en stderr («Sin probar: no hay ninguna prueba después del último cambio»).
 
 ## Tareas directas
 

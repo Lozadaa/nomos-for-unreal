@@ -492,3 +492,29 @@
 .nomos .control-ajuste { margin: 8px 0 0 0; }
 .nomos .control-ajuste:disabled { opacity: 0.4; }
 .nomos .motivo-ajuste { margin-top: 4px; }
+/* deshacer un pedido entero: el aviso de la línea viva y los pasos deshechos del historial */
+.nomos .linea-viva > Label.aviso-deshacer { color: var(--attn); }
+.nomos .paso-historial.deshecho .fila > Label { color: var(--faint); }
+/* la línea viva crece hasta el ancho de la columna antes de recortar el texto */
+.nomos .actividad-viva { max-width: 100%; }
+/* undo-2 llena más su caja que circle-check: a 14 px pesa como los demás iconos de fila, centrado en la línea de 20 px */
+.nomos .icono.i-deshecho, .nomos .linea-viva .icono.i-deshecho, .nomos .paso-historial .fila > .icono.i-deshecho { width: 14px; height: 14px; margin-top: 3px; margin-left: 1px; margin-right: 1px; }
+
+/* comparacion: antes y después con un divisor que se arrastra (Bloques/BloqueComparacion.cs) */
+.nomos .tarjeta.comparacion { width: 80%; max-width: 560px; }
+.nomos .comparacion-caja { aspect-ratio: 1.7778; min-height: 120px; overflow: hidden; border-radius: var(--r-chip); border-width: 1px; border-color: var(--line); background-color: var(--s1); }
+.nomos .comparacion-despues { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.nomos .comparacion-recorte { position: absolute; left: 0; top: 0; bottom: 0; width: 50%; overflow: hidden; }
+.nomos .comparacion-antes { position: absolute; left: 0; top: 0; bottom: 0; }
+.nomos .comparacion-divisor { position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background-color: var(--fg); align-items: center; justify-content: center; overflow: visible; }
+.nomos .comparacion-tirador { width: 20px; height: 20px; flex-shrink: 0; border-radius: 10px; background-color: var(--fg); align-items: center; justify-content: center; }
+.nomos .comparacion-tirador .icono { width: 14px; height: 14px; -unity-background-image-tint-color: var(--inv); }
+.nomos .comparacion-rotulo { position: absolute; top: 8px; padding: 2px 8px; font-size: var(--t-apoyo); color: var(--fg); background-color: rgba(17, 17, 17, 0.8); border-radius: var(--r-chip); }
+.nomos .rotulo-antes { left: 8px; }
+.nomos .rotulo-despues { right: 8px; }
+/* en el historial: el botón images del paso y su antes y después debajo */
+.nomos .paso-historial .boton-capturas { height: 20px; margin-left: 8px; }
+.nomos .paso-historial .boton-capturas .icono { width: 14px; height: 14px; }
+.nomos .comparacion-paso { margin-top: 4px; margin-left: 24px; width: 320px; max-width: 100%; }
+/* una prueba en el historial: sus errores debajo, alineados con el texto del paso */
+.nomos .paso-historial .error-prueba { margin-left: 24px; margin-top: 4px; }

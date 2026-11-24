@@ -130,6 +130,9 @@ export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new
     ya: (pasos => pasos.length ? ['## Lo que ya hay', '', ...pasos, '', ''].join('\n') : '')(db.prepare(`select payload,created_at at from events
       where type='vivo.paso' and json_extract(payload,'$.estado') in ('hecho','error') order by seq desc limit 8`).all().map(r => {
       const p = JSON.parse(r.payload as string), c = p.cambios ?? {};
+      // un paso que la persona deshizo desde la ventana (vivo.deshecho) ya no está hecho
+      if (p.estado === 'hecho' && db.prepare(`select 1 from events d, json_each(d.payload,'$.pasos') j where d.type='vivo.deshecho' and j.value=?`).get(p.id))
+        return `- ${String(r.at).slice(11, 16)} ${cell(p.texto)} (deshecho por la persona)`;
       const lista = ['creados', 'modificados', 'borrados'].flatMap(k => Array.isArray(c[k]) && c[k].length ? [`${k} ${c[k].slice(0, 3).join(', ')}`] : []);
       return `- ${String(r.at).slice(11, 16)} ${p.estado === 'hecho' ? 'hecho' : 'falló'}: ${cell(p.texto)}${lista.length ? ` · ${cell(lista.join('; '))}` : ''}`;
     }).concat(ajustesMovidos(db))),
@@ -139,7 +142,9 @@ export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new
     // Nomos en vivo: en Unity no hay workers de worktree; las tareas son directas (directa.ts) y las cierra el director
     motor: motorDe(dirname(resolve(dataDir))) === 'unity' ? [
       'Unity: no hay workers; las tareas las llevas tú y nacen en marcha. Haz el trabajo en `Assets/` y la escena con `nomos unity paso` (`references/vivo-unity.md`), en pasos chicos que se vean.',
-      'Lo que empiezas lo cierras con `nomos task hecha <id> --resumen "<qué quedó y qué no se probó>"` antes de contestar «listo», y la respuesta lleva el bloque `tarea`.', ''].join('\n') : ''};
+      'Lo que empiezas lo cierras con `nomos task hecha <id> --resumen "<qué quedó y qué no se probó>"` antes de contestar «listo», y la respuesta lleva el bloque `tarea`.',
+      'Si el resultado de un paso trae `capturas` y el cambio se ve, cierra tu respuesta con un bloque `comparacion` con esas rutas.',
+      'Antes de `nomos task hecha` en una tarea que cambia algo jugable, corre `nomos unity probar --objeto <lo que creaste>`. Si sale con errores, arréglalos o dilo en tu respuesta; no cierres la tarea callando un error.', ''].join('\n') : ''};
   const template = readFileSync(join(nomosSkills, 'nomos', 'references', 'brief-director.md'), 'utf8');
   return template.replace(/\{\{(\w+)\}\}/g, (_, key) => values[key] ?? '').split('\n').slice(0, 60).join('\n');
 }

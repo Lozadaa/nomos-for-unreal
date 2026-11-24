@@ -157,7 +157,10 @@ export async function directorCli(argv: string[]): Promise<boolean> {
       ...(values.hasta===undefined ? {} : {until:/^\d+$/.test(values.hasta) ? integer(values.hasta) : values.hasta})});
     else if(action==='integrate' || action==='finalize' || action==='reconcile' || action==='integrar-a-mano') result=await call('/tasks/'+id+'/'+action,{});
     // tarea directa (la lleva el director): se cierra sin revisión ni integración, con lo que quedó y lo que no se probó
-    else if(action==='hecha') result=await call('/tasks/'+id+'/hecha',{resumen:required(values.resumen,'--resumen'),por:'director'});
+    else if(action==='hecha') {
+      result=await call('/tasks/'+id+'/hecha',{resumen:required(values.resumen,'--resumen'),por:'director'});
+      if (result?.aviso==='sin_probar') console.error('Sin probar: no hay ninguna prueba después del último cambio');
+    }
     else if(action==='continue') {
       if ((values.file===undefined)===(values.text===undefined)) throw new Error('Uso: elige --file o --text');
       result=await call('/tasks/'+id+'/continue',{text:required(values.file===undefined ? values.text : readFileSync(values.file,'utf8'),'texto')});

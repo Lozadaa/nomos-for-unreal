@@ -101,6 +101,8 @@ namespace Nomos.Live
 
         static void Seguir(Dictionary<string, object> trabajo)
         {
+            // una prueba (nomos unity probar) no tiene clase: la lleva NomosProbar
+            if (Json.Str(trabajo, "tipo") == "prueba") { if (!File.Exists(Path.Combine(Salida, Json.Str(trabajo, "id") + ".json"))) NomosProbar.Seguir(trabajo); else Borrar(EnCurso); return; }
             string id = Json.Str(trabajo, "id"), clase = Json.Str(trabajo, "clase");
             if (File.Exists(Path.Combine(Salida, id + ".json"))) { Limpiar(clase); return; }   // ya terminado antes de la recarga
             if (Json.Bool(trabajo, "ejecutado"))
@@ -135,7 +137,7 @@ namespace Nomos.Live
             string error = null;
             var metodo = tipo.GetMethod("Ejecutar", BindingFlags.Public | BindingFlags.Static, null, Type.EmptyTypes, null);
             Application.logMessageReceived += anotar;
-            NomosPaso.Begin(Json.Str(trabajo, "runId", "director"), Json.Str(trabajo, "texto"));
+            NomosPaso.Begin(Json.Str(trabajo, "runId", "director"), Json.Str(trabajo, "texto"), Json.Str(trabajo, "id"));
             try
             {
                 if (metodo == null) error = $"{tipo.Name} no tiene «public static void Ejecutar()».";
@@ -160,14 +162,28 @@ namespace Nomos.Live
         {
             string id = Json.Str(trabajo, "id");
             Directory.CreateDirectory(Salida);
-            Escribir(Path.Combine(Salida, id + ".json"), new Dictionary<string, object>
+            var resultado = new Dictionary<string, object>
             {
                 { "ok", ok }, { "salida", salida }, { "error", error }, { "ms", (long)Math.Round((Unix() - Json.Num(trabajo, "t0", Unix())) * 1000) },
                 { "cambios", Json.Bool(trabajo, "ejecutado") ? NomosPaso.UltimosCambios : NomosPaso.Vacios() },
-            });
+            };
+            if (Json.Bool(trabajo, "ejecutado") && NomosPaso.UltimasCapturas != null) resultado["capturas"] = NomosPaso.UltimasCapturas;
+            Escribir(Path.Combine(Salida, id + ".json"), resultado);
             NomosEscena.Escribir();   // la escena tras el paso: el servicio la mira para no duplicar
             SessionState.SetInt(KTrabajos, SessionState.GetInt(KTrabajos, 0) + 1);
             Limpiar(Json.Str(trabajo, "clase"));
+        }
+
+        /// <summary>El trabajo en curso a disco (NomosProbar: sobrevive a la recarga al entrar en Play).</summary>
+        internal static void Guardar(Dictionary<string, object> trabajo) => Escribir(EnCurso, trabajo);
+
+        /// <summary>Escribe salida/&lt;id&gt;.json con un resultado ya hecho y suelta en-curso.json (NomosProbar).</summary>
+        internal static void Publicar(Dictionary<string, object> trabajo, Dictionary<string, object> resultado)
+        {
+            Directory.CreateDirectory(Salida);
+            Escribir(Path.Combine(Salida, Json.Str(trabajo, "id") + ".json"), resultado);
+            SessionState.SetInt(KTrabajos, SessionState.GetInt(KTrabajos, 0) + 1);
+            Borrar(EnCurso);
         }
 
         static void Limpiar(string clase)

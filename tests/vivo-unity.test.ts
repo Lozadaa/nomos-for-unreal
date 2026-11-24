@@ -130,3 +130,38 @@ test('nomos unity paso sin --texto: error de uso que nombra --texto', async () =
   await assert.rejects(unityCli(['unity', 'paso', 'mover.cs']), /--texto/);
   assert.equal(await unityCli(['status']), false, 'otra orden no es esta');
 });
+
+test('nomos unity probar encola una prueba y devuelve su resultado', async () => {
+  const u = unity(), cola = vivoDirUnity(u);
+  const {execFile} = await import('node:child_process');
+  const probar = (...args: string[]) => new Promise<{code: number; stdout: string}>(r => execFile(process.execPath,
+    [cli, 'unity', 'probar', ...args, '--proyecto', u, '--data', join(u, '.nomos')], {cwd: u, windowsHide: true, timeout: 60_000},
+    (e, stdout) => r({code: e ? Number((e as any).code ?? 1) : 0, stdout})));
+  const ultima = (s: string) => JSON.parse(s.trim().split('\n').at(-1)!);
+  try {
+    // sin latido: el editor está cerrado
+    const cerrado = await probar();
+    assert.equal(cerrado.code, 1);
+    assert.deepEqual(ultima(cerrado.stdout), {ok: false, error: 'editor_cerrado'});
+
+    mkdirSync(cola, {recursive: true});
+    writeFileSync(join(cola, 'latido.json'), JSON.stringify({pid: process.pid, en: Date.now() / 1000}));
+    let visto: any = null;
+    const consumidor = (async () => {
+      for (let i = 0; i < 300 && !visto; i++, await sleep(20)) {
+        const [f] = existsSync(join(cola, 'entrada')) ? readdirSync(join(cola, 'entrada')).filter(n => n.endsWith('.json')) : [];
+        if (!f) continue;
+        visto = JSON.parse(readFileSync(join(cola, 'entrada', f), 'utf8'));
+        rmSync(join(cola, 'entrada', f));
+        mkdirSync(join(cola, 'salida'), {recursive: true});
+        writeFileSync(join(cola, 'salida', `${visto.id}.json`), JSON.stringify({ok: false, errores: ['NullReferenceException: x'], objetos: {Tablero: true}, ms: 5100}));
+      }
+    })();
+    const r = await probar('--segundos', '5', '--objeto', 'Tablero');
+    await consumidor;
+    assert.deepEqual([visto.tipo, visto.segundos, visto.objetos, visto.clase], ['prueba', 5, ['Tablero'], undefined]);
+    assert.equal(visto.texto, 'Pruebo el juego 5 s');
+    assert.equal(r.code, 1);
+    assert.deepEqual(ultima(r.stdout), {ok: false, prueba: true, ms: 5100, errores: ['NullReferenceException: x'], objetos: {Tablero: true}});
+  } finally { removeDir(u); }
+});

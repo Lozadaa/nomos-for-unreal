@@ -40,7 +40,8 @@ lista de bloques. El servicio rechaza lo que no existe y dice por qué: corríge
   {"tipo": "aprobacion", "id": "b10", "approvalId": "<id de la aprobación>"},
   {"tipo": "aviso", "id": "b11", "nivel": "atencion", "texto": "Nomos está en pausa", "accion": {"etiqueta": "Seguir", "orden": "seguir"}},
   {"tipo": "prueba", "id": "b12", "titulo": "Prueba el tetris", "objetivo": "Haz una línea", "rutaObjeto": "/Tetris3D"},
-  {"tipo": "ajuste", "id": "b13", "rutaObjeto": "/Main Camera", "parametro": "camara.campo", "etiqueta": "Campo de visión", "min": 30, "max": 90, "paso": 1, "unidad": "°"}
+  {"tipo": "ajuste", "id": "b13", "rutaObjeto": "/Main Camera", "parametro": "camara.campo", "etiqueta": "Campo de visión", "min": 30, "max": 90, "paso": 1, "unidad": "°"},
+  {"tipo": "comparacion", "id": "b14", "titulo": "La cámara", "antes": {"ruta": "Library/NomosVivo/capturas/<id>-antes.png"}, "despues": {"ruta": "Library/NomosVivo/capturas/<id>-despues.png"}}
 ]
 ```
 

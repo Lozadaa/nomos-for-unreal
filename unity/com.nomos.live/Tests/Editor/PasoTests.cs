@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using NUnit.Framework;
 using UnityEditor;
@@ -21,8 +22,41 @@ namespace Nomos.Live.Tests
             NomosPaso.AlPublicar = publicados.Add;
         }
 
+        const string Carpeta = "Assets/NomosPruebas";
+
         [TearDown]
-        public void Limpiar() => NomosPaso.AlPublicar = null;
+        public void Limpiar()
+        {
+            NomosPaso.AlPublicar = null;
+            if (AssetDatabase.IsValidFolder(Carpeta)) AssetDatabase.DeleteAsset(Carpeta);
+        }
+
+        /// <summary>Un paso de prueba: Begin, lo que haga y End; espera a que el editor lo suelte.</summary>
+        static IEnumerator Paso(string texto, System.Action hacer)
+        {
+            NomosPaso.Begin("r", texto);
+            hacer();
+            NomosPaso.End();
+            yield return Fotogramas(6);
+        }
+
+        static string Archivo(string nombre)
+        {
+            Directory.CreateDirectory(Carpeta);
+            string ruta = Carpeta + "/" + nombre;
+            File.WriteAllText(ruta, "nomos");
+            AssetDatabase.ImportAsset(ruta);
+            return ruta;
+        }
+
+        static GameObject Crear(string nombre)
+        {
+            var go = new GameObject(nombre);
+            Undo.RegisterCreatedObjectUndo(go, "crear " + nombre);
+            return go;
+        }
+
+        static List<string> ArchivosCreados => Json.Lista(Json.De(Json.De(NomosPaso.UltimosCambios, "archivos"), "creados")).Cast<string>().ToList();
 
         static IEnumerator Fotogramas(int n)
         {
@@ -78,5 +112,84 @@ namespace Nomos.Live.Tests
             Assert.AreEqual(1000, total);
             Undo.PerformUndo();
         }
+    
+        [UnityTest]
+        public IEnumerator Los_archivos_creados_van_en_cambios()
+        {
+            string ruta = null;
+            yield return Paso("crea un archivo", () => ruta = Archivo("tmp.txt"));
+            CollectionAssert.Contains(ArchivosCreados, ruta);
+            Assert.AreEqual("Nomos · crea un archivo", NomosPaso.NombreGrupo("crea un archivo"));
+        }
+
+        [UnityTest]
+        public IEnumerator Deshacer_revierte_los_pasos_del_pedido()
+        {
+            yield return Paso("crea A", () => Crear("A"));
+            yield return Paso("crea B", () => Crear("B"));
+            Undo.IncrementCurrentGroup();   // como el clic de la persona en «Deshacer»
+            TestContext.WriteLine("actual=«" + Undo.GetCurrentGroupName() + "» pila=" + string.Join(" | ", NomosDeshacer.Pila() ?? new List<string>()));
+            var r = NomosDeshacer.Deshacer(new[] { Hecho("p1", "crea A"), Hecho("p2", "crea B") });
+            Assert.IsTrue(r.Ok, r.Motivo);
+            CollectionAssert.AreEquivalent(new[] { "p1", "p2" }, r.Deshechos);
+            Assert.IsNull(GameObject.Find("A"));
+            Assert.IsNull(GameObject.Find("B"));
+        }
+
+        [UnityTest]
+        public IEnumerator Deshacer_no_toca_nada_si_hubo_cambios_despues()
+        {
+            yield return Paso("crea A", () => Crear("A"));
+            Undo.IncrementCurrentGroup();
+            Crear("C");
+            Undo.IncrementCurrentGroup();
+            var r = NomosDeshacer.Deshacer(new[] { Hecho("p1", "crea A") });
+            Assert.IsFalse(r.Ok);
+            Assert.AreEqual("cambios_despues", r.Motivo);
+            Assert.IsNotNull(GameObject.Find("A"));
+            Assert.IsNotNull(GameObject.Find("C"));
+        }
+
+        [UnityTest]
+        public IEnumerator Deshacer_manda_a_la_papelera_los_archivos_creados()
+        {
+            string ruta = null;
+            yield return Paso("crea un archivo", () => ruta = Archivo("papelera.txt"));
+            var r = NomosDeshacer.Deshacer(new[] { new NomosDeshacer.PasoHecho { Id = "p1", Texto = "crea un archivo", ArchivosCreados = ArchivosCreados } });
+            Assert.IsTrue(r.Ok, r.Motivo);
+            Assert.IsFalse(File.Exists(ruta));
+            CollectionAssert.Contains(r.ALaPapelera, ruta);
+        }
+
+        [UnityTest]
+        public IEnumerator Un_paso_que_cambia_la_escena_deja_dos_capturas()
+        {
+            var camara = new GameObject("Main Camera", typeof(Camera)) { tag = "MainCamera" };
+            camara.transform.position = new Vector3(0, 1, -5);
+            var cubo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            yield return Fotogramas(2);
+            string Archivo(string ruta) => Path.Combine(Path.GetDirectoryName(Application.dataPath), ruta);
+
+            NomosPaso.Begin("r", "muevo el cubo", "pruebacap1");
+            Undo.RecordObject(cubo.transform, "mover");
+            cubo.transform.position = new Vector3(1, 0, 0);
+            NomosPaso.End();
+            yield return Fotogramas(6);
+            var c = NomosPaso.UltimasCapturas;
+            Assert.IsNotNull(c, "un paso que cambia la escena deja capturas");
+            Assert.AreEqual(NomosCapturaPaso.Carpeta + "/pruebacap1-antes.png", Json.Str(c, "antes"));
+            Assert.AreEqual(NomosCapturaPaso.Carpeta + "/pruebacap1-despues.png", Json.Str(c, "despues"));
+            Assert.IsTrue(File.Exists(Archivo(Json.Str(c, "antes"))) && File.Exists(Archivo(Json.Str(c, "despues"))));
+            foreach (var k in new[] { "antes", "despues" }) File.Delete(Archivo(Json.Str(c, k)));
+
+            NomosPaso.Begin("r", "no hago nada", "pruebacap2");
+            NomosPaso.End();
+            yield return Fotogramas(6);
+            Assert.IsNull(NomosPaso.UltimasCapturas);
+            Assert.IsFalse(File.Exists(Archivo(NomosCapturaPaso.Carpeta + "/pruebacap2-antes.png")));
+        }
+
+        static NomosDeshacer.PasoHecho Hecho(string id, string texto) =>
+            new NomosDeshacer.PasoHecho { Id = id, Texto = texto, ArchivosCreados = new List<string>() };
     }
 }

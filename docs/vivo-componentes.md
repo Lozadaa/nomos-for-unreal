@@ -41,6 +41,7 @@ Nadie espera escuchando: la IA terminó su turno al preguntar y vuelve a arranca
 | `aviso` | Algo que la persona tiene que saber o hacer | `nivel: 'info' \| 'atencion' \| 'error'`, `texto`, `accion?: {etiqueta, orden}` con `orden` entre `iniciar`, `seguir`, `recargar`, `reintentar` |
 | `regla` | Lo publica Nomos solo, nunca la IA: a la segunda corrección de lo mismo propone guardarlo como regla del proyecto. `bookmark-plus`, la regla y la cita más reciente; «Guardar regla» (principal) y «No» contestan con `POST /reglas/<reglaId>` sin despertar al director, y la tarjeta se pliega a «Regla guardada» (`circle-check`) o «No se guarda» (`faint`) | `reglaId` (la regla tiene que existir). En `GET /messages` trae `texto`, `estado` (`propuesta`, `activa`, `rechazada`) y `cita` al día |
 | `ajuste` | Un valor de tanteo que la persona mueve en vivo: etiqueta y cifra (mono, con su unidad) en una fila, debajo un deslizador a todo el ancho (o un `ColorField`) y el chip del objeto. Escribe en el objeto mientras se arrastra (un arrastre es un solo Ctrl+Z); a los 600 ms del último cambio, `POST /messages/<id>/bloques/<bloqueId>/ajuste {valor}` (evento `message.block_adjusted`), que no crea mensaje ni despierta al director: lo lee en su siguiente brief («La persona dejó Campo de visión en 52»). El valor inicial es el del objeto. Clic derecho: «Volver al valor inicial». Si el objeto o la propiedad no valen, el control sale apagado al 40 % con el motivo | `rutaObjeto`, `parametro` (`camara.campo`, `camara.tamano`, `luz.intensidad`, `luz.alcance`, `luz.color`, `posicion.x`, `posicion.y`, `posicion.z`, `rotacion.y`, `escala`, `audio.volumen`, `material.color`, o `prop:<Componente>.<propiedad>`), `etiqueta`, `min` < `max` si es número, `paso?`, `unidad?`; un color no lleva `min`, `max` ni `paso` (una `prop:` sin rango puede ser un color). En `GET /messages` trae `valorActual` (número o `#RRGGBB`) si la persona lo movió |
+| `comparacion` | Antes y después de un cambio: dos capturas con un divisor que se arrastra; un clic abre la de ese lado grande | `titulo?`, `antes: {ruta, pie?}`, `despues: {ruta, pie?}` (rutas dentro del proyecto, como `imagen`) |
 
 Ejemplo, tras «hazme un tetris»:
 
@@ -71,6 +72,7 @@ Va en `skills/nomos/references/componentes.md`, que el director lee:
 - Al proponer un plan de más de dos pasos, `pasos`; y al avanzar, la misma lista con las marcas al día.
 - Lo que solo puede resolver la persona (sin sesión, en pausa), `aviso` con su acción.
 - Al terminar algo jugable, `prueba`, en vez de escribir «dale a Play».
+- Si un paso de Unity trae `capturas` y el cambio se ve, `comparacion` con esas dos rutas.
 
 ## Cómo se añade un componente
 
@@ -80,3 +82,15 @@ Va en `skills/nomos/references/componentes.md`, que el director lee:
 4. Su captura en `docs/capturas/vivo/`.
 
 Candidatos para la versión 2, sin hacer: comparar dos variantes lado a lado, una perilla (deslizador de un valor del juego) y una tabla corta.
+
+## La actividad bajo el mensaje
+
+No es un componente (no lo manda la IA): la ventana la pinta con `actividad` de `GET /messages` (docs/vivo-protocolo.md).
+Una línea viva con la última acción; «N cambios» despliega el historial de pasos y tareas.
+
+- **Deshacer:** si el mensaje tiene algún paso `hecho` sin deshacer y ninguno en `ahora`, a la derecha de «N cambios» va
+  un botón `undo-2` «Deshacer» (tooltip: «Deshace todo lo que hizo Nomos por este mensaje (N pasos)»). Deshace en el
+  editor (`NomosDeshacer`) y luego avisa con `POST /vivo/deshecho`; ninguna IA interviene. Si la persona hizo cambios
+  después, no toca nada y la línea viva dice 6 s en `attn` «Hiciste cambios después: deshazlos primero con Ctrl+Z».
+- **Deshecho:** en el historial, el paso sale tachado en `faint` con `undo-2`; si se deshizo el pedido entero, la línea
+  viva dice «Deshecho · N pasos» (y cuántos archivos fueron a la papelera, si los hubo).

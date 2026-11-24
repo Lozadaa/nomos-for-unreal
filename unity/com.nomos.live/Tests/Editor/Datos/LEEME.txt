@@ -2,3 +2,6 @@ Respuestas reales del servicio (rama vivo, adb3572) contra PruebaVivoUnityPrueba
 tarea directa creada desde él, un paso «ahora», el mismo «hecho» con cambios, otro paso con error, /status, /tasks y
 POST /tasks/<id>/hecha (la segunda vez, 409). Se pidieron con curl desde Git Bash, que estropeó las tildes del cuerpo
 enviado («Añado», «cámara», «Qué»); se repusieron a mano. Todo lo demás es tal cual lo devolvió el servicio.
+
+comparacion-antes.png y comparacion-despues.png: dos renders de verdad (NomosCapturaPaso, 640×360) de la escena de
+muestra del guion Capturas.Correr -comparacion (suelo, poste y un cubo rojo que se acerca), en PruebaVivoUnityPruebas.

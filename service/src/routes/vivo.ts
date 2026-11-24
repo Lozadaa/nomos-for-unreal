@@ -2,7 +2,7 @@ import { body, json } from '../http.ts';
 import { agentes } from '../vivo/agentes.ts';
 import { desde, ESPERA_MAX_MS, publicar, type ActorTocado } from '../vivo/toques.ts';
 import type { Context } from './context.ts';
-import { registrarPaso } from '../vivo/pasos.ts';
+import { registrarDeshecho, registrarPaso } from '../vivo/pasos.ts';
 
 /** `?espera=<s>` en milisegundos, acotada a 25 s; sin valor o ilegible, 0 (responde al momento). */
 export function esperaDe(valor: string | null): number {
@@ -35,6 +35,7 @@ export async function vivo({db, req, res, url}: Context): Promise<boolean> {
     json(res, 'repetido' in r ? 200 : 201, r);
     return true;
   }
+  if (req.method === 'POST' && url.pathname === '/vivo/deshecho') { json(res, 201, registrarDeshecho(db, await body(req))); return true; }
   if (req.method === 'POST' && url.pathname === '/vivo/toque') {
     const data = await body(req);
     if (typeof data.runId !== 'string' || !data.runId.trim()) throw new Error('invalid_run');
