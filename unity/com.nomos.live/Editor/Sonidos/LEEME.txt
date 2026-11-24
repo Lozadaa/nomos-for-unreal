@@ -1,9 +1,13 @@
-Los avisos sonoros de la ventana (NomosSonidos): respuesta, espera y error, en .ogg o .wav (respuesta.ogg, espera.wav…).
+Los avisos sonoros de la ventana (NomosSonidos): respuesta, espera y error, en .ogg o .wav.
 Si falta uno, ese aviso no suena. No se sintetizan: son grabaciones con licencia CC0 de un repositorio de GitHub.
 
-Todavía sin descargar (falta el permiso de la persona). Propuesta, Kenney «Interface Sounds» 1.0, CC0
-(https://github.com/Calinou/kenney-interface-sounds, commit 4596a49eaf5a533948d49a47467f606bcdea70ff,
-addons/kenney_interface_sounds/; autor Kenney, www.kenney.nl):
-  respuesta.wav  <- confirmation_001.wav (26 KB)
-  espera.wav     <- question_001.wav (44 KB)
-  error.wav      <- error_004.wav (18 KB)
+Kenney «Interface Sounds» 1.0, CC0 (autor Kenney, www.kenney.nl).
+Descargados el 2026-11-24 con el visto bueno de Richard, de
+https://github.com/Calinou/kenney-interface-sounds, commit 4596a49eaf5a533948d49a47467f606bcdea70ff,
+carpeta addons/kenney_interface_sounds/:
+  respuesta.wav  <- confirmation_001.wav   26 062 bytes, mono, 44,1 kHz, 16 bit, 0,29 s
+  espera.wav     <- question_001.wav       44 238 bytes, mono, 44,1 kHz, 16 bit, 0,50 s
+  error.wav      <- error_004.wav          18 510 bytes, estéreo, 44,1 kHz, 16 bit, 0,10 s
+
+Alternativas si no gustan al oírlos: del mismo pack, glass_001 / bong_001 / error_008;
+o akx/Notifications (CC0), OGG/Polite, OGG/Information_Block, OGG/Whistleronic-Down.
