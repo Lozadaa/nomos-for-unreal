@@ -1,5 +1,5 @@
 import { ajustarBloque, contestarBloque, reaccionar } from './chat.ts';
-import { validarBloques } from './vivo/bloques.ts';
+import { bloquesDelTexto } from './vivo/bloques.ts';
 import * as http from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import { createMessage, getMessage, ackEvent, publishReply, heartbeat, status, appendEvent } from "./store.ts";
@@ -158,7 +158,8 @@ export function createServer(db: DatabaseSync, token: string, webDir: string, da
           if (!["web", "unreal", "unity"].includes(origin as string)) return json(res, 400, { error: "invalid_origin" });
           return json(res, 201, createMessage(db, data.text + lineaMotor(origin as string, data.contexto), origin as string));
         }
-        if (parts.length === 4) return json(res, 201, publishReply(db, parts[2], data.text, validarBloques(db, data.bloques)));
+        // bloques escritos dentro del texto (una valla ```nomos) salen de él: nunca llega JSON crudo a la persona
+        if (parts.length === 4) { const r = bloquesDelTexto(db, data.text, data.bloques); return json(res, 201, publishReply(db, parts[2], r.text, r.bloques)); }
       }
       // componentes: la persona contesta un bloque de una respuesta (crea su mensaje y despierta al director)
       if (parts.length === 6 && parts[1] === "messages" && parts[3] === "bloques" && parts[5] === "respuesta")

@@ -235,6 +235,7 @@ test('brief del director en Unity: dice que las tareas las lleva él, la regla d
   assert.match(brief, /nomos existe/);
   assert.match(brief, /trae `capturas`.*bloque `comparacion`/);
   assert.match(brief, /nomos unity probar --objeto/);
+  assert.match(brief, /--bloques <archivo\.json>.*nunca escritos dentro del texto/);
   assert.match(brief, /## Lo que ya hay\n\n- \d\d:\d\d hecho: creo el tablero · creados Tetris3D/);
   assert.doesNotMatch(brief, /no crees tareas/);
   assert.ok(brief.split('\n').length <= 60);
@@ -381,4 +382,21 @@ test('una run que no acusó el mensaje no le cuenta', async t => {
   runDirector(g.db, acuse, -60, -10, usage(1, 1, 1, 1, 1));
   runDirector(g.db, acuse, -1, 9, usage(100, 50, 0, 0, 1));
   assert.deepEqual((await g.call('GET', '/messages')).body.find((x: any) => x.id === id).coste, {ms: 10_000, entrada: 100, salida: 50, cache: 0, turnos: 1});
+});
+
+test('nomos existe: con la escena mirada, un paso de antes no dice que hay; un paso deshecho no sale', async () => {
+  const u = mkdtempSync(join(tmpdir(), 'nomos-existe-'));
+  try {
+    mkdirSync(join(u, 'ProjectSettings')); writeFileSync(join(u, 'ProjectSettings', 'ProjectVersion.txt'), 'm_EditorVersion: 6000.0.32f1\n');
+    mkdirSync(join(u, '.nomos')); mkdirSync(join(u, 'Library', 'NomosVivo'), {recursive: true});
+    const db = openDb(join(u, '.nomos', 'nomos.db')), m = createMessage(db, 'pon un cubo', 'unity');
+    appendEvent(db, 'vivo.paso', m.messageId, {id: 'p1', texto: 'Pongo el CuboRojo', estado: 'hecho', hash: 'a', cambios: {creados: ['CuboRojo'], modificados: [], borrados: []}});
+    appendEvent(db, 'vivo.paso', m.messageId, {id: 'p2', texto: 'Le pinto el CuboRojo', estado: 'hecho', hash: 'b', cambios: {creados: [], modificados: ['CuboRojo'], borrados: []}});
+    appendEvent(db, 'vivo.deshecho', m.messageId, {messageId: m.messageId, pasos: ['p1']});
+    db.close();
+    writeFileSync(join(u, 'Library', 'NomosVivo', 'escena.json'), JSON.stringify({escena: 'Main', en: Date.now() / 1000, objetos: [{ruta: 'Main Camera', componentes: ['Camera']}]}));
+    const r = JSON.parse((await run(process.execPath, [cliTs, 'existe', 'CuboRojo', '--data', join(u, '.nomos')], {cwd: u, windowsHide: true})).stdout);
+    assert.deepEqual(r.pasos.map((p: any) => p.texto), ['Le pinto el CuboRojo'], 'el deshecho no sale');
+    assert.equal(r.hay, false, 'la escena no lo tiene: no hay');
+  } finally { removeDir(u); }
 });

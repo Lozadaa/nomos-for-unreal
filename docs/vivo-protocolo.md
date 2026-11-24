@@ -356,7 +356,10 @@ Qué hay ya con ese nombre. Compara sin espacios, signos ni acentos («Tetris 3D
 
   `ruta`: jerarquía con `/`; `componentes`: nombres de tipo (sin `Transform`); `en`: segundos Unix. Sin archivo:
   `{"mirada": false, "motivo": "…"}`.
-- Tareas abiertas y cerradas por título; pasos hechos en las últimas 24 h por texto o cambios.
+- Tareas abiertas y cerradas por título; pasos hechos en las últimas 24 h por texto o cambios, sin los que la persona
+  deshizo (`vivo.deshecho`).
+- `hay`: algún archivo, tarea u objeto de la escena. Con la escena mirada, los pasos no cuentan: son historia (el objeto
+  pudo deshacerse o borrarse a mano) y manda lo que hay ahora en ella.
 
 ## Reglas de la persona
 

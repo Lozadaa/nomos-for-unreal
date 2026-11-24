@@ -107,6 +107,27 @@ test('POST /messages/<id>/reply con bloques: GET /messages los devuelve; inváli
   assert.match((await mal.json()).error, /^invalid_bloque: .*carrusel.*Tipos válidos/);
 });
 
+test('una valla ```nomos en el texto sale como bloques; si no valida se quita igual y nunca llega JSON crudo', async t => {
+  const {server} = await fixture(t);
+  const {messageId} = await (await requestJson(server, 'POST', '/messages', {text: 'pon un cubo rojo', origin: 'unity'})).json();
+  const comparacion = {tipo: 'comparacion', id: 'c1', antes: {ruta: 'Library/NomosVivo/capturas/x-antes.png'}, despues: {ruta: 'Library/NomosVivo/capturas/x-despues.png'}};
+  const valla = (tipo: string, v: unknown) => '\n\n```' + tipo + '\n' + JSON.stringify(v) + '\n```';
+  const objeto = {tipo: 'objeto', id: 'o1', ruta: '/Cubo', etiqueta: 'Cubo'};
+  // la del recorrido: el bloque dentro del texto, y además otro por --bloques
+  assert.equal((await requestJson(server, 'POST', `/messages/${messageId}/reply`, {text: 'Listo: cubo rojo.' + valla('nomos', [comparacion]), bloques: [objeto]})).status, 201);
+  // inválido: se quita y la respuesta sale sin él
+  assert.equal((await requestJson(server, 'POST', `/messages/${messageId}/reply`, {text: 'Otra.' + valla('nomos', [{tipo: 'comparacion', id: 'c2', antes: {ruta: '../x.png'}}])})).status, 201);
+  // ```json con una lista de bloques también; un ```json que no es eso se queda (es un ejemplo de código)
+  assert.equal((await requestJson(server, 'POST', `/messages/${messageId}/reply`, {text: 'Y esto.' + valla('json', [objeto])})).status, 201);
+  assert.equal((await requestJson(server, 'POST', `/messages/${messageId}/reply`, {text: 'Config:' + valla('json', {velocidad: 3})})).status, 201);
+  const [m] = await (await requestJson(server, 'GET', '/messages')).json();
+  assert.deepEqual(m.replies.map((r: any) => r.text), ['Listo: cubo rojo.', 'Otra.', 'Y esto.', 'Config:' + valla('json', {velocidad: 3})]);
+  assert.deepEqual(m.replies[0].bloques.map((b: any) => b.tipo), ['objeto', 'comparacion']);
+  assert.deepEqual(m.replies[1].bloques ?? [], []);
+  assert.deepEqual(m.replies[2].bloques.map((b: any) => b.id), ['o1']);
+  for (const r of m.replies.slice(0, 3)) assert.doesNotMatch(r.text, /```|"tipo"/);
+});
+
 test('contestar un bloque: guarda lo elegido, crea el mensaje con respondeA, despierta al director; dos veces da 409', async t => {
   const {server, db} = await fixture(t);
   const {messageId} = await (await requestJson(server, 'POST', '/messages', {text: 'hazme un tetris', origin: 'unity'})).json();

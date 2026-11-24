@@ -356,10 +356,11 @@ namespace Nomos.Live
             texto.AddToClassList("crece");
             fila.Add(texto);
             fila.tooltip = NomosUI.Hora(Json.Str(ultima, "at")) + ErroresDePrueba(ultima, 10);
-            if (actividad.Count > 1)
+            // con un solo paso también hay historial si trae algo que ver ahí: su antes y después o los errores de una prueba
+            if (actividad.Count > 1 || actividad.Any(a => Json.De(a, "capturas") != null || Json.Lista(Json.De(a, "errores")).Count > 0))
             {
                 bool abierto = historialAbierto.Contains(messageId);
-                var ver = NomosUI.BotonIcono(abierto ? "chevron-down" : "chevron-right", $"{actividad.Count} cambios", null, "texto", "apoyo");
+                var ver = NomosUI.BotonIcono(abierto ? "chevron-down" : "chevron-right", $"{actividad.Count} cambio{(actividad.Count == 1 ? "" : "s")}", null, "texto", "apoyo");
                 ver.clicked += () => { if (!historialAbierto.Remove(messageId)) historialAbierto.Add(messageId); firmas["m:" + messageId] = ""; Reconciliar(); };
                 ver.tooltip = abierto ? "Ocultar el historial" : "Ver todo lo que hizo";
                 fila.Add(ver);

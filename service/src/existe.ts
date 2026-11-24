@@ -59,7 +59,9 @@ export function buscarEnBase(dataDir: string, q: string, now = Date.now()) {
   try {
     const tareas = db.prepare('select id,title,state,directa from tasks order by updated_at desc').all().filter(t => plano(t.title as string).includes(q))
       .slice(0, TOPE).map(t => ({id: t.id as string, titulo: t.title as string, estado: t.state as string, directa: !!t.directa}));
-    const pasos = db.prepare(`select payload,created_at at from events where type='vivo.paso' and json_extract(payload,'$.estado')='hecho' and created_at>=? order by seq desc`)
+    // un paso que la persona deshizo (vivo.deshecho) ya no está hecho
+    const pasos = db.prepare(`select payload,created_at at from events e where type='vivo.paso' and json_extract(payload,'$.estado')='hecho' and created_at>=?
+      and not exists (select 1 from events d, json_each(d.payload,'$.pasos') j where d.type='vivo.deshecho' and j.value=json_extract(e.payload,'$.id')) order by seq desc`)
       .all(new Date(now - 86_400_000).toISOString()).map(r => ({at: r.at as string, ...JSON.parse(r.payload as string)}))
       .filter(p => plano(`${p.texto} ${JSON.stringify(p.cambios ?? {})}`).includes(q)).slice(0, TOPE)
       .map(p => ({at: p.at, texto: p.texto, ...(p.cambios ? {cambios: p.cambios} : {})}));
@@ -74,7 +76,8 @@ export async function existeCli(argv: string[]): Promise<boolean> {
   const dataDir = resolve(values.data ?? '.nomos'), proyecto = resolve(values.proyecto ?? dirname(dataDir));
   const archivos = buscarArchivos(proyecto, q), {tareas, pasos} = buscarEnBase(dataDir, q);
   const escena = motorDe(proyecto) === 'unity' ? buscarEscena(proyecto, q) : {mirada: false, motivo: 'En Unreal no se mira la escena desde aquí'};
-  const hay = archivos.length + tareas.length + pasos.length + (escena.objetos?.length ?? 0) > 0;
+  // con la escena mirada manda lo que hay en ella: un paso de antes es historia (pudo deshacerse o borrarse a mano)
+  const hay = archivos.length + tareas.length + (escena.mirada ? 0 : pasos.length) + (escena.objetos?.length ?? 0) > 0;
   console.log(JSON.stringify({q, hay, archivos, escena, tareas, pasos}));
   return true;
 }

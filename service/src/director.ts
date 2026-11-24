@@ -144,7 +144,7 @@ export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new
     motor: motorDe(dirname(resolve(dataDir))) === 'unity' ? [
       'Unity: no hay workers; las tareas las llevas tú y nacen en marcha. Haz el trabajo en `Assets/` y la escena con `nomos unity paso` (`references/vivo-unity.md`), en pasos chicos que se vean.',
       'Lo que empiezas lo cierras con `nomos task hecha <id> --resumen "<qué quedó y qué no se probó>"` antes de contestar «listo», y la respuesta lleva el bloque `tarea`.',
-      'Si el resultado de un paso trae `capturas` y el cambio se ve, cierra tu respuesta con un bloque `comparacion` con esas rutas.',
+      'Si el resultado de un paso trae `capturas` y el cambio se ve, cierra tu respuesta con un bloque `comparacion` con esas rutas (en `--bloques <archivo.json>`, nunca dentro del texto). Antes de contestar abre con Read la captura `despues` y mira que se ve lo que te pidieron: si no (un objeto magenta es un material roto), arréglalo primero.',
       'Antes de `nomos task hecha` en una tarea que cambia algo jugable, corre `nomos unity probar --objeto <lo que creaste>`. Si sale con errores, arréglalos o dilo en tu respuesta; no cierres la tarea callando un error.',
       // los assets que ya tiene la persona (unity/assets.ts): una línea, solo si hay alguno descargado
       ...(l => l ? [l] : [])(lineaAssets(dirname(resolve(dataDir)), db)), ''].join('\n') : ''};
