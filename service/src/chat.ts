@@ -16,7 +16,7 @@ export type ChatMessage = {id: string; text: string; createdAt: string; state: M
   /** Garantía en vivo (docs/vivo-protocolo.md): hay un director arrancando o en marcha y aún no lo acusó */ entregado: boolean;
   /** entregado hace más de 90 s sin acuse: «Nomos está arrancando, tarda más de lo normal» */ demora: boolean;
   /** el servicio dejó de intentarlo: el motivo en llano, qué hacer (también está en `avisos`) */ fallo: string | null;
-  /** avisos del servicio en la conversación (pausa, fallo); no son respuestas y no cambian `state` */ avisos: {tipo: string; text: string; at: string}[];
+  /** avisos del servicio en la conversación (pausa, fallo); no son respuestas y no cambian `state` */ avisos: {tipo: string; text: string; at: string; taskId?: string}[];
   /** reacción de Nomos al mensaje (un emoji) o null */ reaccion: string | null;
   /** lo que Nomos hizo por este mensaje, sin IA: pasos en vivo y cambios de sus tareas (docs/vivo-protocolo.md) */ actividad: Actividad[]};
 
@@ -114,7 +114,7 @@ export function listMessages(db: DatabaseSync, limit = 200): ChatMessage[] {
     const motor = /\n\[(?:Unreal|Unity)\] ([^\n]*)$/.exec(row.text as string);
     const limpio = motor ? (row.text as string).slice(0, motor.index) : row.text as string;
     const avisos = events.filter(e => e.type === 'message.notice').map(e => { const p = JSON.parse(e.payload as string);
-      return {tipo: String(p.tipo ?? ''), text: String(p.text ?? ''), at: e.created_at as string}; });
+      return {tipo: String(p.tipo ?? ''), text: String(p.text ?? ''), at: e.created_at as string, ...(p.taskId ? {taskId: String(p.taskId)} : {})}; });
     const fallo = events.some(e => e.type === 'director.wake_abandoned') ? avisos.findLast(a => a.tipo === 'fallo' || a.tipo === 'sesion')?.text ?? null : null;
     const reaccion = events.findLast(e => e.type === 'message.reaction');
     const pendiente = !row.acked_at && !lastReply && !fallo && row.origin !== 'equipo';
