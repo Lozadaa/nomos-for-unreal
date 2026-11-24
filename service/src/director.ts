@@ -19,6 +19,7 @@ import { nomosSkills } from './skills-install.ts';
 import { listarPedidos } from './pedidos.ts';
 import { requiredTypes } from './watcher-cursors.ts';
 import { appendEvent, status, type EventRow } from './store.ts';
+import { motorDe } from './motor.ts';
 
 /** Hito 27: lo que despierta al director (SKILL.md paso 3, Decisiones y «Por aprobar», equipo y conflictos). */
 export const wakeTypes = [...new Set(['message.received', 'run.finished', 'worker.waiting', 'command.failed', 'review.finished', 'test.failed',
@@ -106,7 +107,12 @@ export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new
     eventos: (events.length > 6 ? [`… ${events.length - 6} anteriores`] : []).concat(events.slice(-6).map(e =>
       `- ${e.seq} ${e.type} · ${cell(e.payload.text ?? (e.payload.taskId ? title(e.payload.taskId) : '') ?? '')}${e.payload.summary || e.payload.reason ? ` · ${cell(e.payload.summary ?? e.payload.reason)}` : ''}`))
       .join('\n') || 'Ninguno desde la última sesión.',
-    acciones: actions.join('\n') || '1. Sin nada que decidir: termina.'};
+    acciones: actions.join('\n') || '1. Sin nada que decidir: termina.',
+    // Nomos en vivo: en Unity todavía no hay workers de worktree (worker.start responde solo_unreal y la tarea se queda parada)
+    motor: motorDe(dirname(resolve(dataDir))) === 'unity' ? [
+      'Este juego es de Unity. Aquí no hay workers: `nomos task create` deja la tarea parada para siempre, así que no crees tareas.',
+      'Lo que pidan lo haces tú, ahora, en el proyecto abierto de la persona: escribe los scripts de juego en `Assets/` y cambia la escena con `nomos unity paso` (lee `.claude/skills/nomos/references/vivo-unity.md`).',
+      'Trabaja en pasos chicos que se vean: tras cada uno, `nomos reply` con una frase de lo que ya se puede probar. Si no cabe en esta sesión, deja hecho lo que funcione y di qué falta.', ''].join('\n') : ''};
   const template = readFileSync(join(nomosSkills, 'nomos', 'references', 'brief-director.md'), 'utf8');
   return template.replace(/\{\{(\w+)\}\}/g, (_, key) => values[key] ?? '').split('\n').slice(0, 60).join('\n');
 }
