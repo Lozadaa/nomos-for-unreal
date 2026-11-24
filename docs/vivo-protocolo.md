@@ -54,7 +54,40 @@ Lo que escribe la persona en la ventana de Nomos.
 
 `GET /messages` (ya existía) devuelve la conversación: cada mensaje con `id`, `text`, `origin`, `state`
 (`recibido`, `leido`, `respondiendo`, `respondido`), `replies: [{text, at}]` y `links: [{kind, taskId, decisionId?, at}]`
-(ver `service/src/chat.ts`).
+(ver `service/src/chat.ts`). Para Nomos en vivo trae además:
+
+- `contexto`: la línea del motor («escena: Ring · selección: Main Camera») aparte del texto, o `null`.
+- `entregado` (booleano): hay un director arrancando o en marcha (run de director viva o despertar en cola) y aún no lo acusó.
+- `demora` (booleano): entregado y más de 90 s sin acuse con el director vivo: «Nomos está arrancando, tarda más de lo normal».
+- `fallo`: el servicio dejó de intentarlo; la frase en llano con qué hacer (también va en `avisos`), o `null`.
+- `avisos: [{tipo, text, at}]`: avisos del servicio en la conversación (`pausa`, `fallo`). No son respuestas del director
+  y no cambian `state`. Se pintan como un mensaje de Nomos en `faint` (el de fallo, en `bad`).
+- `reaccion`: un emoji que Nomos puso al mensaje, o `null`.
+
+## La garantía del director
+
+Tras un mensaje de una persona (origen `web`, `unreal` o `unity`) con el servicio en marcha y sin pausa, hay una run de
+director en marcha en 15 s como mucho y el mensaje queda acusado (`acked_at`) en 90 s. Lo garantiza el tick del
+planificador (cada 5 s, sin IA), mirando la tabla de mensajes y no el cursor `wake_seq`:
+
+- Primer despertar a los 5 s del mensaje (`director.wake`, clave `director.wake:m:<id>:1`).
+- Si ese despertar termina y el mensaje sigue sin acusar (falló al lanzar, la run murió o terminó «bien» sin acusar), es un
+  intento fallido: otro a los 10, 30 y 60 s (claves `:2`, `:3`, `:4`). Tras el tercer reintento, `director.wake_abandoned`
+  y un aviso `fallo` con el motivo en llano («No encuentro Claude Code en esta máquina: instálalo y vuelve a escribir»).
+- Si la salida dice que Claude Code no tiene sesión («Failed to authenticate», «not logged in», «claude auth login»), el
+  aviso sale a la primera y no se reintenta: «Claude Code no tiene sesión iniciada en esta máquina. Abre una terminal,
+  ejecuta `claude auth login` y vuelve a escribir».
+- En pausa, el mensaje recibe al momento el aviso «Nomos está en pausa. Pulsa Seguir y te atiendo» y se atiende al seguir.
+  El disco no frena al director: atender a alguien no gasta disco.
+- Varios mensajes mientras el director trabaja: al terminar esa run, si queda alguno sin acusar, otro director enseguida.
+- Tras un reinicio, la run de director que quedó «en marcha» se sondea en el primer tick; si su terminal ya no existe se
+  cierra, y el mensaje sin acusar despierta a otro.
+- Con `launcher: "auto"`, cualquier fallo de Orca al abrir el terminal (no conoce el juego, no responde, tiempo agotado,
+  error de su CLI) lanza el director como proceso. Solo `launcher: "orca"` explícito respeta el fallo.
+
+Lo que enseña un plugin bajo el mensaje de la persona, con esos campos: `fallo` → el aviso; si no, `state` `respondido`,
+`respondiendo` o `leido` → eso; si no, `entregado` → «Nomos está arrancando…» (y con `demora`, «tarda más de lo normal»);
+si no → «Enviado».
 
 ## `GET /vivo/agentes`
 

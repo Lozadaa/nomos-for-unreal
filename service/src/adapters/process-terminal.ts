@@ -123,12 +123,13 @@ export function chooseLauncher(orca: Orca, proc: Orca, mode: LauncherMode, dataD
     worktreeRemove: (id, force) => by(id).worktreeRemove(id, force),
     // hito 27: el director abre terminal en la raíz del juego; sin Orca (o con `process`) también es un proceso
     terminalCreate: async (path, title, command) => {
-      const elegido = mine(path) || mode === 'process' || mode === 'auto' && !await orca.isRunning?.() ? proc : orca;
+      const elegido = mine(path) || mode === 'process' || mode === 'auto' && !await orca.isRunning?.().catch(() => false) ? proc : orca;
       try { return await elegido.terminalCreate!(path, title, command); }
       catch (error) {
-        // Nomos en vivo: con Orca abierto pero sin este juego dado de alta («selector_not_found»), el director no arrancaba
-        // y la persona se quedaba sin respuesta. En `auto` se lanza como proceso.
-        if (elegido !== orca || mode !== 'auto' || !/selector_not_found/.test(String((error as Error)?.message ?? error))) throw error;
+        // Nomos en vivo: con Orca abierto pero sin este juego dado de alta («selector_not_found»), sin responder, con el
+        // tiempo agotado o con un error de su CLI, el director no arrancaba y la persona se quedaba sin respuesta.
+        // En `auto` cualquier fallo de Orca se lanza como proceso; solo `launcher: "orca"` explícito respeta el fallo.
+        if (elegido !== orca || mode !== 'auto') throw error;
         return proc.terminalCreate!(path, title, command);
       }
     },

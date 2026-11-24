@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from '../../service/src/db.ts';
-import { appendEvent, createMessage, listEvents } from '../../service/src/store.ts';
+import { ackEvent, appendEvent, createMessage, listEvents } from '../../service/src/store.ts';
 import { claim, complete, fail } from '../../service/src/commands.ts';
 import { read } from '../../service/src/repo/rows.ts';
 import { reservations } from '../../service/src/scheduler-state.ts';
@@ -67,11 +67,12 @@ test('hito 27: los eventos se agrupan durante debounceSeconds en un solo despert
 
 test('hito 27: un director a la vez; lo que llega durante la sesión despierta al siguiente; sus propios eventos no', async t => {
   const f = setup(t, {mode: 'evento', debounceSeconds: 0});
-  createMessage(f.db, 'Primero', 'web');
-  directorTick(f.ctx); await f.drain('director.wake');
-  createMessage(f.db, 'Segundo', 'web');
-  directorTick(f.ctx);
+  const primero = createMessage(f.db, 'Primero', 'web');
+  directorTick(f.ctx, f.later(6)); await f.drain('director.wake');
+  const segundo = createMessage(f.db, 'Segundo', 'web');
+  directorTick(f.ctx, f.later(6));
   assert.equal(f.pending('director.wake'), 0, 'con un director activo no se lanza otro');
+  ackEvent(f.db, primero.seq, 'director');   // el director que atiende acusa lo que lee
   f.terms[0].out.push('Respondido el mensaje Primero.'); f.terms[0].idle = true;
   await f.drain('director.poll'); await f.drain('director.poll'); await f.drain('director.poll');
   const [first] = f.runs();
@@ -79,9 +80,10 @@ test('hito 27: un director a la vez; lo que llega durante la sesión despierta a
   assert.equal(first.summary, 'Respondido el mensaje Primero.');
   assert.equal(f.terms[0].closed, true, 'la sesión termina y su terminal se cierra');
   assert.equal(f.db.prepare("select count(*) n from commands where type='run.tokens'").get()!.n, 1, 'tokens medidos como un worker');
-  directorTick(f.ctx); await f.drain('director.wake');
+  directorTick(f.ctx, f.later(6)); await f.drain('director.wake');
   assert.equal(f.terms.length, 2, 'el mensaje encolado lanza el siguiente');
   assert.match(readFileSync(join(f.dataDir, 'director-brief.md'), 'utf8'), /Segundo/);
+  ackEvent(f.db, segundo.seq, 'director');
   f.terms[1].out.push('Hecho.'); f.terms[1].idle = true;
   await f.drain('director.poll'); await f.drain('director.poll'); await f.drain('director.poll');
   directorTick(f.ctx);
@@ -90,8 +92,8 @@ test('hito 27: un director a la vez; lo que llega durante la sesión despierta a
 
 test('hito 27: pasados 20 min la run falla, el terminal se cierra, command.failed y el siguiente evento vuelve a lanzar', async t => {
   const f = setup(t, {mode: 'evento', debounceSeconds: 0});
-  createMessage(f.db, 'Uno', 'web');
-  directorTick(f.ctx); await f.drain('director.wake');
+  const uno = createMessage(f.db, 'Uno', 'web');
+  directorTick(f.ctx, f.later(6)); await f.drain('director.wake');
   const [run] = f.runs();
   assert.equal(Date.parse(run.metadata.deadlineAt!) - Date.parse(run.startedAt) >= 20 * 60_000 - 1000, true);
   f.db.prepare('update runs set metadata=json_set(metadata,\'$.deadlineAt\',?) where id=?').run(new Date(Date.now() - 1000).toISOString(), run.id);
@@ -99,8 +101,9 @@ test('hito 27: pasados 20 min la run falla, el terminal se cierra, command.faile
   assert.equal(f.runs()[0].state, 'failed');
   assert.equal(f.terms[0].closed, true);
   assert.ok(listEvents(f.db, 0).some(e => e.type === 'command.failed' && (e.payload as any).type === 'director.poll'));
+  ackEvent(f.db, uno.seq, 'director');
   createMessage(f.db, 'Dos', 'web');
-  directorTick(f.ctx); await f.drain('director.wake');
+  directorTick(f.ctx, f.later(6)); await f.drain('director.wake');
   assert.equal(f.terms.length, 2);
 });
 
