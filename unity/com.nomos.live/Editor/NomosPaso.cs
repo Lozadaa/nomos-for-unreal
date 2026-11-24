@@ -37,11 +37,28 @@ namespace Nomos.Live
         static readonly Dictionary<EntityId, string> rutasAlEmpezar = new Dictionary<EntityId, string>();
         const int MaxRutas = 2000;
 
-        /// <summary>Los cambios del último paso: {creados, modificados, borrados} con rutas de jerarquía.</summary>
-        public static Dictionary<string, object> UltimosCambios { get; private set; } = Vacios();
+        // archivos de Assets/ que el paso importó por primera vez o borró (Undo no los cubre): rutas «Assets/…»
+        static readonly HashSet<string> archivosAlEmpezar = new HashSet<string>();
+        static readonly List<string> archivosCreados = new List<string>(), archivosBorrados = new List<string>();
+        const string KCambios = "Nomos.UltimosCambios";
+        static Dictionary<string, object> ultimos;
+
+        /// <summary>Los cambios del último paso: {creados, modificados, borrados} con rutas de jerarquía y
+        /// archivos: {creados, borrados} con rutas «Assets/…». Sobreviven a la recarga de scripts que provoca un paso que crea un .cs.</summary>
+        public static Dictionary<string, object> UltimosCambios
+        {
+            get => ultimos ?? (ultimos = Json.Obj(Json.Parse(SessionState.GetString(KCambios, "null"))) ?? Vacios());
+            private set { ultimos = value; SessionState.SetString(KCambios, Json.Write(value)); }
+        }
 
         public static Dictionary<string, object> Vacios() => new Dictionary<string, object>
-            { { "creados", new List<object>() }, { "modificados", new List<object>() }, { "borrados", new List<object>() } };
+        {
+            { "creados", new List<object>() }, { "modificados", new List<object>() }, { "borrados", new List<object>() },
+            { "archivos", new Dictionary<string, object> { { "creados", new List<object>() }, { "borrados", new List<object>() } } },
+        };
+
+        /// <summary>El nombre del grupo de Undo de un paso: lo busca NomosDeshacer en la pila.</summary>
+        public static string NombreGrupo(string texto) => "Nomos · " + Recortar(texto, MaxTexto);
 
         static string RutaSinBarra(GameObject go) => Ruta(go).TrimStart('/');
 
@@ -53,8 +70,10 @@ namespace Nomos.Live
             NomosPaso.texto = Recortar(texto, MaxTexto);
             Undo.IncrementCurrentGroup();
             grupo = Undo.GetCurrentGroup();
-            Undo.SetCurrentGroupName("Nomos · " + NomosPaso.texto);
+            Undo.SetCurrentGroupName(NombreGrupo(texto));
             creados.Clear(); modificados.Clear(); borrados.Clear(); rutasAlEmpezar.Clear();
+            archivosCreados.Clear(); archivosBorrados.Clear(); archivosAlEmpezar.Clear();
+            archivosAlEmpezar.UnionWith(AssetDatabase.GetAllAssetPaths().Where(EsDelJuego));
             // las rutas de antes: un objeto borrado ya no se puede preguntar dónde estaba
             foreach (var raiz in SceneManager.GetActiveScene().GetRootGameObjects())
                 foreach (var t in raiz.GetComponentsInChildren<Transform>(true))
@@ -73,6 +92,7 @@ namespace Nomos.Live
         {
             if (!abierto) return;
             Undo.CollapseUndoOperations(grupo);
+            Undo.SetCurrentGroupName(NombreGrupo(texto));   // el grupo se llama como el paso aunque el script nombre sus operaciones
             abierto = false;
             cerrando = 2;
         }
@@ -135,7 +155,27 @@ namespace Nomos.Live
                 .Where(g => g != null && !EditorUtility.IsPersistent(g)).Select(RutaSinBarra).Where(r => !fuera.Contains(r)).Distinct().Take(MaxActores).Cast<object>().ToList();
             var c = Rutas(creados, new HashSet<string>());
             var m = Rutas(modificados, new HashSet<string>(c.Cast<string>()));
-            return new Dictionary<string, object> { { "creados", c }, { "modificados", m }, { "borrados", borrados.Distinct().Take(MaxActores).Cast<object>().ToList() } };
+            return new Dictionary<string, object>
+            {
+                { "creados", c }, { "modificados", m }, { "borrados", borrados.Distinct().Take(MaxActores).Cast<object>().ToList() },
+                { "archivos", new Dictionary<string, object>
+                    { { "creados", archivosCreados.Take(MaxActores).Cast<object>().ToList() }, { "borrados", archivosBorrados.Take(MaxActores).Cast<object>().ToList() } } },
+            };
+        }
+
+        static bool EsDelJuego(string ruta) => ruta.StartsWith("Assets/") && !ruta.StartsWith(NomosColaVivo.CarpetaPasos);
+
+        /// <summary>Lo que se importa o se borra mientras el paso está abierto (o soltándose): los archivos del paso.</summary>
+        class Archivos : AssetPostprocessor
+        {
+            static void OnPostprocessAllAssets(string[] importados, string[] borradosAhora, string[] movidos, string[] movidosDesde)
+            {
+                if (!abierto && cerrando == 0) return;
+                foreach (var r in importados.Where(EsDelJuego))
+                    if (!archivosAlEmpezar.Contains(r) && !archivosCreados.Contains(r)) archivosCreados.Add(r);
+                foreach (var r in borradosAhora.Where(EsDelJuego))
+                    if (!archivosCreados.Remove(r) && archivosAlEmpezar.Contains(r) && !archivosBorrados.Contains(r)) archivosBorrados.Add(r);
+            }
         }
 
         static void Anotar(EntityId id)
