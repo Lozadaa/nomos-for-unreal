@@ -1,3 +1,4 @@
+import { reaccionar } from './chat.ts';
 import * as http from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import { createMessage, getMessage, ackEvent, publishReply, heartbeat, status, appendEvent } from "./store.ts";
@@ -156,6 +157,8 @@ export function createServer(db: DatabaseSync, token: string, webDir: string, da
         }
         if (parts.length === 4) return json(res, 201, publishReply(db, parts[2], data.text));
       }
+      // Nomos en vivo: una reacción (un emoji) a un mensaje, sin escribir respuesta; la última sustituye a la anterior
+      if (parts.length === 4 && parts[1] === "messages" && parts[3] === "reaccion") return json(res, 201, reaccionar(db, parts[2], data.emoji));
       // hito 10: el director avisa de que empieza a redactar la respuesta
       if (parts.length === 4 && parts[1] === "messages" && parts[3] === "typing") return json(res, 200, startTyping(db, parts[2]));
       if (path === "/director/heartbeat" || (parts[1] === "events" && parts[3] === "ack")) {

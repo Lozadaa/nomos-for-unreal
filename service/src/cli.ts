@@ -67,13 +67,13 @@ async function main() {
     "new-token": { type: "boolean", default: false }, "no-guardian": { type: "boolean", default: false } } });
   const [command, ...args] = positionals; const dataDir = resolve(values.data!);
   const session = values.session?.trim(); let port = Number(values.port);
-  const commands = ["start", "status", "vigila", "ack", "typing", "reply", "stop", "seed", "doctor", "reanudacion", "brief"];
+  const commands = ["start", "status", "vigila", "ack", "typing", "reply", "reaccionar", "stop", "seed", "doctor", "reanudacion", "brief"];
   if (!commands.includes(command) || !Number.isInteger(port) || port < 1 || port > 65535
     || (["ack", "vigila"].includes(command) && !session) || (values.types!==undefined && command!=='vigila') || (values["new-token"] && command!=='start')
     || (command === "ack" && (args.length !== 1 || !Number.isSafeInteger(Number(args[0])) || Number(args[0]) < 1))
-    || (command === "reply" && (args.length < 2 || !args.slice(1).join(" ").trim())) || (command === "typing" && args.length !== 1) || (command === "brief" && (args.length !== 1 || args[0] !== "director"))
+    || (command === "reply" && (args.length < 2 || !args.slice(1).join(" ").trim())) || (command === "reaccionar" && args.length !== 2) || (command === "typing" && args.length !== 1) || (command === "brief" && (args.length !== 1 || args[0] !== "director"))
     || (["start", "status", "vigila", "stop", "seed", "doctor", "reanudacion"].includes(command) && args.length)) {
-    throw new Error("Uso: nomos start [--new-token]|status|vigila --session ID|ack SEQ --session ID|typing ID|reply ID TEXTO|stop|seed [--force]|doctor|nuevo Nombre [--destino CARPETA] [--motor 5.9]|embed JUEGO [--update]|clean [--dry-run]|autostart on|off|status|play [--stop|--status]|reanudacion [--data CARPETA]|metricas [--desde FECHA] [--json]|sonido login|buscar|bajar|importar|imagen crear \"PROMPT\" --salida RUTA.png|pedido crear|lista|galeria crear|grabar|listar|brief director|jam init --tema T --dias N [--force]|rapido on|off");
+    throw new Error("Uso: nomos start [--new-token]|status|vigila --session ID|ack SEQ --session ID|typing ID|reply ID TEXTO|reaccionar ID EMOJI|stop|seed [--force]|doctor|nuevo Nombre [--destino CARPETA] [--motor 5.9]|embed JUEGO [--update]|clean [--dry-run]|autostart on|off|status|play [--stop|--status]|reanudacion [--data CARPETA]|metricas [--desde FECHA] [--json]|sonido login|buscar|bajar|importar|imagen crear \"PROMPT\" --salida RUTA.png|pedido crear|lista|galeria crear|grabar|listar|brief director|jam init --tema T --dias N [--force]|rapido on|off");
   }
   if (command === "doctor") {
     mkdirSync(dataDir, { recursive: true });
@@ -147,6 +147,7 @@ async function main() {
   if (command === "status") console.log(JSON.stringify({ ...await request(info, "/status") as object, guardian: guardianPid(dataDir) ? "vigilando" : "no está" }));
   if (command === "ack") console.log(JSON.stringify(await request(info, `/events/${args[0]}/ack`, { session })));
   if (command === "typing") console.log(JSON.stringify(await request(info, `/messages/${encodeURIComponent(args[0])}/typing`, {})));
+  if (command === "reaccionar") console.log(JSON.stringify(await request(info, `/messages/${encodeURIComponent(args[0])}/reaccion`, { emoji: args[1] })));
   if (command === "reply") console.log(JSON.stringify(await request(info, `/messages/${encodeURIComponent(args[0])}/reply`, { text: args.slice(1).join(" ") })));
   if (command === "stop") {
     await request(info, "/admin/stop", {});

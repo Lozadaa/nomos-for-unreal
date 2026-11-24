@@ -64,6 +64,13 @@ Lo que escribe la persona en la ventana de Nomos.
   y no cambian `state`. Se pintan como un mensaje de Nomos en `faint` (el de fallo, en `bad`).
 - `reaccion`: un emoji que Nomos puso al mensaje, o `null`.
 
+## `POST /messages/<id>/reaccion`
+
+Nomos reacciona a un mensaje sin escribir respuesta (`nomos reaccionar <id> <emoji>`). Cuerpo `{"emoji": "👀"}`: un solo
+emoji (con modificadores o secuencias ZWJ), si no `400 {"error":"invalid_emoji"}`; mensaje desconocido `404`. Genera
+`message.reaction {messageId, emoji}`; la última sustituye a la anterior y `GET /messages` la da en `reaccion`.
+Respuesta `201 {"seq", "emoji"}`.
+
 ## La garantía del director
 
 Tras un mensaje de una persona (origen `web`, `unreal` o `unity`) con el servicio en marcha y sin pausa, hay una run de

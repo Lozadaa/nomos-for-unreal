@@ -20,6 +20,16 @@ export type ChatMessage = {id: string; text: string; createdAt: string; state: M
 const linkTypes: Record<string, MessageLink['kind']> = {'task.created': 'task', 'decision.opened': 'decision', 'worker.message_sent': 'correction'};
 const replyTypes = ['message.replied', 'reply.published'];
 
+/** Un emoji solo (con sus modificadores, banderas o secuencias con ZWJ), sin texto alrededor. */
+const unEmoji = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2})(?:\uFE0F|\p{Emoji_Modifier}|\u200D(?:\p{Extended_Pictographic})\uFE0F?)*$/u;
+
+/** Nomos en vivo: Nomos reacciona a un mensaje con un emoji (`message.reaction`); la última reacción sustituye a la anterior. */
+export function reaccionar(db: DatabaseSync, messageId: string, emoji: unknown): {seq: number; emoji: string} {
+  if (!getMessage(db, messageId)) throw new Error('unknown_message');
+  if (typeof emoji !== 'string' || !unEmoji.test(emoji.trim())) throw new Error('invalid_emoji');
+  return {...appendEvent(db, 'message.reaction', messageId, {messageId, emoji: emoji.trim()}), emoji: emoji.trim()};
+}
+
 /** El director empieza a redactar: `director.typing {messageId, since}`. */
 export function startTyping(db: DatabaseSync, messageId: string): {seq: number} {
   if (!getMessage(db, messageId)) throw new Error('unknown_message');
