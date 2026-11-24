@@ -476,3 +476,4 @@
 }
 .nomos .paso-historial .fila > .icono, .nomos .aviso-atencion > .fila > .icono { margin-top: 2px; }
 .nomos .linea-viva .boton { height: 20px; }
+.nomos .linea-viva .boton .icono { margin-top: 0; }
