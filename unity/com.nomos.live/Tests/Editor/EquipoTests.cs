@@ -9,7 +9,7 @@ namespace Nomos.Live.Tests
     {
         static readonly DateTime Ahora = new DateTime(2026, 11, 23, 12, 0, 0, DateTimeKind.Utc);
 
-        const string Equipo = @"{""github"":false,
+        internal const string Equipo = @"{""github"":false,
             ""me"":{""id"":""yo"",""name"":""Richard"",""frente"":""gameplay"",""estado"":""trabajando"",""haciendo"":[
                 {""taskId"":""t1"",""titulo"":""Bajar la cámara"",""ahora"":""implementando""},
                 {""taskId"":""t2"",""titulo"":""Luz del ring"",""ahora"":""revisando""}],""pausado"":false},

@@ -16,7 +16,7 @@ namespace Nomos.Live
         public readonly VisualElement Raiz = new VisualElement();
         readonly ScrollView lista = new ScrollView();
         readonly VisualElement detalle;
-        readonly Label aviso;
+        public readonly NomosCarga Carga;
         static List<Dictionary<string, object>> ultimas = new List<Dictionary<string, object>>();
         /// <summary>Cambia cada vez que llega otra lista (la conversación repinta sus chips con los títulos).</summary>
         public static int Version;
@@ -26,9 +26,9 @@ namespace Nomos.Live
         public NomosTareas()
         {
             Raiz.style.flexGrow = 1;
-            aviso = NomosUI.Texto("", "aviso", "margen-h");
-            aviso.style.display = DisplayStyle.None;
-            Raiz.Add(aviso);
+            Carga = new NomosCarga(Refrescar);
+            Raiz.Add(Carga.Cabecera);
+            Raiz.Add(Carga.LineaError);
             lista.AddToClassList("lista");
             Raiz.Add(lista);
             NomosUI.Fantasmas(lista.contentContainer, 5);
@@ -36,7 +36,14 @@ namespace Nomos.Live
             Raiz.Add(detalle);
         }
 
-        public void Refrescar() => NomosServicio.Get("/tasks", (ok, texto) => { if (ok) Pintar(texto); else Error(); });
+        public void Refrescar() => NomosServicio.Get("/tasks", Recibir);
+
+        /// <summary>Sin servicio no es un error (la fila de estado ya lo dice); 2xx se pinta (lista vacía = vacío); lo demás, error.</summary>
+        public void Recibir(NomosServicio.Respuesta r)
+        {
+            if (r.SinServicio) return;
+            if (r.Ok) Pintar(r.Texto); else Error();
+        }
 
         /// <summary>El título de una tarea ya vista (para los chips de la conversación); null si no se conoce.</summary>
         public static string TituloDe(string taskId) => ultimas.FirstOrDefault(t => Json.Str(t, "id") == taskId) is var t && t != null ? Json.Str(t, "title") : null;
@@ -51,8 +58,7 @@ namespace Nomos.Live
 
         void Error()
         {
-            aviso.text = NomosConversacion.NoPudeLeer;
-            aviso.style.display = DisplayStyle.Flex;
+            Carga.Error();
             if (ultimo == null) lista.Clear();
             lista.Query<Label>(className: "vacio").ForEach(l => l.RemoveFromHierarchy());   // un vacío viejo mentiría
         }
@@ -64,7 +70,7 @@ namespace Nomos.Live
             try { tareas = Json.Parse(json) as List<object> ?? throw new FormatException(); }
             catch (FormatException) { Error(); return; }
             ultimo = json;
-            aviso.style.display = DisplayStyle.None;
+            Carga.Bien();
             ultimas = Ordenar(tareas);
             Version++;
             lista.Clear();
@@ -83,6 +89,7 @@ namespace Nomos.Live
             if (grupos.TryGetValue("Hechas", out var hechas))
             {
                 var plegable = new Foldout { text = $"Hechas ({hechas.Count})", value = hechasAbiertas };
+                plegable.Q<Toggle>()?.AddToClassList(NomosUI.Pulsable);
                 plegable.RegisterValueChangedCallback(e => { if (e.target == plegable) hechasAbiertas = e.newValue; });
                 foreach (var t in hechas) plegable.Add(Fila(t));
                 lista.Add(plegable);
@@ -104,7 +111,7 @@ namespace Nomos.Live
         {
             string id = Json.Str(t, "id"), titulo = Json.Str(t, "title");
             var (clase, palabra) = NomosUI.EstadoDeTarea(t);
-            var fila = NomosUI.Caja("tarjeta", "fila-tarea", "pulsable");
+            var fila = NomosUI.Caja("tarjeta", "fila-tarea");
             var nombre = NomosUI.Texto(titulo, "corta", "titulo-tarea");
             fila.Add(nombre);
             var lado = NomosUI.Fila("lado-tarea");   // estado y agente: bajan juntos a otra línea si el título no cabe
@@ -152,11 +159,7 @@ namespace Nomos.Live
         void PintarDetalle()
         {
             detalle.Clear();
-            var volver = NomosUI.Boton("", () => Volver());
-            volver.AddToClassList("texto");
-            volver.AddToClassList("con-icono");
-            volver.Add(NomosUI.Icono(NomosIconos.Volver(), "dim"));
-            volver.Add(NomosUI.Texto("Volver", "sep-4"));
+            var volver = NomosUI.BotonIcono("chevron-left", "Volver", () => Volver(), "texto");
             volver.tooltip = "Volver a la lista (Esc)";
             volver.style.alignSelf = Align.FlexStart;
             detalle.Add(volver);

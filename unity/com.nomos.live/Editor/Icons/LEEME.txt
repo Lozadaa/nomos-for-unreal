@@ -1,0 +1,4 @@
+Iconos de Lucide (licencia ISC, LICENSE-lucide.txt), los mismos que el panel web y el plugin de Unreal.
+Solo para Unity: el trazo va en blanco (#FFFFFF) en vez de currentColor, porque el importador de SVG de Unity no
+conoce currentColor y la hoja tiñe el icono multiplicando su color. mouse-pointer-2 va relleno (el cursor de un
+agente es la flecha llena de su color) y circle-fill.svg es circle.svg relleno (los puntos de estado).

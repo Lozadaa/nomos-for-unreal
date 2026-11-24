@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -10,32 +12,34 @@ using UnityEngine.UIElements;
 
 namespace Nomos.Live
 {
-    /// <summary>Iconos del propio editor (nunca dibujados a mano). Se toma el primer nombre que exista en esta versión.</summary>
+    /// <summary>
+    /// Iconos de Lucide (licencia ISC, Editor/Icons/), la familia del panel web. Unity 6 importa el SVG como VectorImage sin
+    /// paquetes extra; el trazo viene en blanco y la hoja (o el dato, para el color de un agente) lo tiñe.
+    /// </summary>
     public static class NomosIconos
     {
-        public static Texture2D Buscar(params string[] nombres)
+        const string Carpeta = "Packages/com.nomos.live/Editor/Icons/";
+        static readonly Dictionary<string, VectorImage> cache = new Dictionary<string, VectorImage>();
+
+        public static VectorImage Lucide(string nombre)
         {
-            foreach (var n in nombres)
-            {
-                var t = EditorGUIUtility.FindTexture(n);
-                if (t != null) return t;
-            }
-            return null;
+            if (cache.TryGetValue(nombre, out var v) && v != null) return v;
+            return cache[nombre] = AssetDatabase.LoadAssetAtPath<VectorImage>(Carpeta + nombre + ".svg");
         }
 
-        /// <summary>El punto blanco del editor (el de los iconos de gizmo); la hoja o el dato lo tiñen.</summary>
-        public static Texture2D Punto() => Buscar("sv_icon_dot0_pix16_gizmo", "winbtn_mac_inact");
-        /// <summary>Flecha del editor (apunta a la derecha); el cursor la gira y la tiñe.</summary>
-        public static Texture2D Flecha() => Buscar("d_PlayButton", "PlayButton");
-        public static Texture2D Volver() => Buscar("d_back", "back");
+        /// <summary>Punto de estado: el círculo de Lucide relleno (circle-fill.svg).</summary>
+        public static VectorImage Punto() => Lucide("circle-fill");
+        /// <summary>Cursor de un agente: mouse-pointer-2 relleno, teñido de su color.</summary>
+        public static VectorImage Cursor() => Lucide("mouse-pointer-2");
     }
 
     /// <summary>
     /// Piezas de interfaz con el estilo de Nomos (docs/vivo-ui.md). Colores, radios, espacios y letra salen de Nomos.uss:
-    /// aquí solo se ponen clases.
+    /// aquí solo se ponen clases. Todo lo que responde a un clic lleva la clase «pulsable» (la mano del ratón).
     /// </summary>
     public static class NomosUI
     {
+        public const string Pulsable = "pulsable";
         const string RutaHoja = "Packages/com.nomos.live/Editor/Nomos.uss";
         static StyleSheet hoja;
 
@@ -51,7 +55,7 @@ namespace Nomos.Live
 
         public static Label Texto(string texto, params string[] clases)
         {
-            var l = new Label(texto);
+            var l = new Label(texto) { enableRichText = false };
             foreach (var c in clases) l.AddToClassList(c);
             return l;
         }
@@ -74,16 +78,29 @@ namespace Nomos.Live
         {
             var b = new Button(alPulsar) { text = texto };
             b.AddToClassList("boton");
+            b.AddToClassList(Pulsable);
             if (principal) b.AddToClassList("principal");
             return b;
         }
 
-        /// <summary>Un icono del editor como fondo de un elemento: la hoja decide su tinte (clase «icono»).</summary>
-        public static VisualElement Icono(Texture2D textura, params string[] clases)
+        /// <summary>Botón con un icono de Lucide y, si hay texto, su palabra al lado.</summary>
+        public static Button BotonIcono(string icono, string texto, Action alPulsar, params string[] clases)
+        {
+            var b = Boton("", alPulsar);
+            b.AddToClassList("con-icono");
+            foreach (var c in clases) b.AddToClassList(c);
+            b.Add(Icono(icono));
+            if (!string.IsNullOrEmpty(texto)) b.Add(Texto(texto, "sep-4"));
+            return b;
+        }
+
+        /// <summary>Un icono de Lucide como fondo: la hoja decide su tamaño y su tinte (clase «icono»).</summary>
+        public static VisualElement Icono(string nombre, params string[] clases)
         {
             var e = Caja(clases);
             e.AddToClassList("icono");
-            e.style.backgroundImage = textura;
+            e.AddToClassList("i-" + nombre);
+            e.style.backgroundImage = new StyleBackground(NomosIconos.Lucide(nombre));
             return e;
         }
 
@@ -91,7 +108,7 @@ namespace Nomos.Live
         public static VisualElement Punto(string claseEstado)
         {
             var p = Caja("punto", claseEstado);
-            p.style.backgroundImage = NomosIconos.Punto();
+            p.style.backgroundImage = new StyleBackground(NomosIconos.Punto());
             return p;
         }
 
@@ -99,7 +116,7 @@ namespace Nomos.Live
         public static VisualElement PuntoAgente(Color color)
         {
             var p = Caja("punto");
-            p.style.backgroundImage = NomosIconos.Punto();
+            p.style.backgroundImage = new StyleBackground(NomosIconos.Punto());
             p.style.unityBackgroundImageTintColor = color;
             return p;
         }
@@ -133,19 +150,27 @@ namespace Nomos.Live
             }
         }
 
+        /// <summary>Pulsable con clic izquierdo: la mano del ratón y la acción.</summary>
+        public static void AlPulsar(VisualElement e, Action accion)
+        {
+            e.AddToClassList(Pulsable);
+            e.RegisterCallback<ClickEvent>(_ => accion());
+        }
+
         /// <summary>Fila que se recorre con las flechas y se activa con Enter (foco visible por la hoja).</summary>
         public static void Navegable(VisualElement fila, Action activar)
         {
             fila.focusable = true;
             fila.tabIndex = 0;
+            fila.AddToClassList(Pulsable);
             fila.RegisterCallback<KeyDownEvent>(e =>
             {
                 if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) { activar?.Invoke(); e.StopPropagation(); return; }
                 if (e.keyCode != KeyCode.DownArrow && e.keyCode != KeyCode.UpArrow) return;
                 var padre = fila.parent;
                 if (padre == null) return;
-                int i = padre.IndexOf(fila) + (e.keyCode == KeyCode.DownArrow ? 1 : -1);
-                for (; i >= 0 && i < padre.childCount; i += e.keyCode == KeyCode.DownArrow ? 1 : -1)
+                int paso = e.keyCode == KeyCode.DownArrow ? 1 : -1;
+                for (int i = padre.IndexOf(fila) + paso; i >= 0 && i < padre.childCount; i += paso)
                     if (padre[i].focusable) { padre[i].Focus(); break; }
                 e.StopPropagation();
             });
@@ -153,7 +178,9 @@ namespace Nomos.Live
         }
 
         /// <summary>Elemento con su menú de clic derecho (sin filas fijas de botones).</summary>
-        public static void Menu(VisualElement e, Action<GenericMenu> llenar) =>
+        public static void Menu(VisualElement e, Action<GenericMenu> llenar)
+        {
+            e.AddToClassList(Pulsable);
             e.RegisterCallback<MouseDownEvent>(ev =>
             {
                 if (ev.button != 1) return;
@@ -162,6 +189,7 @@ namespace Nomos.Live
                 m.ShowAsContext();
                 ev.StopPropagation();
             });
+        }
 
         /// <summary>Caja de texto: Enter envía, Mayús+Enter salta de línea (si es de varias), Esc cancela.</summary>
         public static TextField Campo(string marcador, Action<string> enviar, Action cancelar = null, bool varias = false)
@@ -211,6 +239,167 @@ namespace Nomos.Live
         public static DateTime? Fecha(string iso) =>
             DateTime.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var f) ? f : (DateTime?)null;
 
+        public static string Hora(string iso) => Fecha(iso) is DateTime f ? f.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture) : "";
+
         public static string Cuenta(int n, string uno, string varios) => n == 1 ? $"1 {uno}" : $"{n} {varios}";
+    }
+
+    /// <summary>
+    /// Los cuatro estados de una sección (docs/vivo-ui.md): cargando (filas fantasma), vacío, con contenido, y error (sin
+    /// respuesta, código distinto de 2xx o JSON ilegible). El error lleva Reintentar; arriba, Recargar con «Actualizado ahora».
+    /// </summary>
+    public class NomosCarga
+    {
+        public const string TextoError = "No pude leer Nomos. Lo vuelvo a intentar en unos segundos.";
+        public readonly VisualElement Cabecera, LineaError;
+        readonly Label textoError, actualizado;
+        readonly Button reintentar, recargar;
+        readonly Action pedir;
+        bool pedidoAMano;
+        IVisualElementScheduledItem giro, apagar;
+
+        public bool HayError => LineaError.style.display == DisplayStyle.Flex;
+
+        public NomosCarga(Action pedir)
+        {
+            this.pedir = pedir;
+            Cabecera = NomosUI.Fila("carga-cabecera");
+            Cabecera.Add(NomosUI.Caja("hueco"));
+            actualizado = NomosUI.Texto("Actualizado ahora", "faint", "sep-8");
+            actualizado.style.display = DisplayStyle.None;
+            Cabecera.Add(actualizado);
+            recargar = NomosUI.BotonIcono("rotate-cw", null, () => APedir(recargar), "solo-icono", "texto");
+            recargar.tooltip = "Recargar";
+            Cabecera.Add(recargar);
+
+            LineaError = NomosUI.Fila("linea-error");
+            LineaError.Add(NomosUI.Icono("circle-x", "i-bad"));
+            textoError = NomosUI.Texto(TextoError, "aviso", "sep-8", "corta");
+            textoError.style.flexGrow = 1;
+            LineaError.Add(textoError);
+            reintentar = NomosUI.BotonIcono("rotate-cw", "Reintentar", () => { textoError.text = "Reintentando…"; APedir(reintentar); });
+            LineaError.Add(reintentar);
+            LineaError.style.display = DisplayStyle.None;
+        }
+
+        void APedir(Button origen)
+        {
+            pedidoAMano = true;
+            var icono = origen.Q(className: "icono");
+            float angulo = 0;
+            giro?.Pause();
+            giro = icono.schedule.Execute(() => { angulo += 12; icono.style.rotate = new Rotate(new Angle(angulo, AngleUnit.Degree)); }).Every(16);
+            pedir();
+        }
+
+        void Parar()
+        {
+            giro?.Pause();
+            Cabecera.Query(className: "icono").ForEach(i => i.style.rotate = new Rotate(new Angle(0, AngleUnit.Degree)));
+            LineaError.Query(className: "icono").ForEach(i => i.style.rotate = new Rotate(new Angle(0, AngleUnit.Degree)));
+        }
+
+        public void Error()
+        {
+            Parar();
+            pedidoAMano = false;
+            textoError.text = TextoError;
+            LineaError.style.display = DisplayStyle.Flex;
+        }
+
+        public void Bien()
+        {
+            Parar();
+            LineaError.style.display = DisplayStyle.None;
+            if (!pedidoAMano) return;
+            pedidoAMano = false;
+            actualizado.style.display = DisplayStyle.Flex;
+            apagar?.Pause();
+            apagar = actualizado.schedule.Execute(() => actualizado.style.display = DisplayStyle.None).StartingIn(2000);
+        }
+    }
+
+    /// <summary>
+    /// Confirmación con el estilo de Nomos (no el diálogo gris del editor) para lo que no tiene vuelta atrás: una frase con
+    /// qué va a pasar, el botón de la acción y Cancelar; Esc cancela.
+    /// </summary>
+    public static class NomosConfirmar
+    {
+        public static void Pedir(VisualElement dentro, string frase, string accion, Action hacer)
+        {
+            if (dentro == null) { hacer(); return; }
+            var velo = NomosUI.Aplicar(new VisualElement());
+            velo.AddToClassList("velo");
+            var tarjeta = NomosUI.Caja("confirmar");
+            tarjeta.Add(NomosUI.Texto(frase, "titulo-seccion"));
+            var botones = NomosUI.Fila("abajo-16");
+            botones.Add(NomosUI.Caja("hueco"));
+            Action cerrar = () => velo.RemoveFromHierarchy();
+            var cancelar = NomosUI.Boton("Cancelar", () => cerrar());
+            cancelar.AddToClassList("sep-derecha");
+            botones.Add(cancelar);
+            botones.Add(NomosUI.Boton(accion, () => { cerrar(); hacer(); }, principal: true));
+            tarjeta.Add(botones);
+            velo.Add(tarjeta);
+            velo.RegisterCallback<KeyDownEvent>(e => { if (e.keyCode == KeyCode.Escape) { cerrar(); e.StopPropagation(); } }, TrickleDown.TrickleDown);
+            velo.RegisterCallback<MouseDownEvent>(e => { if (e.target == velo) cerrar(); });
+            dentro.Add(velo);
+            cancelar.schedule.Execute(() => cancelar.Focus());
+        }
+    }
+
+    /// <summary>
+    /// Markdown de las respuestas de Nomos a texto enriquecido de UI Toolkit: negrita, cursiva, código en línea, listas,
+    /// títulos y enlaces. Lo que no es Markdown se escapa (un «&lt;» del texto no abre una etiqueta).
+    /// </summary>
+    public static class NomosMarkdown
+    {
+        static readonly Regex Codigo = new Regex("`([^`\n]+)`");
+        static readonly Regex Negrita = new Regex(@"\*\*(.+?)\*\*|__(.+?)__");
+        static readonly Regex Cursiva = new Regex(@"(?<![\*\w])\*(?!\s)(.+?)(?<!\s)\*(?!\*)|(?<![_\w])_(?!\s)(.+?)(?<!\s)_(?!\w)");
+        static readonly Regex Enlace = new Regex(@"\[([^\]]+)\]\((https?://[^)\s]+)\)");
+
+        public static string ATexto(string md)
+        {
+            var sb = new StringBuilder();
+            var lineas = (md ?? "").Replace("\r\n", "\n").Split('\n');
+            for (int i = 0; i < lineas.Length; i++)
+            {
+                string l = lineas[i];
+                var titulo = Regex.Match(l, @"^\s{0,3}#{1,6}\s+(.*)$");
+                var vineta = Regex.Match(l, @"^(\s*)[-*+]\s+(.*)$");
+                var numero = Regex.Match(l, @"^(\s*)(\d+)[.)]\s+(.*)$");
+                if (titulo.Success) l = "<b>" + Linea(titulo.Groups[1].Value) + "</b>";
+                else if (vineta.Success) l = vineta.Groups[1].Value + "•  " + Linea(vineta.Groups[2].Value);
+                else if (numero.Success) l = numero.Groups[1].Value + numero.Groups[2].Value + ".  " + Linea(numero.Groups[3].Value);
+                else l = Linea(l);
+                sb.Append(l);
+                if (i < lineas.Length - 1) sb.Append('\n');
+            }
+            return sb.ToString();
+        }
+
+        static string Linea(string l)
+        {
+            // el código primero, apartado para que nada de dentro se interprete
+            var trozos = new List<string>();
+            l = Codigo.Replace(l, m => { trozos.Add(m.Groups[1].Value); return "\u0001" + (trozos.Count - 1) + "\u0002"; });
+            l = Escapar(l);
+            l = Enlace.Replace(l, m => $"<link=\"{m.Groups[2].Value}\"><u>{m.Groups[1].Value}</u></link>");
+            l = Negrita.Replace(l, m => "<b>" + (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value) + "</b>");
+            l = Cursiva.Replace(l, m => "<i>" + (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value) + "</i>");
+            // ponytail: el código va con espaciado fijo sobre Geist (<mspace>); Geist Mono en línea pide un FontAsset en Resources
+            return Regex.Replace(l, "\u0001(\\d+)\u0002", m => "<mspace=0.6em>" + Escapar(trozos[int.Parse(m.Groups[1].Value)]) + "</mspace>");
+        }
+
+        static string Escapar(string s) => s.Replace("<", "<noparse><</noparse>");
+
+        /// <summary>Una etiqueta con el Markdown pintado.</summary>
+        public static Label Etiqueta(string md)
+        {
+            var l = new Label(ATexto(md)) { enableRichText = true };
+            // ponytail: el enlace se ve subrayado pero no se abre; PointerUpLinkTagEvent no está a la vista en 6000.6
+            return l;
+        }
     }
 }
