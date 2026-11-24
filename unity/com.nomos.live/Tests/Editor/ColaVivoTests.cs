@@ -156,5 +156,56 @@ namespace Nomos.Live.Tests
             Assert.AreEqual("x", File.ReadAllText(Marca), "el paso no corrió una sola vez");
             Assert.IsTrue(Json.Bool(Json.Parse(File.ReadAllText(Salida("recarga"))), "ok"));
         }
+    
+        [UnityTest]
+        public IEnumerator Una_prueba_estando_en_Play_devuelve_ya_en_play()
+        {
+            Vaciar();
+            var antes = NomosProbar.EnPlay;
+            NomosProbar.EnPlay = () => true;
+            try
+            {
+                File.WriteAllText(Path.Combine(Dir, "entrada", "prueba.json"), "{\"id\":\"prueba\",\"tipo\":\"prueba\",\"segundos\":2,\"objetos\":[],\"runId\":\"director\",\"texto\":\"Pruebo el juego 2 s\"}");
+                NomosColaVivo.UsarCarpetaDePruebas(Dir);
+                yield return Hasta(() => File.Exists(Salida("prueba")), 20);
+                NomosColaVivo.UsarCarpetaDePruebas(null);
+                Assert.IsTrue(File.Exists(Salida("prueba")), "sin resultado");
+                var r = Json.Parse(File.ReadAllText(Salida("prueba")));
+                Assert.IsFalse(Json.Bool(r, "ok"));
+                Assert.AreEqual("ya_en_play", Json.Str(r, "error"));
+                Assert.IsFalse(EditorApplication.isPlaying, "no entra en Play");
+            }
+            finally { NomosProbar.EnPlay = antes; }
+        }
+
+        [Test]
+        public void Los_errores_de_consola_van_al_resultado()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            new GameObject("Tablero");
+            var trabajo = (System.Collections.Generic.Dictionary<string, object>)Json.Parse("{\"id\":\"p\",\"tipo\":\"prueba\",\"segundos\":2,\"objetos\":[\"Tablero\",\"Falta\"]}");
+            NomosProbar.Cerrar(trabajo);   // empieza limpio: lo recogido se va con cada resultado
+            NomosProbar.Anotar("NullReferenceException: x", "", LogType.Exception);
+            NomosProbar.Anotar("hola", "", LogType.Log);
+            NomosProbar.Anotar(new string('a', 400), "", LogType.Error);
+            var r = NomosProbar.Cerrar(trabajo);
+            Assert.IsFalse(Json.Bool(r, "ok"));
+            Assert.IsTrue(Json.Bool(r, "prueba"));
+            var errores = Json.Lista(Json.De(r, "errores")).Cast<string>().ToList();
+            Assert.AreEqual("NullReferenceException: x", errores[0]);
+            Assert.AreEqual(300, errores[1].Length);
+            Assert.AreEqual(2, errores.Count, "los Log no cuentan");
+            Assert.IsTrue(Json.Bool(Json.De(r, "objetos"), "Tablero"));
+            Assert.IsFalse(Json.Bool(Json.De(r, "objetos"), "Falta"));
+        }
+    
+        [Test]
+        public void El_chat_cuenta_la_prueba_en_llano()
+        {
+            Assert.AreEqual("Probé el juego 5 s: 2 errores", NomosConversacion.TextoActividad(Json.Parse(
+                "{\"tipo\":\"paso\",\"prueba\":true,\"texto\":\"Pruebo el juego 5 s\",\"estado\":\"hecho\",\"ok\":false,\"errores\":[\"a\",\"b\"],\"objetos\":{}}")));
+            Assert.AreEqual("Probé el juego 5 s: sin errores", NomosConversacion.TextoActividad(Json.Parse(
+                "{\"tipo\":\"paso\",\"prueba\":true,\"texto\":\"Pruebo el juego 5 s\",\"estado\":\"hecho\",\"ok\":true,\"errores\":[],\"objetos\":{\"Tablero\":true}}")));
+        }
     }
 }
