@@ -77,4 +77,19 @@ No vale con que compile. Cada ventana se abre con datos de mentira que cubran su
 
 Las capturas van a `docs/capturas/vivo/` (y `docs/capturas/vivo/unity/`), a 480×720 y 960×1080 las ventanas y a 1920×1080 la escena. Quien las hace las abre y las compara con esta página y con el panel web antes de entregar: que se lea de un vistazo qué pasa, que nada se vea plano, apretado, cortado o con el aspecto por defecto del editor, y que el contraste del texto pase 4,5:1.
 
-Ninguna pieza lleva iconos dibujados a mano con formas o caracteres: se usan los del motor, teñidos con `fg` o `dim`.
+## Iconos
+
+Palabras de Richard (2026-11-24): «usa SVG bonitos de GitHub, busca que sea con estilos bonitos, minimalistas».
+
+Los iconos son los de Lucide (licencia ISC), la misma familia que usa el panel web: trazo de 2 px, puntas redondas, sin relleno. Están en `plugin/NomosLive/Resources/Icons/` y `unity/com.nomos.live/Editor/Icons/` con su licencia. No se usan los iconos del editor ni se dibuja ninguno a mano con formas o caracteres. Si falta uno, se baja de `lucide-icons/lucide` y se añade a las dos carpetas.
+
+- Tamaño 16 px junto a texto, 20 px solos en un botón. Color `dim` en reposo y `fg` al pasar el ratón o cuando están activos; los de estado llevan su color.
+- Marcas del mensaje: `clock` (enviando), `check` (enviado), `check-check` en `faint` (entregado) y en `run` (leído), `circle-x` en `bad` (falló).
+- Cursor de un agente: `mouse-pointer-2` relleno de su color con borde `bg`.
+- Enviar: `arrow-up`. Volver: `chevron-left`. Quitar: `x`. Reintentar: `rotate-cw`. Parar y Seguir: `pause` y `play`.
+
+## El ratón dice qué se puede pulsar
+
+Palabras de Richard (2026-11-24): «los elementos interactuables tienen que ser con cursor pointer».
+
+Todo lo que responde a un clic (botones, filas, chips, segmentos, enlaces, fichas, el cursor de un agente) cambia el puntero del ratón a la mano al pasar por encima; lo desactivado, no. Cada motor lo pone en un solo sitio (una regla de la hoja de estilo en Unity, el estilo base de los botones y filas en Unreal) y lleva una prueba que falla si aparece algo pulsable sin la mano.
