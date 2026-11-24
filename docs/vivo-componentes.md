@@ -39,6 +39,7 @@ Nadie espera escuchando: la IA terminó su turno al preguntar y vuelve a arranca
 | `aprobacion` | Algo listo para aprobar, con Aprobar y Pedir cambios | `approvalId` |
 | `prueba` | Algo jugable listo: la ventana dibuja «Probar ahora» y entra en Play (no pide nada al servicio) | `titulo`, `objetivo?` (qué probar), `rutaObjeto?` (lo que encuadra al entrar) |
 | `aviso` | Algo que la persona tiene que saber o hacer | `nivel: 'info' \| 'atencion' \| 'error'`, `texto`, `accion?: {etiqueta, orden}` con `orden` entre `iniciar`, `seguir`, `recargar`, `reintentar` |
+| `comparacion` | Antes y después de un cambio: dos capturas con un divisor que se arrastra; un clic abre la de ese lado grande | `titulo?`, `antes: {ruta, pie?}`, `despues: {ruta, pie?}` (rutas dentro del proyecto, como `imagen`) |
 
 Ejemplo, tras «hazme un tetris»:
 
@@ -69,6 +70,7 @@ Va en `skills/nomos/references/componentes.md`, que el director lee:
 - Al proponer un plan de más de dos pasos, `pasos`; y al avanzar, la misma lista con las marcas al día.
 - Lo que solo puede resolver la persona (sin sesión, en pausa), `aviso` con su acción.
 - Al terminar algo jugable, `prueba`, en vez de escribir «dale a Play».
+- Si un paso de Unity trae `capturas` y el cambio se ve, `comparacion` con esas dos rutas.
 
 ## Cómo se añade un componente
 
