@@ -203,6 +203,31 @@ namespace Nomos.Live.Tests
         }
 
         [UnityTest]
+        public IEnumerator Importar_un_paquete_con_script_recarga_y_aun_asi_trae_sus_archivos_y_Deshacer_los_tira()
+        {
+            const string carpeta = "Assets/NomosPruebasScript", cs = carpeta + "/NomosPruebaImportada.cs";
+            Vaciar();
+            AssetDatabase.DeleteAsset(carpeta);
+            string ruta = Path.GetFullPath("Packages/com.nomos.live/Tests/Editor/Datos/nomos-prueba-script.unitypackage");
+            File.WriteAllText(Path.Combine(Dir, "entrada", "imps.json"), Json.Write(new System.Collections.Generic.Dictionary<string, object>
+                { { "id", "imps" }, { "tipo", "importar" }, { "ruta", ruta }, { "nombre", "nomos-prueba-script" }, { "runId", "director" }, { "texto", "Importo nomos-prueba-script" } }));
+            NomosColaVivo.UsarCarpetaDePruebas(Dir);
+            yield return new WaitForDomainReload();   // el .cs del paquete recompila a mitad del paso
+            yield return Hasta(() => File.Exists(Salida("imps")), 60);
+            NomosColaVivo.UsarCarpetaDePruebas(null);
+            Assert.IsTrue(File.Exists(Salida("imps")), "sin resultado");
+            var r = Json.Parse(File.ReadAllText(Salida("imps")));
+            Assert.IsTrue(Json.Bool(r, "ok"), Json.Str(r, "error"));
+            var creados = Json.Lista(Json.De(Json.De(Json.De(r, "cambios"), "archivos"), "creados")).Select(x => x?.ToString()).ToList();
+            CollectionAssert.Contains(creados, cs, "tras la recarga, lo importado sigue en cambios.archivos");
+            var d = NomosDeshacer.Deshacer(new[] { new NomosDeshacer.PasoHecho { Id = "imps", Texto = "Importo nomos-prueba-script", ArchivosCreados = creados } });
+            Assert.IsTrue(d.Ok, d.Motivo);
+            CollectionAssert.Contains(d.ALaPapelera, cs);
+            Assert.IsFalse(File.Exists(cs), "«Deshacer» lo mandó a la papelera");
+            yield return new RecompileScripts(false);   // sin el .cs, el proyecto vuelve a compilar antes de la siguiente prueba
+        }
+
+        [UnityTest]
         public IEnumerator Importar_un_paquete_que_no_esta_devuelve_asset_desconocido()
         {
             Vaciar();

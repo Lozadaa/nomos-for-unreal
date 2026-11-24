@@ -187,7 +187,7 @@ namespace Nomos.Live
             };
         }
 
-        static bool EsDelJuego(string ruta) => ruta.StartsWith("Assets/") && !ruta.StartsWith(NomosColaVivo.CarpetaPasos);
+        internal static bool EsDelJuego(string ruta) => ruta.StartsWith("Assets/") && !ruta.StartsWith(NomosColaVivo.CarpetaPasos);
 
         /// <summary>Lo que se importa o se borra mientras el paso está abierto (o soltándose): los archivos del paso.</summary>
         class Archivos : AssetPostprocessor

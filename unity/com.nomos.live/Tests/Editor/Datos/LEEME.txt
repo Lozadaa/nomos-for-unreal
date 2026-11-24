@@ -8,3 +8,6 @@ muestra del guion Capturas.Correr -comparacion (suelo, poste y un cubo rojo que 
 
 nomos-prueba.unitypackage: un paquete mínimo hecho a mano (tar.gz con una carpeta y un .txt, Assets/NomosPruebasAsset/hola.txt)
 para la prueba EditMode de importar. No viene de la Asset Store.
+
+nomos-prueba-script.unitypackage: igual de mínimo, con un .cs (Assets/NomosPruebasScript/NomosPruebaImportada.cs): importarlo
+recompila y recarga el dominio a mitad del paso.
