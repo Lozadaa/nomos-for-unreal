@@ -16,6 +16,8 @@ proyecto tiene que estar en URP y espacio de color lineal, y con los recursos de
 El catálogo vivo es `Library/PackageCache/com.lozadaa.ui-base@*/sistemas.json`: sistemas, sus variantes, los assets de
 tema y los elementos que hay.
 
+- Sistemas: `sobrio-oscuro` (variante `tinta`), `fantasia` (variante `pergamino`, clara) y `ciencia-ficcion` (variante
+  `ambar`). El asset de un tema es `Sistemas/<id>.asset` o `Sistemas/<id>.<variante>.asset`.
 - Elige el sistema por el tono del juego y pregunta la variante con un bloque `opciones` si no está claro.
 - Un juego con identidad propia copia un `Sistemas/<id>.json` a su carpeta y cambia los valores: solo tokens.
 
