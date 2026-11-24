@@ -18,7 +18,7 @@ namespace Nomos.Live
         const double Refresco = 3;
         static readonly string[] Segmentos = { "Conversación", "Tareas", "Te esperan" };
 
-        VisualElement punto, sinNomos, cuerpo, contenido;
+        VisualElement punto, sinNomos, cuerpo, contenido, recargar;
         Label frase, pista, esperan, contador;
         Button iniciar, pausa;
         internal VisualElement fichas;
@@ -135,6 +135,8 @@ namespace Nomos.Live
                 segmentos[i] = b;
                 barra.Add(b);
             }
+            recargar = NomosUI.Caja("recargar-seccion");
+            barra.Add(recargar);
             cuerpo.Add(barra);
             contenido = NomosUI.Caja();
             contenido.style.flexGrow = 1;
@@ -178,6 +180,8 @@ namespace Nomos.Live
             if (contenido == null) return;
             contenido.Clear();
             contenido.Add(indice == 0 ? conversacion.Raiz : indice == 1 ? tareas.Raiz : teEsperan.Raiz);
+            recargar.Clear();
+            recargar.Add(indice == 0 ? conversacion.Carga.Cabecera : indice == 1 ? tareas.Carga.Cabecera : teEsperan.Carga.Cabecera);
             proximo = 0;
         }
 
@@ -250,11 +254,10 @@ namespace Nomos.Live
             PintarEstado();
         }
 
-        /// <summary>Parar se confirma (Nomos deja de repartir trabajo); Seguir, no.</summary>
+        /// <summary>Parar o Seguir, al momento.</summary>
         void PedirPausa()
         {
-            if (pausado) CambiarPausa();
-            else NomosConfirmar.Pedir(rootVisualElement, "Nomos termina lo que tiene entre manos y no empieza nada nuevo hasta que pulses Seguir.", "Parar", CambiarPausa);
+            CambiarPausa();   // sin confirmación: Parar se deshace con Seguir
         }
 
         /// <summary>«Parar Nomos» desde el menú del cursor de un agente: abre la ventana y confirma allí.</summary>

@@ -33,6 +33,54 @@ namespace Nomos.Live.Tests
             EditorApplication.update += Avanzar;
         }
 
+        /// <summary>
+        /// De punta a punta contra un servicio real (el de la carpeta del proyecto, con el director en pausa): envía desde la
+        /// ventana un texto con símbolos y Markdown, lo vuelve a leer de GET /messages y lo compara; publica una respuesta en
+        /// Markdown y captura la ventana. Resultado en el log: «SIMBOLOS …».
+        /// </summary>
+        public const string TextoSimbolos = "á ñ ¿ « » · … — 😞 **negrita**, _cursiva_, `código`";
+
+        public static void CorrerSimbolos()
+        {
+            var args = Environment.GetCommandLineArgs();
+            int i = Array.IndexOf(args, "-capturas");
+            carpeta = i >= 0 && i + 1 < args.Length ? args[i + 1] : Path.Combine(Path.GetTempPath(), "nomos-capturas");
+            Directory.CreateDirectory(carpeta);
+            pasos = GuionSimbolos();
+            EditorApplication.update += Avanzar;
+        }
+
+        static IEnumerator GuionSimbolos()
+        {
+            NomosServicio.RaizPruebas = null;
+            NomosServicio.Comprobar();
+            for (int k = 0; k < 20 && NomosServicio.Estado != NomosEstado.Listo; k++) yield return 0.5f;
+            Debug.Log("SIMBOLOS estado " + NomosServicio.Estado);
+            var w = NomosVentana.Abrir();
+            w.position = new Rect(80, 80, 480, 720);
+            w.Mostrar(0);
+            yield return 2f;
+            typeof(NomosConversacion).GetMethod("Enviar", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance, null, new[] { typeof(string) }, null)
+                .Invoke(w.conversacion, new object[] { TextoSimbolos });
+            yield return 3f;
+            string leido = null;
+            NomosServicio.Get("/messages", (ok, texto) => leido = ok ? texto : "fallo");
+            for (int k = 0; k < 20 && leido == null; k++) yield return 0.25f;
+            var lista = Json.Parse(leido) as List<object>;
+            var m = lista?.LastOrDefault();
+            bool igual = Json.Str(m, "text") == TextoSimbolos;
+            Debug.Log("SIMBOLOS ida y vuelta " + (igual ? "IGUAL" : "DISTINTO: «" + Json.Str(m, "text") + "»") + " contexto=" + Json.Str(m, "contexto", "null"));
+            string respuesta = "Recibido: á ñ ¿ « » · … — 😞\n**Negrita**, _cursiva_ y `GeistMono()`:\n- uno\n- dos\n\nMás en [la guía](https://example.com/guia).";
+            bool publicado = false;
+            NomosServicio.Post($"/messages/{Json.Str(m, "id")}/reply", new Dictionary<string, object> { { "text", respuesta } }, (ok, _) => publicado = ok);
+            yield return 1.5f;
+            Debug.Log("SIMBOLOS respuesta publicada " + publicado);
+            w.Refrescar();
+            yield return 2.5f;
+            Capturar(w, "simbolos-punta-a-punta");
+            w.Close();
+        }
+
         static void Avanzar()
         {
             if (EditorApplication.timeSinceStartup < espera) return;
