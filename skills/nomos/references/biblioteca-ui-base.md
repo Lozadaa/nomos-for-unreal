@@ -2,8 +2,9 @@
 
 Paquete `com.lozadaa.ui-base`: elementos de UI para Canvas (uGUI) con sistemas de diseño hechos de tokens. Los fondos los
 dibuja Trazo (`com.nomos.trazo`) y el texto es TextMesh Pro con las fuentes de `com.lozadaa.fuentes`. Úsala antes de
-escribir un botón o un panel a mano. Hoy trae tema, fondo (`Superficie`), texto, iconos y botón; el resto de elementos
-(casilla, deslizador, pestañas, lista, modal, tooltip, menú de clic derecho, HUD) están por hacer: mira `sistemas.json`.
+escribir un botón o un panel a mano. Trae botón, casilla, interruptor, deslizador, campo de texto, pestañas, lista, tarjeta, modal, ayuda al pasar el
+ratón, menú de clic derecho, barras de progreso y de vida, contador, aviso, botón de mantener pulsado e indicación de
+tecla o botón del mando. La lista al día está en `sistemas.json` y los ejemplos en el `LEEME.md` del paquete.
 
 ## Instalar
 
@@ -30,6 +31,8 @@ UI.Texto(lienzo.transform, "00:41", RolTexto.Cifras, Tamano.Xl, Tinta.Acento);
 
 - Un solo botón primario (sólido) por pantalla; los demás, secundarios (de borde) o fantasma.
 - Todo fondo es una `Superficie`; no pongas `Image` con sprites estirados.
+- Ayuda y acciones: `elemento.ConAyuda("…")` y `elemento.ConMenu(new Accion(…))`.
+- Lo que no debe hacerse por accidente: `UI.BotonMantenido`. La tecla que hace algo: `UI.Indicacion(padre, "E", "Y", "Recoger")`.
 
 ## No hacer
 
