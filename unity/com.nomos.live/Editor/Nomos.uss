@@ -468,3 +468,11 @@
 
 /* el detalle de una opción es texto de segundo nivel: gana a la regla de etiquetas de .opcion-pregunta */
 .nomos .opcion-pregunta .t-detalle.detalle-opcion { color: var(--dim); }
+
+/* primera línea de 20 px: el texto de una sola línea queda centrado con su icono y con el botón de al lado;
+   si ocupa varias, el icono sigue a la altura de la primera */
+.nomos .linea-viva > Label, .nomos .paso > Label, .nomos .paso-historial .fila > Label, .nomos .aviso-atencion > .fila > Label, .nomos .contestada > Label {
+    margin-top: 0; margin-bottom: 0; padding-top: 2px; padding-bottom: 2px; min-height: 20px; -unity-text-align: middle-left;
+}
+.nomos .paso-historial .fila > .icono, .nomos .aviso-atencion > .fila > .icono { margin-top: 2px; }
+.nomos .linea-viva .boton { height: 20px; }
