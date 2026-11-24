@@ -36,6 +36,8 @@ namespace Nomos.Live
         readonly List<(DateTime cuando, Agente agente, Toque toque)> actividad = new List<(DateTime, Agente, Toque)>();
         readonly List<(string clave, DateTime cuando, string texto)> enviando = new List<(string, DateTime, string)>();
         readonly HashSet<string> gruposAbiertos = new HashSet<string>(), historialAbierto = new HashSet<string>();
+        // ponytail: cuántos archivos mandó a la papelera cada «Deshacer» de esta sesión; el servicio no lo guarda
+        readonly Dictionary<string, int> aLaPapelera = new Dictionary<string, int>();
         List<object> mensajes = new List<object>();
         string ultimo;
         bool leido, primera = true;
@@ -346,8 +348,11 @@ namespace Nomos.Live
             var caja = NomosUI.Caja("actividad-viva");
             var ultima = actividad.Last();
             var fila = NomosUI.Fila("linea-viva");
-            fila.Add(IconoEstado(Json.Str(ultima, "estado")));
-            var texto = NomosUI.Texto(TextoActividad(ultima), "apoyo", "corta", "sep-8");
+            var hechos = actividad.Where(a => Json.Str(a, "tipo") == "paso" && Json.Str(a, "estado") == "hecho").ToList();
+            var sinDeshacer = hechos.Where(a => !Json.Bool(a, "deshecho")).ToList();
+            bool todoDeshecho = hechos.Count > 0 && sinDeshacer.Count == 0;
+            fila.Add(todoDeshecho ? NomosUI.Icono("undo-2", "i-faint") : IconoEstado(Json.Str(ultima, "estado")));
+            var texto = NomosUI.Texto(todoDeshecho ? Deshecho(messageId, hechos.Count) : TextoActividad(ultima), "apoyo", "corta", "sep-8");
             texto.AddToClassList("crece");
             fila.Add(texto);
             fila.tooltip = NomosUI.Hora(Json.Str(ultima, "at"));
@@ -358,6 +363,7 @@ namespace Nomos.Live
                 ver.clicked += () => { if (!historialAbierto.Remove(messageId)) historialAbierto.Add(messageId); firmas["m:" + messageId] = ""; Reconciliar(); };
                 ver.tooltip = abierto ? "Ocultar el historial" : "Ver todo lo que hizo";
                 fila.Add(ver);
+                BotonDeshacer(fila, texto, messageId, actividad, sinDeshacer);
                 caja.Add(fila);
                 if (abierto)
                 {
@@ -366,14 +372,65 @@ namespace Nomos.Live
                     caja.Add(historial);
                 }
             }
-            else caja.Add(fila);
+            else { BotonDeshacer(fila, texto, messageId, actividad, sinDeshacer); caja.Add(fila); }
             return caja;
+        }
+
+        // ---------------- deshacer un pedido entero (NomosDeshacer) ----------------
+
+        public const string CambiosDespues = "Hiciste cambios después: deshazlos primero con Ctrl+Z";
+        public const string NadaQueDeshacer = "No queda nada que deshacer";
+
+        string Deshecho(string messageId, int pasos) => $"Deshecho · {pasos} paso{(pasos == 1 ? "" : "s")}"
+            + (aLaPapelera.TryGetValue(messageId, out var n) ? $" · {n} archivo{(n == 1 ? "" : "s")} a la papelera" : "");
+
+        /// <summary>«Deshacer» a la derecha de «N cambios», si hay pasos hechos sin deshacer y ninguno en marcha.</summary>
+        void BotonDeshacer(VisualElement fila, Label texto, string messageId, List<object> actividad, List<object> sinDeshacer)
+        {
+            if (sinDeshacer.Count == 0 || actividad.Any(a => Json.Str(a, "tipo") == "paso" && Json.Str(a, "estado") == "ahora")) return;
+            var boton = NomosUI.BotonIcono("undo-2", "Deshacer", () => DeshacerPedido(messageId, sinDeshacer, texto), "texto", "apoyo");
+            boton.name = "deshacer";
+            boton.tooltip = $"Deshace todo lo que hizo Nomos por este mensaje ({sinDeshacer.Count} paso{(sinDeshacer.Count == 1 ? "" : "s")})";
+            fila.Add(boton);
+        }
+
+        void DeshacerPedido(string messageId, List<object> pasos, Label texto)
+        {
+            var r = NomosDeshacer.Deshacer(pasos.Select(a => new NomosDeshacer.PasoHecho
+            {
+                Id = Json.Str(a, "id"), Texto = Json.Str(a, "texto"),
+                ArchivosCreados = Json.Lista(Json.De(Json.De(Json.De(a, "cambios"), "archivos"), "creados")).Select(x => x?.ToString()).Where(x => !string.IsNullOrEmpty(x)).ToList(),
+            }).ToList());
+            if (!r.Ok)
+            {
+                // sin diálogo: la línea viva lo dice 6 s en attn y vuelve a lo que era
+                string antes = texto.text;
+                texto.text = r.Motivo == "cambios_despues" ? CambiosDespues : NadaQueDeshacer;
+                texto.AddToClassList("aviso-deshacer");
+                texto.schedule.Execute(() => { texto.text = antes; texto.RemoveFromClassList("aviso-deshacer"); }).StartingIn(6000);
+                return;
+            }
+            if (r.ALaPapelera.Count > 0) aLaPapelera[messageId] = r.ALaPapelera.Count;
+            NomosServicio.Post("/vivo/deshecho", new Dictionary<string, object> { { "messageId", messageId }, { "pasos", r.Deshechos.Cast<object>().ToList() } },
+                (Action<NomosServicio.Respuesta>)(_ => Refrescar()));
         }
 
         static VisualElement Paso(object a)
         {
             var paso = NomosUI.Caja("paso-historial");
             var fila = NomosUI.Fila();
+            if (Json.Bool(a, "deshecho"))
+            {
+                // deshecho por la persona: faint, tachado y con el icono de deshacer
+                paso.AddToClassList("deshecho");
+                fila.Add(NomosUI.Icono("undo-2", "i-faint"));
+                var tachado = NomosUI.Texto("<s><noparse>" + TextoActividad(a) + "</noparse></s>", "apoyo", "sep-8");
+                tachado.enableRichText = true;
+                fila.Add(tachado);
+                paso.tooltip = NomosUI.Hora(Json.Str(a, "at")) + " · deshecho";
+                paso.Add(fila);
+                return paso;
+            }
             fila.Add(IconoEstado(Json.Str(a, "estado")));
             fila.Add(NomosUI.Texto(TextoActividad(a), "apoyo", "sep-8"));
             paso.tooltip = NomosUI.Hora(Json.Str(a, "at")) + (Json.Num(a, "ms") > 0 ? $" · {Json.Num(a, "ms") / 1000:0.#} s" : "");

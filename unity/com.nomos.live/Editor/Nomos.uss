@@ -477,3 +477,7 @@
 .nomos .paso-historial .fila > .icono, .nomos .aviso-atencion > .fila > .icono { margin-top: 2px; }
 .nomos .linea-viva .boton { height: 20px; }
 .nomos .linea-viva .boton .icono { margin-top: 0; }
+
+/* deshacer un pedido entero: el aviso de la línea viva y los pasos deshechos del historial */
+.nomos .linea-viva > Label.aviso-deshacer { color: var(--attn); }
+.nomos .paso-historial.deshecho .fila > Label { color: var(--faint); }

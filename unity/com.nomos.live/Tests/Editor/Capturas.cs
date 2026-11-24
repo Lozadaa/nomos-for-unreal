@@ -30,7 +30,7 @@ namespace Nomos.Live.Tests
             int i = Array.IndexOf(args, "-capturas");
             carpeta = i >= 0 && i + 1 < args.Length ? args[i + 1] : Path.Combine(Path.GetTempPath(), "nomos-capturas");
             Directory.CreateDirectory(carpeta);
-            pasos = Array.IndexOf(args, "-vivo3") >= 0 ? GuionVivo3() : Array.IndexOf(args, "-vivo2") >= 0 ? GuionVivo2() : Array.IndexOf(args, "-conversacion") >= 0 ? GuionConversacion() : Guion();
+            pasos = Array.IndexOf(args, "-deshacer") >= 0 ? GuionDeshacer() : Array.IndexOf(args, "-vivo3") >= 0 ? GuionVivo3() : Array.IndexOf(args, "-vivo2") >= 0 ? GuionVivo2() : Array.IndexOf(args, "-conversacion") >= 0 ? GuionConversacion() : Guion();
             EditorApplication.update += Avanzar;
         }
 
@@ -528,6 +528,60 @@ namespace Nomos.Live.Tests
                 Capturar(eq, $"vivo3/equipo-{tam.x}x{tam.y}");
             }
             eq.Close();
+        }
+
+        // ---------------- deshacer: la línea viva con «N cambios» y «Deshacer», y un pedido deshecho ----------------
+        const string DeshacerHilo = @"[
+ {""id"":""m1"",""text"":""Pon un cubo rojo delante de la cámara"",""createdAt"":""{D9}"",""state"":""respondido"",""from"":null,""links"":[],""avisos"":[],
+  ""replies"":[{""text"":""Hecho: el cubo rojo está delante de la cámara."",""at"":""{D7}"",""bloques"":[]}],
+  ""actividad"":[{""at"":""{D8}"",""tipo"":""paso"",""id"":""p1"",""deshecho"":DESHECHO,""texto"":""Creo el cubo rojo"",""estado"":""hecho"",""ms"":2100,""cambios"":{""creados"":[""Cubo rojo""],""modificados"":[],""borrados"":[],""archivos"":{""creados"":[""Assets/Materiales/Rojo.mat""],""borrados"":[]}}},
+   {""at"":""{D7}"",""tipo"":""paso"",""id"":""p2"",""deshecho"":DESHECHO,""texto"":""Lo pongo delante de la cámara"",""estado"":""hecho"",""ms"":900,""cambios"":{""creados"":[],""modificados"":[""Cubo rojo""],""borrados"":[]}}]}]";
+
+        /// <summary>Mide con worldBound que icono, texto, «N cambios» y «Deshacer» comparten centro en la línea viva («ALINEACION …» en el log).</summary>
+        static IEnumerator GuionDeshacer()
+        {
+            var raiz = Path.Combine(Path.GetTempPath(), "nomos-capturas-raiz");
+            if (Directory.Exists(raiz)) Directory.Delete(raiz, true);
+            Directory.CreateDirectory(Path.Combine(raiz, "Tools", "Nomos"));
+            Directory.CreateDirectory(Path.Combine(raiz, ".nomos"));
+            falso = new ServicioFalso();
+            falso.Retrasos["/vivo/toques"] = 20000;
+            Normal();
+            Servir("/status", "{\"paused\":false,\"teEsperan\":{\"total\":0,\"decisiones\":0,\"aprobaciones\":0,\"preguntas\":0}}");
+            Servir("/vivo/agentes", Vivo2Agentes);
+            Servir("/tasks", "[]");
+            File.WriteAllText(Path.Combine(raiz, ".nomos", "service.json"), $"{{\"pid\":1,\"port\":{falso.Puerto},\"token\":\"t\",\"startedAt\":\"x\"}}");
+            NomosServicio.RaizPruebas = raiz;
+            EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            new GameObject("Cubo rojo");
+            NomosServicio.FijarParaCapturas(NomosEstado.Listo);
+            var w = NomosVentana.Abrir();
+            w.Mostrar(0);
+            foreach (var tam in Tamanos())
+            {
+                string t = $"{tam.x}x{tam.y}";
+                w.position = new Rect(80, 80, tam.x, tam.y);
+                Servir("/messages", DeshacerHilo.Replace("DESHECHO", "false"));
+                w.Refrescar(); yield return 1f; w.Refrescar(); yield return 1.5f;
+                var fila = w.conversacion.Raiz.Q(className: "linea-viva");
+                if (fila != null)
+                {
+                    var piezas = new (string, VisualElement)[] { ("icono", fila.Q(className: "icono")), ("texto", fila.Q<Label>()),
+                        ("cambios", fila.Query<Button>().ToList().FirstOrDefault(b => b.name != "deshacer")), ("deshacer", fila.Q<Button>("deshacer")) };
+                    var centros = piezas.Select(p => (p.Item1, y: p.Item2 == null ? float.NaN : p.Item2.worldBound.center.y)).ToList();
+                    float max = centros.Max(c => c.y), min = centros.Min(c => c.y);
+                    Debug.Log($"ALINEACION {t} " + string.Join(" ", centros.Select(c => $"{c.Item1}={c.y:0.##}")) + $" diferencia={max - min:0.##} " + (max - min <= 1f ? "OK" : "MAL"));
+                }
+                else Debug.Log($"ALINEACION {t} sin línea viva");
+                Capturar(w, $"deshacer/linea-viva-{t}");
+                Servir("/messages", DeshacerHilo.Replace("DESHECHO", "true"));
+                w.Refrescar(); yield return 1f; w.Refrescar(); yield return 1.5f;
+                var ver = w.conversacion.Raiz.Query<Button>().ToList().LastOrDefault(b => b.Q<Label>()?.text?.EndsWith("cambios") == true);
+                if (ver != null) { using (var e = NavigationSubmitEvent.GetPooled()) { e.target = ver; ver.SendEvent(e); } }
+                yield return 0.8f;
+                Capturar(w, $"deshacer/deshecho-{t}");
+            }
+            w.Close();
         }
 
         static IEnumerable<Vector2Int> Tamanos() => new[] { new Vector2Int(480, 720), new Vector2Int(960, 1080) };
