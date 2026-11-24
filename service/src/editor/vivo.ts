@@ -1,5 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { readServiceInfo } from '../service-info.ts';
+import { request } from '../client.ts';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { WarmResult } from './caliente.ts';
@@ -66,4 +68,35 @@ export function runEnMarcha(dataDir: string, tarea?: string): string {
       return (row?.id as string | undefined) ?? 'director';
     } finally { db.close(); }
   } catch { return 'director'; }
+}
+
+/**
+ * Un paso nunca termina en silencio (docs/vivo-protocolo.md, «Pasos y actividad»): registra `vivo.paso` al empezar y al
+ * acabar (`POST /vivo/paso`), no repite un script igual hecho hace menos de 10 min sin `--repetir` y termina siempre con
+ * una línea JSON. Sin servicio el paso se ejecuta igual, sin registro ni comprobación.
+ */
+export async function pasoRegistrado(dataDir: string, paso: {texto: string; script: string; tarea?: string; repetir?: boolean; limiteMs: number},
+  ejecutar: () => Promise<WarmResult & {cambios?: unknown}>): Promise<void> {
+  const info = readServiceInfo(dataDir), id = randomUUID(), hash = createHash('sha256').update(readFileSync(paso.script)).digest('hex');
+  const avisar = (body: object) => info ? request(info, '/vivo/paso', {id, hash, texto: paso.texto, ...(paso.tarea ? {tarea: paso.tarea} : {}), ...body}, 2000).catch(() => null) : Promise.resolve(null);
+  const fin = (linea: object) => console.log(JSON.stringify(linea));
+  const inicio = await avisar({estado: 'ahora', limiteMs: paso.limiteMs, ...(paso.repetir ? {repetir: true} : {})});
+  if (inicio?.repetido) {
+    const r = inicio.repetido as {hace_s: number; paso: string; cambios?: Record<string, string[]>};
+    const cambios = Object.entries(r.cambios ?? {}).filter(([, v]) => Array.isArray(v) && v.length).map(([k, v]) => `${k}: ${v.join(', ')}`).join('; ');
+    console.error(`Este paso ya se hizo hace ${r.hace_s} s («${r.paso}»)${cambios ? ` y cambió ${cambios}` : ''}. No lo repito: mira la escena; si de verdad hay que hacerlo otra vez, añade --repetir.`);
+    fin({ok: false, error: 'paso_repetido', ...r});
+    process.exitCode = 1;
+    return;
+  }
+  const t0 = Date.now();
+  let r: (WarmResult & {cambios?: unknown}) | null = null, error: string | null = null;
+  try { r = await ejecutar(); } catch (e) { error = e instanceof Error ? e.message : String(e); }
+  if (r?.salida) process.stdout.write(r.salida.endsWith('\n') ? r.salida : r.salida + '\n');
+  if (r && !r.ok) error = r.error ?? 'error';
+  else if (r?.error) console.error(r.error);
+  const ms = Date.now() - t0, cambios = r?.cambios && typeof r.cambios === 'object' ? {cambios: r.cambios} : {};
+  await avisar(error ? {estado: 'error', ms, error: error.slice(0, 500)} : {estado: 'hecho', ms, ...cambios});
+  if (error) { console.error(error); fin({ok: false, error, paso: paso.texto, ms}); process.exitCode = 1; }
+  else fin({ok: true, paso: paso.texto, ms, ...cambios});
 }

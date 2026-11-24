@@ -56,7 +56,8 @@ export async function taskWorker({db,req,res,url,dataDir}: Context): Promise<boo
         throw new Error('invalid_transition');
       db.prepare('update tasks set review_approved=0,spec=?,acceptance=?,area=?,scope=? where id=?')
         .run(spec.spec,JSON.stringify(spec.acceptance),spec.area,JSON.stringify(spec.scope),task.id);
-      moveTask(db,task.id,'preparada');
+      // una tarea directa la lleva el director: la spec no la pone en cola para un worker
+      if (!task.directa) moveTask(db,task.id,'preparada');
       // hito 29: título muy parecido al de una tarea abierta de un peer → Decisión (una vez; al final, para no caducarla)
       const twin=dataDir && teamConfig(dataDir) ? similarPeerTask(db,task.title) : null;
       const reason=twin ? `${twin.name} ya tiene “${twin.title}”: ¿duplicar o pedírsela?` : '';

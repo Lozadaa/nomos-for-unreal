@@ -31,12 +31,13 @@ Nadie espera escuchando: la IA terminó su turno al preguntar y vuelve a arranca
 | `tarea` | Tarjeta viva de una tarea; un clic lleva a ella | `taskId` |
 | `pregunta` | Una pregunta con opciones de botón de radio, o casillas si se puede elegir varias | `pregunta`, `opciones: [{id, etiqueta, detalle?, recomendada?}]` (2 a 6), `varias?`, `libre?` (añade un campo «Otra cosa») |
 | `opciones` | Respuestas rápidas en chips: pulsar una la envía como mensaje | `opciones: [{id, etiqueta}]` (2 a 5) |
-| `pasos` | Un plan o un avance, como lista con marcas | `titulo?`, `pasos: [{texto, estado: 'hecho' \| 'ahora' \| 'pendiente'}]` (2 a 8) |
+| `pasos` | Un plan o un avance, como lista con marcas | `titulo?`, `pasos: [{texto, estado: 'hecho' \| 'ahora' \| 'pendiente', id?, taskId?}]` (2 a 8). Un paso con `taskId` (la tarea tiene que existir) sale en `GET /messages` con `estado` al día: tarea `done` → `hecho`; en marcha (`implementando` a `cerrando`) → `ahora`; `pendiente`/`preparada` → el que puso la IA |
 | `objeto` | Algo de la escena o del nivel; un clic lo encuadra y lo selecciona | `ruta`, `etiqueta` |
 | `imagen` | Una captura o una imagen del proyecto, con pie; un clic la abre grande | `ruta` (dentro del proyecto) o `artifactId`, `pie?` |
 | `codigo` | Un trozo de código o un archivo; un clic lo abre en el editor de código | `texto?` y `lenguaje?`, o `ruta` y `linea?` |
 | `decision` | Una Decisión de Nomos, contestable ahí mismo | `decisionId` |
 | `aprobacion` | Algo listo para aprobar, con Aprobar y Pedir cambios | `approvalId` |
+| `prueba` | Algo jugable listo: la ventana dibuja «Probar ahora» y entra en Play (no pide nada al servicio) | `titulo`, `objetivo?` (qué probar), `rutaObjeto?` (lo que encuadra al entrar) |
 | `aviso` | Algo que la persona tiene que saber o hacer | `nivel: 'info' \| 'atencion' \| 'error'`, `texto`, `accion?: {etiqueta, orden}` con `orden` entre `iniciar`, `seguir`, `recargar`, `reintentar` |
 
 Ejemplo, tras «hazme un tetris»:
@@ -67,6 +68,7 @@ Va en `skills/nomos/references/componentes.md`, que el director lee:
 - Al tocar o nombrar algo de la escena, su bloque `objeto`.
 - Al proponer un plan de más de dos pasos, `pasos`; y al avanzar, la misma lista con las marcas al día.
 - Lo que solo puede resolver la persona (sin sesión, en pausa), `aviso` con su acción.
+- Al terminar algo jugable, `prueba`, en vez de escribir «dale a Play».
 
 ## Cómo se añade un componente
 
@@ -75,4 +77,4 @@ Va en `skills/nomos/references/componentes.md`, que el director lee:
 3. Una línea en «Cuándo usa la IA cada uno» y un ejemplo en `componentes.md`.
 4. Su captura en `docs/capturas/vivo/`.
 
-Candidatos para la versión 2, sin hacer: comparar dos variantes lado a lado, una perilla (deslizador de un valor del juego), una tabla corta, un botón «Probar ahora» que entra en Play.
+Candidatos para la versión 2, sin hacer: comparar dos variantes lado a lado, una perilla (deslizador de un valor del juego) y una tabla corta.

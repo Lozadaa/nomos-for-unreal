@@ -72,7 +72,7 @@ function serviceHandles(db: DatabaseSync, dataDir: string, e: EventRow): boolean
 export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new Date()): string {
   const config = readConfig(dataDir) as {jam?: {enabled?: boolean; days?: number; start?: string}};
   const title = (id: unknown) => cell((db.prepare('select title from tasks where id=?').get(String(id ?? ''))?.title as string) ?? id);
-  const tasks = db.prepare("select id,title,state,blocked_reason blocked,wait_reason wait from tasks where state!='done' order by updated_at desc").all();
+  const tasks = db.prepare("select id,title,state,blocked_reason blocked,wait_reason wait,directa from tasks where state!='done' order by updated_at desc").all();
   // último evento de cada tarea, entre los 5 000 más recientes (Block Kings tiene 100 000)
   const last = new Map(db.prepare(`select json_extract(payload,'$.taskId') t,type from events where seq>(select coalesce(max(seq),0)-5000 from events)
     and json_extract(payload,'$.taskId') is not null order by seq`).all().map(r => [r.t as string, r.type as string]));
@@ -97,7 +97,7 @@ export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new
   const values: Record<string, string> = {now: now.toISOString().slice(0, 16).replace('T', ' '), data: dataDir, equipo,
     nomos: `node "${join(nomosSkills, 'nomos', 'scripts', 'nomos.ts')}"`,
     hito: closing ? `${cell(closing.title)} (${short(closing.id)}, ${closing.state})${jam}` : `Sin tarea de cierre abierta${jam}`,
-    tareas: more(tasks.map(t => `- ${t.state} · ${cell(t.title)} (${short(t.id)}) · último: ${last.get(t.id as string) ?? '—'}${t.blocked || t.wait ? ` · ${cell(t.blocked ?? t.wait)}` : ''}`), 8, 'Ninguna abierta.').join('\n'),
+    tareas: more(tasks.map(t => `- ${t.state} · ${cell(t.title)} (${short(t.id)}) · ${t.directa ? 'la llevas tú (ciérrala con task hecha)' :`último: ${last.get(t.id as string) ?? '—'}`}${t.blocked || t.wait ? ` · ${cell(t.blocked ?? t.wait)}` : ''}`), 8, 'Ninguna abierta.').join('\n'),
     pendientes: more([...listDecisions(db, 'open').map(d => `- Decisión ${short(d.id)} · ${title(d.taskId)}: ${cell(d.reason)}`),
       ...approvals.map(a => `- Por aprobar: ${title(a.t)}`),
       // lo que solo puede hacer el usuario a mano (PBRGen en el navegador): docs/pedidos/ del juego, ya integrado
@@ -108,11 +108,17 @@ export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new
       `- ${e.seq} ${e.type} · ${cell(e.payload.text ?? (e.payload.taskId ? title(e.payload.taskId) : '') ?? '')}${e.payload.summary || e.payload.reason ? ` · ${cell(e.payload.summary ?? e.payload.reason)}` : ''}`))
       .join('\n') || 'Ninguno desde la última sesión.',
     acciones: actions.join('\n') || '1. Sin nada que decidir: termina.',
-    // Nomos en vivo: en Unity todavía no hay workers de worktree (worker.start responde solo_unreal y la tarea se queda parada)
+    // lo que ya se hizo en vivo, para no repetirlo: los 8 últimos pasos terminados (vivo.paso)
+    ya: (pasos => pasos.length ? ['## Lo que ya hay', '', ...pasos, '', ''].join('\n') : '')(db.prepare(`select payload,created_at at from events
+      where type='vivo.paso' and json_extract(payload,'$.estado') in ('hecho','error') order by seq desc limit 8`).all().map(r => {
+      const p = JSON.parse(r.payload as string), c = p.cambios ?? {};
+      const lista = ['creados', 'modificados', 'borrados'].flatMap(k => Array.isArray(c[k]) && c[k].length ? [`${k} ${c[k].slice(0, 3).join(', ')}`] : []);
+      return `- ${String(r.at).slice(11, 16)} ${p.estado === 'hecho' ? 'hecho' : 'falló'}: ${cell(p.texto)}${lista.length ? ` · ${cell(lista.join('; '))}` : ''}`;
+    })),
+    // Nomos en vivo: en Unity no hay workers de worktree; las tareas son directas (directa.ts) y las cierra el director
     motor: motorDe(dirname(resolve(dataDir))) === 'unity' ? [
-      'Este juego es de Unity. Aquí no hay workers: `nomos task create` deja la tarea parada para siempre, así que no crees tareas.',
-      'Lo que pidan lo haces tú, ahora, en el proyecto abierto de la persona: escribe los scripts de juego en `Assets/` y cambia la escena con `nomos unity paso` (lee `.claude/skills/nomos/references/vivo-unity.md`).',
-      'Trabaja en pasos chicos que se vean: tras cada uno, `nomos reply` con una frase de lo que ya se puede probar. Si no cabe en esta sesión, deja hecho lo que funcione y di qué falta.', ''].join('\n') : ''};
+      'Unity: no hay workers; las tareas las llevas tú y nacen en marcha. Haz el trabajo en `Assets/` y la escena con `nomos unity paso` (`references/vivo-unity.md`), en pasos chicos que se vean.',
+      'Lo que empiezas lo cierras con `nomos task hecha <id> --resumen "<qué quedó y qué no se probó>"` antes de contestar «listo», y la respuesta lleva el bloque `tarea`.', ''].join('\n') : ''};
   const template = readFileSync(join(nomosSkills, 'nomos', 'references', 'brief-director.md'), 'utf8');
   return template.replace(/\{\{(\w+)\}\}/g, (_, key) => values[key] ?? '').split('\n').slice(0, 60).join('\n');
 }

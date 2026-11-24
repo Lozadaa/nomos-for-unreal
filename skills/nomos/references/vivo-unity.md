@@ -39,6 +39,21 @@ public static class Paso
 - `Debug.Log` sale en la salida del comando. Una excepción da `ok: false` con la pila; un script que no compila da
   `ok: false` con los errores del compilador, y el script se borra para no dejar el proyecto roto.
 
+## Mira antes, no repitas
+
+- Antes de crear un script, un objeto o una tarea: `nomos existe <nombre>` (archivos, objetos de la escena, tareas y pasos de hoy).
+- Cada paso termina con una línea JSON: `{"ok":true,"paso":…,"ms":…,"cambios":{"creados":[…],"modificados":[…],"borrados":[…]}}`
+  o `{"ok":false,"error":…}`. Sin `ok`, no lo repitas a ciegas: lee el error o mira con `nomos existe`.
+- El mismo script hecho hace menos de 10 min se rechaza con `paso_repetido` y lo que cambió. Solo si de verdad hay que
+  hacerlo otra vez, `--repetir`.
+
+## Tareas: las llevas tú
+
+En Unity no hay workers: `nomos task create` crea la tarea ya en marcha y la llevas tú (si ya hay una parecida abierta,
+responde `tarea_parecida`: sigue en esa). Al terminar, antes de contestar «listo»:
+`nomos task hecha <id> --resumen "<qué quedó hecho y qué no se probó>"`, y la respuesta lleva el bloque `tarea`
+(y `prueba` si se puede jugar). Una tarea que dejes abierta sin nombrarla sale en el chat como «Nomos dejó … sin cerrar».
+
 ## Cada paso recompila
 
 Unity no tiene Python: cada paso es una compilación y una recarga de scripts, varios segundos. Junta en un solo paso los

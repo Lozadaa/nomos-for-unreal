@@ -25,7 +25,8 @@ export const listTasks = (db: DatabaseSync, filter: {
 } = {}) => filtered<Task>(db, 'tasks', filter);
 export function requireTask(db: DatabaseSync, id: string): Task { const t = getTask(db, id); if (!t)
     throw new Error('unknown_task'); return t; }
-export function moveTask(db: DatabaseSync, id: string, state: TaskState, reason?: string): Task {
+/** `messageId`: el mensaje del chat al que se enlaza el cambio (tareas directas, docs/vivo-protocolo.md). */
+export function moveTask(db: DatabaseSync, id: string, state: TaskState, reason?: string, messageId: string | null = null): Task {
     return transaction(db, () => {
         const task = requireTask(db, id);
         if (state === 'done' && task.state !== 'cerrando')
@@ -37,7 +38,7 @@ export function moveTask(db: DatabaseSync, id: string, state: TaskState, reason?
         if (state === 'integrando' && task.state === 'probando' && !checkGate(db, id).ok)
             throw new Error('invalid_transition');
         db.prepare('update tasks set state=?,updated_at=? where id=?').run(state, new Date().toISOString(), id);
-        appendEvent(db, 'task.moved', null, { taskId: id, from: task.state, state, reason: reason ?? null });
+        appendEvent(db, 'task.moved', messageId, { taskId: id, from: task.state, state, reason: reason ?? null });
         return requireTask(db, id);
     });
 }

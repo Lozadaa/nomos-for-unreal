@@ -17,7 +17,7 @@ import { dbFile } from '../legacy.ts';
 import { enCache, plantillasRecetas, recordar, validarReceta } from './recetas.ts';
 import { carpetasCrash, ultimoCrash } from './crash.ts';
 import { mcpConnect, type Mcp } from './mcp.ts';
-import { runEnMarcha, runVivo } from './vivo.ts';
+import { pasoRegistrado, runEnMarcha, runVivo } from './vivo.ts';
 import { motorDe } from '../motor.ts';
 
 /**
@@ -297,7 +297,7 @@ export async function ueCli(argv: string[]): Promise<boolean> {
   const {values, positionals} = parseArgs({args: argv, allowPositionals: true, options: {data: {type: 'string'},
     env: {type: 'string', multiple: true}, proyecto: {type: 'string'}, timeout: {type: 'string'}, tarea: {type: 'string'},
     espera: {type: 'string'}, mapa: {type: 'string'}, vivo: {type: 'boolean'}, texto: {type: 'string'},
-    validar: {type: 'boolean'}, forzar: {type: 'boolean'}}});
+    validar: {type: 'boolean'}, forzar: {type: 'boolean'}, repetir: {type: 'boolean'}}});
   const [, action, file, ...extra] = positionals;
   if (!['py', 'test', 'receta', 'recetas', 'parar', 'estado', 'crash', 'compilar', 'captura'].includes(action) || extra.length
     || ['py', 'test', 'receta', 'captura'].includes(action) !== !!file)
@@ -317,11 +317,10 @@ export async function ueCli(argv: string[]): Promise<boolean> {
   const uproject = resolve(values.proyecto ?? findUproject(process.cwd()));
   if (values.vivo) {
     // en el editor de la persona: sin turno, sin abrir ni cerrar nada; cerrado → `editor_cerrado` y el director termina
-    const r = await runVivo(uproject, resolve(file), {runId: runEnMarcha(resolve(values.data ?? '.nomos'), values.tarea), texto: values.texto!.trim()},
-      values.timeout ? {timeoutMs: Number(values.timeout) * 1000} : {});
-    if (r.salida) process.stdout.write(r.salida.endsWith('\n') ? r.salida : r.salida + '\n');
-    if (r.error) console.error(r.error);
-    if (!r.ok) process.exitCode = 1;
+    // un paso nunca termina en silencio ni se repite a ciegas (pasoRegistrado)
+    const dataDir = resolve(values.data ?? '.nomos'), limiteMs = values.timeout ? Number(values.timeout) * 1000 : 10 * 60_000;
+    await pasoRegistrado(dataDir, {texto: values.texto!.trim(), script: resolve(file), tarea: values.tarea, repetir: values.repetir, limiteMs},
+      () => runVivo(uproject, resolve(file), {runId: runEnMarcha(dataDir, values.tarea), texto: values.texto!.trim()}, {timeoutMs: limiteMs}));
     return true;
   }
   if (action === 'crash') { console.log(JSON.stringify(ultimoCrash(carpetasCrash(dirname(uproject)), dirname(uproject)), null, 2)); return true; }

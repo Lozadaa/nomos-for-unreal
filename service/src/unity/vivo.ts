@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { WarmResult } from '../editor/caliente.ts';
-import { encolar, latidoVivo, runEnMarcha } from '../editor/vivo.ts';
+import { encolar, latidoVivo, pasoRegistrado, runEnMarcha } from '../editor/vivo.ts';
 import { motorDe } from '../motor.ts';
 import { MAX_TEXTO } from '../vivo/toques.ts';
 
@@ -40,17 +40,16 @@ export async function unityCli(argv: string[]): Promise<boolean> {
   const conValor = ['--data', '--texto', '--proyecto', '--timeout', '--tarea'];
   if (argv.find((arg, i) => !arg.startsWith('--') && !conValor.includes(argv[i - 1] ?? '')) !== 'unity') return false;
   const {values, positionals} = parseArgs({args: argv, allowPositionals: true, options: {data: {type: 'string'}, texto: {type: 'string'},
-    proyecto: {type: 'string'}, timeout: {type: 'string'}, tarea: {type: 'string'}}});
+    proyecto: {type: 'string'}, timeout: {type: 'string'}, tarea: {type: 'string'}, repetir: {type: 'boolean'}}});
   const [, action, file, ...extra] = positionals;
   if (action !== 'paso' || !file || extra.length || !values.texto?.trim())
     throw new Error('Uso: nomos unity paso ARCHIVO.cs --texto "<qué hace, 120 caracteres como mucho>" [--proyecto CARPETA] [--timeout S]'
       + ' (--texto es obligatorio: la persona lo lee en el cursor)');
   const proyecto = resolve(values.proyecto ?? process.cwd());
   if (motorDe(proyecto) !== 'unity') throw new Error(`${proyecto} no es un proyecto de Unity (falta ProjectSettings/ProjectVersion.txt); usa --proyecto`);
-  const r = await pasoUnity(proyecto, resolve(file), {runId: runEnMarcha(resolve(values.data ?? '.nomos'), values.tarea), texto: values.texto.trim()},
-    values.timeout ? {timeoutMs: Number(values.timeout) * 1000} : {});
-  if (r.salida) process.stdout.write(r.salida.endsWith('\n') ? r.salida : r.salida + '\n');
-  if (r.error) console.error(r.error);
-  if (!r.ok) process.exitCode = 1;
+  // un paso nunca termina en silencio ni se repite a ciegas (pasoRegistrado)
+  const dataDir = resolve(values.data ?? '.nomos'), texto = values.texto.trim(), limiteMs = values.timeout ? Number(values.timeout) * 1000 : 10 * 60_000;
+  await pasoRegistrado(dataDir, {texto, script: resolve(file), tarea: values.tarea, repetir: values.repetir, limiteMs},
+    () => pasoUnity(proyecto, resolve(file), {runId: runEnMarcha(dataDir, values.tarea), texto}, {timeoutMs: limiteMs}));
   return true;
 }

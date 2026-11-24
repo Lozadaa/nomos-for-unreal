@@ -41,10 +41,12 @@ import { guardianPid } from './guardian.ts';
 import { repararAlArrancar } from './recovery.ts';
 import { writeAtomic } from './atomic.ts';
 import { pendingCount } from './approvals.ts';
+import { teEsperan } from './ahora.ts';
 import { listPeers, syncTeam } from './team.ts';
 import { syncGithub } from './github-sync.ts';
 import { listarPedidos } from './pedidos.ts';
 import { soltarEsperas } from './vivo/toques.ts';
+import { pasarADirectas } from './directa.ts';
 export { readServiceInfo, isAlive } from "./service-info.ts";
 
 /** Hito 17: «cupo lleno: J1.10 corrigiendo» si un worker terminado sigue ocupando hueco; config ilegible = sin nota. */
@@ -119,7 +121,7 @@ export function createServer(db: DatabaseSync, token: string, webDir: string, da
         res.writeHead(200, { "Content-Type": /\.jpe?g$/i.test(file) ? "image/jpeg" : "image/png", "Cache-Control": "no-store" });
         return res.end(await readFile(file));
       }
-      if (method === "GET" && path === "/status") return json(res, 200, { ...status(db), project: projectInfo(dataDir), workers: workerProcesses(db), holds: activeHolds(db), capacity: capacity(db, dataDir), unreal: machineWaits(db), approvals: pendingCount(db), pedidos: dataDir ? listarPedidos(dirname(resolve(dataDir))).filter(p => p.estado === 'pendiente') : [], team: listPeers(db).map(p => ({ name: p.name, frente: p.frente, present: p.present, tasks: p.tasks.length, leases: p.leases.map(l => l.path), build: p.build?.commit ?? null })), disk: diskOf(dataDir), disco: disco(dataDir), guardian: dataDir ? guardianPid(dataDir) !== null : null, tokens: tokensByRole(db),
+      if (method === "GET" && path === "/status") return json(res, 200, { ...status(db), project: projectInfo(dataDir), workers: workerProcesses(db), holds: activeHolds(db), capacity: capacity(db, dataDir), unreal: machineWaits(db), approvals: pendingCount(db), teEsperan: (({tareas, ...n}) => n)(teEsperan(db)), pedidos: dataDir ? listarPedidos(dirname(resolve(dataDir))).filter(p => p.estado === 'pendiente') : [], team: listPeers(db).map(p => ({ name: p.name, frente: p.frente, present: p.present, tasks: p.tasks.length, leases: p.leases.map(l => l.path), build: p.build?.commit ?? null })), disk: diskOf(dataDir), disco: disco(dataDir), guardian: dataDir ? guardianPid(dataDir) !== null : null, tokens: tokensByRole(db),
         modo: (() => { let c = {}; try { c = readConfig(dataDir); } catch { /* config ilegible: valores por defecto */ } return {rapido: rapido(c), director: directorConfig(c).mode}; })(),
         // jam 2026-11-10: workers vivos sin señal de vida pasado el aviso
         silent: db.prepare("select id, task_id, json_extract(metadata,'$.silentMinutes') m from runs where state='running' and json_extract(metadata,'$.silentMinutes')>0").all()
@@ -228,6 +230,8 @@ export async function start(opts: { dataDir: string; port?: number; webDir?: str
     {...opts.runner,context:{dataDir:opts.dataDir,...opts.runner?.context}});
   // siempre levantado: startRunner ya pasó recoverCommands; ahora lo que dejó la caída (runs, bloqueos, reservas)
   try { repararAlArrancar(db); } catch (error) { writeLog(opts.dataDir, {event: 'repair.error', reason: error instanceof Error ? error.message : String(error)}); }
+  // sin workers posibles (Unity): lo que esperaba un worker pasa a tarea directa del director (no se cierra sola)
+  try { pasarADirectas(db, opts.dataDir); } catch (error) { writeLog(opts.dataDir, {event: 'directas.error', reason: error instanceof Error ? error.message : String(error)}); }
   // hito 23: un juego sin grafo lo crea en segundo plano (comando graph.update)
   if(!opts.runner?.handlers && !existsSync(join(dirname(opts.dataDir),"graphify-out"))) try { queueGraph(db,opts.dataDir); } catch { /* sin grafo el servicio sigue */ }
   // chat en vivo: leído y sin respuesta en 3 min → director.typing_timeout (el panel dice «sigue trabajando»)

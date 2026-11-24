@@ -35,6 +35,7 @@ const ejemplos = (ids: {taskId: string; decisionId: string; approvalId: string})
   decision: {decisionId: ids.decisionId},
   aprobacion: {approvalId: ids.approvalId},
   aviso: {nivel: 'atencion', texto: 'Nomos está en pausa', accion: {etiqueta: 'Seguir', orden: 'seguir'}},
+  prueba: {titulo: 'Probar el tetris', objetivo: 'Haz una línea', rutaObjeto: '/Tetris3D'},
 });
 
 function datos(db: any) {

@@ -5,6 +5,7 @@ import { insert, read, transaction, type Input } from './rows.ts';
 import { requireTask } from './tasks.ts';
 import { release } from '../leases.ts';
 import { queueTokens } from '../transcript.ts';
+import { avisarSinCerrar } from '../directa.ts';
 export function startRun(db: DatabaseSync, input: Input<Run> & Pick<Run, 'taskId' | 'role' | 'provider'>): Run {
     return transaction(db, () => {
         // hito 27: la run de un director por evento no tiene tarea
@@ -26,6 +27,8 @@ export function finishRun(db: DatabaseSync, id: string, state: Exclude<Run['stat
         release(db,id);
         queueTokens(db, run, now);
         appendEvent(db, 'run.finished', null, { taskId: run.taskId, runId: id, provider: run.provider, state, summary });
+        // tareas directas que esta run del director dejó abiertas sin nombrarlas: aviso en el chat (sin relanzarlo)
+        if (run.role === 'director') avisarSinCerrar(db, run.startedAt);
         return read<Run>(db, 'runs', id)!;
     });
 }

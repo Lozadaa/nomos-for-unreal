@@ -135,8 +135,10 @@ export function migrateTableros(db: DatabaseSync): void {
 
 /** Panel de product owner: minutos previstos al crear la tarea (nula = sin previsión). Va con la prioridad: los dos planifican. */
 export function migratePlannedMinutes(db: DatabaseSync): void {
-  if (!db.prepare('pragma table_info(tasks)').all().some(row => row.name === 'planned_minutes'))
-    db.exec('alter table tasks add column planned_minutes integer');
+  const columns = db.prepare('pragma table_info(tasks)').all();
+  if (!columns.some(row => row.name === 'planned_minutes')) db.exec('alter table tasks add column planned_minutes integer');
+  // tareas directas: las lleva el propio director (Unity no tiene workers); ver directa.ts
+  if (!columns.some(row => row.name === 'directa')) db.exec('alter table tasks add column directa integer not null default 0');
 }
 
 /** Hito 21: espera deliberada del director sobre una tarea (JSON, ver hold.ts). */

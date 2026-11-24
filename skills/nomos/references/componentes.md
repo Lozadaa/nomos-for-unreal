@@ -12,7 +12,8 @@ lista de bloques. El servicio rechaza lo que no existe y dice por qué: corríge
   Para un sí o no rápido, `opciones`.
 - Al crear o nombrar una tarea, `tarea`, no su título entre comillas.
 - Al tocar o nombrar algo de la escena, `objeto`.
-- Un plan de más de dos pasos, `pasos`; al avanzar, la misma lista con las marcas al día.
+- Un plan de más de dos pasos, `pasos`. Un paso con `taskId` se marca solo con el estado de su tarea: no vuelvas para marcarlo.
+- Al terminar algo jugable, `prueba` (botón «Probar ahora», entra en Play), no «dale a Play».
 - Lo que solo puede resolver la persona (sin sesión, en pausa), `aviso` con su acción.
 - Cuando la persona contesta un bloque, te llega como un mensaje suyo con «responde a «pregunta»: lo elegido».
   Terminas tu turno al preguntar; nadie se queda esperando.
@@ -28,13 +29,14 @@ lista de bloques. El servicio rechaza lo que no existe y dice por qué: corríge
     {"id": "cenital", "etiqueta": "Desde arriba"}], "varias": false, "libre": false},
   {"tipo": "opciones", "id": "b4", "opciones": [{"id": "si", "etiqueta": "Sí, sigue"}, {"id": "no", "etiqueta": "Para"}]},
   {"tipo": "pasos", "id": "b5", "titulo": "Lo que voy a hacer", "pasos": [
-    {"texto": "Tablero y piezas", "estado": "hecho"}, {"texto": "Caída y giro", "estado": "ahora"}, {"texto": "Puntos", "estado": "pendiente"}]},
+    {"texto": "Tablero y piezas", "estado": "hecho"}, {"texto": "Caída y giro", "estado": "ahora", "taskId": "<id>"}, {"texto": "Puntos", "estado": "pendiente"}]},
   {"tipo": "objeto", "id": "b6", "ruta": "/Main Camera", "etiqueta": "Main Camera"},
   {"tipo": "imagen", "id": "b7", "ruta": "docs/capturas/tetris.png", "pie": "Así queda"},
   {"tipo": "codigo", "id": "b8", "ruta": "Assets/Scripts/Tetris.cs", "linea": 42},
   {"tipo": "decision", "id": "b9", "decisionId": "<id de la Decisión>"},
   {"tipo": "aprobacion", "id": "b10", "approvalId": "<id de la aprobación>"},
-  {"tipo": "aviso", "id": "b11", "nivel": "atencion", "texto": "Nomos está en pausa", "accion": {"etiqueta": "Seguir", "orden": "seguir"}}
+  {"tipo": "aviso", "id": "b11", "nivel": "atencion", "texto": "Nomos está en pausa", "accion": {"etiqueta": "Seguir", "orden": "seguir"}},
+  {"tipo": "prueba", "id": "b12", "titulo": "Prueba el tetris", "objetivo": "Haz una línea", "rutaObjeto": "/Tetris3D"}
 ]
 ```
 

@@ -20,9 +20,10 @@ const porOrden: [RegExp, string][] = [
  * La espera manda (es lo que la tiene parada); después la orden en curso; el worker cuenta mientras implementa,
  * aunque su sondeo esté entre dos pasadas.
  */
-export function ahora(t: {state: string; waitReason?: string | null}, ultimaOrden?: {type: string; state: string}): string {
+export function ahora(t: {state: string; waitReason?: string | null; directa?: number}, ultimaOrden?: {type: string; state: string}): string {
   const espera = t.waitReason?.trim();
   if (espera) return espera;
+  if (t.directa && t.state === 'implementando') return 'La lleva Nomos';
   if (ultimaOrden) {
     if (/^worker\.(start|poll)$/.test(ultimaOrden.type) && t.state === 'implementando') return 'Implementando';
     const viva = ultimaOrden.state === 'pending' || ultimaOrden.state === 'running';
@@ -74,4 +75,23 @@ export function conAhora<T extends {id: string; state: string; updatedAt?: strin
   inicios: Map<string, string>, cerradas: Map<string, string> = new Map()) {
   return {...task, startedAt: inicios.get(task.id) ?? null, ahora: ahora(task, ordenes.get(task.id)),
     closedAt: task.state === 'done' ? cerradas.get(task.id) ?? task.updatedAt ?? null : null, motivo: motivo(task.blockedReason)};
+}
+
+/**
+ * «Te esperan», contado en un solo sitio: Decisiones abiertas, aprobaciones pendientes y preguntas (bloque `pregunta`) de la
+ * última respuesta de cada mensaje sin contestar. `tareas`: las que esperan a la persona (`teEspera` en GET /tasks).
+ */
+export function teEsperan(db: DatabaseSync): {total: number; decisiones: number; aprobaciones: number; preguntas: number; tareas: Set<string>} {
+  const decisiones = db.prepare("select task_id t from decisions where state='open'").all();
+  const aprobaciones = db.prepare("select task_id t from approvals where state='pending'").all();
+  const ultimas = new Map(db.prepare(`select message_id m, payload from events where type in ('message.replied','reply.published')
+    and message_id is not null order by seq`).all().map(r => [r.m as string, r.payload as string]));
+  let preguntas = 0;
+  for (const [m, payload] of ultimas) {
+    const bloques = (JSON.parse(payload).bloques ?? []) as {tipo: string; id: string}[];
+    for (const b of bloques.filter(b => b.tipo === 'pregunta'))
+      if (!db.prepare("select 1 from events where message_id=? and type='message.block_answered' and json_extract(payload,'$.bloqueId')=?").get(m, b.id)) preguntas++;
+  }
+  return {total: decisiones.length + aprobaciones.length + preguntas, decisiones: decisiones.length, aprobaciones: aprobaciones.length, preguntas,
+    tareas: new Set([...decisiones, ...aprobaciones].map(r => r.t as string).filter(Boolean))};
 }

@@ -11,7 +11,8 @@ import { taskFailures } from '../failure-kind.ts';
 import { linkedMessage } from '../chat.ts';
 import { holdTask, withHold } from '../hold.ts';
 import { identity, teamConfig, usuarioGithub } from '../team.ts';
-import { cierres, comienzos, conAhora, ultimasOrdenes } from '../ahora.ts';
+import { cierres, comienzos, conAhora, teEsperan, ultimasOrdenes } from '../ahora.ts';
+import { marcarHecha, sinWorkers } from '../directa.ts';
 
 export async function tasks({db, req, res, url, dataDir}: Context): Promise<boolean> {
   const checks = /^\/tasks\/([^/]+)\/checks$/.exec(url.pathname);
@@ -47,6 +48,14 @@ export async function tasks({db, req, res, url, dataDir}: Context): Promise<bool
     json(res, 200, withHold(db, holdTask(db, id(held[1]), data.reason as string, data.until as number | string | undefined)));
     return true;
   }
+  // tareas directas: `nomos task hecha` y «Marcar como hecha» de la ventana (docs/vivo-protocolo.md)
+  const hecha = /^\/tasks\/([^/]+)\/hecha$/.exec(url.pathname);
+  if (req.method === 'POST' && hecha) {
+    const data = await body(req);
+    if (data.resumen !== undefined && typeof data.resumen !== 'string') throw new Error('invalid_resumen');
+    json(res, 200, marcarHecha(db, dataDir, id(hecha[1]), (data.resumen as string | undefined) ?? null, data.por === 'persona' ? 'persona' : 'director'));
+    return true;
+  }
   const priority = /^\/tasks\/([^/]+)\/priority$/.exec(url.pathname);
   if (req.method === 'POST' && priority) {
     const task = requireTask(db, id(priority[1])), data = await body(req);
@@ -60,14 +69,14 @@ export async function tasks({db, req, res, url, dataDir}: Context): Promise<bool
   if (req.method === 'GET') {
     // hito 7: el estado de fallo (conexión, ejecución, cancelación, capacidad) viaja con la tarea
     // panel de product owner: cuándo empezó su implementación y qué hace ahora, en una frase
-    const failures = taskFailures(db), ordenes = ultimasOrdenes(db), inicios = comienzos(db), cerradas = cierres(db);
+    const failures = taskFailures(db), ordenes = ultimasOrdenes(db), inicios = comienzos(db), cerradas = cierres(db), esperan = teEsperan(db).tareas;
     // la foto de quien la lleva: yo, o el dueño de un issue ajeno (`owner = github:<usuario>`)
     const team = dataDir ? teamConfig(dataDir) : null, mio = team ? usuarioGithub(team, team.name, team.github) : null;
     const ownerGithub = (t: {owner?: string | null}) => t.owner?.startsWith('github:') ? t.owner.slice(7) : mio;
     json(res, 200, listTasks(db, {
       area: choice(url.searchParams.get('area'), areas),
       state: choice(url.searchParams.get('state'), states)
-    }).map(task => conAhora(withHold(db, failures.has(task.id) ? {...task, failure: failures.get(task.id)} : task), ordenes, inicios, cerradas)).map(t => ({...t, ownerGithub: ownerGithub(t)})));
+    }).map(task => conAhora(withHold(db, failures.has(task.id) ? {...task, failure: failures.get(task.id)} : task), ordenes, inicios, cerradas)).map(t => ({...t, ownerGithub: ownerGithub(t), teEspera: esperan.has(t.id)})));
     return true;
   }
   if (req.method !== 'POST') return false;
@@ -84,7 +93,10 @@ export async function tasks({db, req, res, url, dataDir}: Context): Promise<bool
   if (data.plannedMinutes !== undefined && !(Number.isSafeInteger(data.plannedMinutes) && (data.plannedMinutes as number) > 0)) throw new Error('invalid_planned_minutes');
   // hito 29: en equipo la tarea lleva su dueño (el título parecido a uno de un peer se pregunta al prepararla, en /spec)
   const team = dataDir ? teamConfig(dataDir) : null;
+  // sin workers posibles (Unity) o `--directa`: la lleva el director y nace en marcha; el planificador no la ve
+  const directa = data.directa === true || sinWorkers(dataDir);
   const task = createTask(db, {
+    ...(directa ? {directa: 1 as const, state: 'implementando' as const} : {}),
     title: data.title, spec: data.spec, area: area!, acceptance: data.acceptance,
     assigneeRole: data.assigneeRole as string | undefined ?? null,
     assigneeProvider: data.assigneeProvider as string | undefined ?? null,

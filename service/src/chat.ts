@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { appendEvent, createMessage, getMessage } from './store.ts';
-import { respuestaDeBloque, type Bloque } from './vivo/bloques.ts';
+import { pasosAlDia, respuestaDeBloque, type Bloque } from './vivo/bloques.ts';
+import { actividad, type Actividad } from './vivo/pasos.ts';
 
 /** Chat en vivo (hito 10): el usuario ve en qué punto está su mensaje y lo que el director creó por él. */
 export const typingTimeoutMs = 3 * 60_000;
@@ -16,7 +17,8 @@ export type ChatMessage = {id: string; text: string; createdAt: string; state: M
   /** entregado hace más de 90 s sin acuse: «Nomos está arrancando, tarda más de lo normal» */ demora: boolean;
   /** el servicio dejó de intentarlo: el motivo en llano, qué hacer (también está en `avisos`) */ fallo: string | null;
   /** avisos del servicio en la conversación (pausa, fallo); no son respuestas y no cambian `state` */ avisos: {tipo: string; text: string; at: string}[];
-  /** reacción de Nomos al mensaje (un emoji) o null */ reaccion: string | null};
+  /** reacción de Nomos al mensaje (un emoji) o null */ reaccion: string | null;
+  /** lo que Nomos hizo por este mensaje, sin IA: pasos en vivo y cambios de sus tareas (docs/vivo-protocolo.md) */ actividad: Actividad[]};
 
 const linkTypes: Record<string, MessageLink['kind']> = {'task.created': 'task', 'decision.opened': 'decision', 'worker.message_sent': 'correction'};
 const replyTypes = ['message.replied', 'reply.published'];
@@ -95,7 +97,7 @@ export function listMessages(db: DatabaseSync, limit = 200): ChatMessage[] {
     const contestados = new Map(events.filter(e => e.type === 'message.block_answered').map(e => { const p = JSON.parse(e.payload as string);
       return [String(p.bloqueId), {elegidas: p.elegidas as string[], texto: String(p.texto ?? ''), at: e.created_at as string}] as const; }));
     const replies = events.filter(e => replyTypes.includes(e.type as string)).map(e => { const p = JSON.parse(e.payload as string);
-      const bloques = Array.isArray(p.bloques) ? (p.bloques as Bloque[]).map(b => contestados.has(b.id) ? {...b, respuesta: contestados.get(b.id)} : b) : [];
+      const bloques = Array.isArray(p.bloques) ? (p.bloques as Bloque[]).map(b => pasosAlDia(db, contestados.has(b.id) ? {...b, respuesta: contestados.get(b.id)} : b)) : [];
       return {text: String(p.text ?? ''), at: e.created_at as string, bloques}; });
     const links = events.filter(e => linkTypes[e.type as string]).map(e => {
       const payload = JSON.parse(e.payload as string) as {taskId: string; decisionId?: string};
@@ -120,6 +122,7 @@ export function listMessages(db: DatabaseSync, limit = 200): ChatMessage[] {
     const demora = entregado && !!vivo && ahora - Math.max(Date.parse(vivo.s as string), Date.parse(row.created_at as string)) > 90_000;
     return {id, text: peer ? peer[2] : limpio, contexto: motor ? motor[1] : null, from: peer ? peer[1] : null, createdAt: row.created_at as string, state, readAt: row.acked_at as string | null, typingAt,
       repliedAt: lastReply, timedOut: !!row.timed_out_at, replies, links, entregado, demora, fallo, avisos,
-      reaccion: reaccion ? String(JSON.parse(reaccion.payload as string).emoji ?? '') || null : null};
+      reaccion: reaccion ? String(JSON.parse(reaccion.payload as string).emoji ?? '') || null : null,
+      actividad: actividad(db, events, links.filter(l => l.kind === 'task').map(l => l.taskId), ahora)};
   });
 }

@@ -32,7 +32,7 @@ export const approvedQuietMs = 30 * 60_000;
  */
 export function stalledTasks(db: DatabaseSync, now = Date.now(), quietMs = 10 * 60_000): Stall[] {
   const rows = db.prepare(`select t.id,t.title,t.state,t.hold,t.review_approved,max(t.updated_at,coalesce((select max(coalesce(finished_at,updated_at)) from runs where task_id=t.id),'')) at
-    from tasks t where t.state in (${active.map(() => '?').join(',')}) and t.decision_id is null and t.blocked_reason is null and t.wait_reason is null
+    from tasks t where t.state in (${active.map(() => '?').join(',')}) and t.directa=0 and t.decision_id is null and t.blocked_reason is null and t.wait_reason is null
     and not exists (select 1 from runs where task_id=t.id and state='running')
     and not exists (select 1 from commands c where c.state in ('pending','running') and (json_extract(c.payload,'$.taskId')=t.id
       or json_extract(c.payload,'$.runId') in (select id from runs where task_id=t.id)))`).all(...active);

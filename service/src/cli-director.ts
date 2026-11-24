@@ -7,6 +7,8 @@ import { areas } from './routes/context.ts';
 import { buildSummary } from './build-info.ts';
 import { findUproject, pedirTurno, stopWarm } from './editor/caliente.ts';
 import { operacionCli, preguntarOperacion } from './operacion.ts';
+import { parecida } from './directa.ts';
+import { existeCli } from './existe.ts';
 
 const groups=['task','worker','run','decision','approval'];
 function commandIndex(argv: string[]): number {
@@ -82,6 +84,8 @@ export async function directorCli(argv: string[]): Promise<boolean> {
   }
   // máquina y reglas: las reglas de operación en frases, o cambiarlas
   if (group==='operacion') return operacionCli(argv);
+  // mirar antes de crear: archivos, objetos de la escena, tareas y pasos con ese nombre
+  if (group==='existe') return existeCli(argv);
   if (group==='rapido') {
     // modo rápido: lo lee el servicio en cada decisión (sin reiniciar); el director por evento, sin nadie que esperar
     const {values,positionals}=parseArgs({args:argv,allowPositionals:true,options:{data:{type:'string'}}});
@@ -119,12 +123,12 @@ export async function directorCli(argv: string[]): Promise<boolean> {
     await pedirTurno(info,positionals[2]);console.log(JSON.stringify({granted:true}));return true;
   }
   const flags: Record<string,string[]>={
-    'task.create':['title','area','spec-file','leases','depends','role','provider','message','priority','minutes'],'task.priority':[],'task.spec':['spec-file'],'task.show':[],'task.review':[],'task.check':['run','acepta-nueva-base'],
+    'task.create':['title','area','spec-file','leases','depends','role','provider','message','priority','minutes','directa','aunque-exista'],'task.hecha':['resumen','message'],'task.priority':[],'task.spec':['spec-file'],'task.show':[],'task.review':[],'task.check':['run','acepta-nueva-base'],
     'task.integrate':[],'task.integrar-a-mano':[],'task.hold':['motivo','hasta'],'task.finalize':[],'task.reconcile':[],'task.continue':['file','text'],
     'worker.start':['provider','role','skills','attempt'],'worker.send':['file','text','idempotency-key','message'],'worker.stop':[],
     'run.diff':[],'run.output':['since'],'decision.open':['file','message'],'decision.list':['state'],'decision.resolve':['option','by']};
   const allowed=flags[group+'.'+action];if (!allowed) throw new Error('Uso: subcomando desconocido');
-  const options=Object.fromEntries(['data',...allowed].map(key=>[key,{type:key==='acepta-nueva-base' ? 'boolean' as const : 'string' as const}]));
+  const options=Object.fromEntries(['data',...allowed].map(key=>[key,{type:['acepta-nueva-base','directa','aunque-exista'].includes(key) ? 'boolean' as const : 'string' as const}]));
   // `task priority TAREA -1`: un entero negativo es un valor, no una opción
   const args=group+'.'+action==='task.priority' ? argv.map(a=>/^-\d+$/.test(a) ? 'n'+a : a) : argv;
   const {values,positionals}=parseArgs({args,allowPositionals:true,options});
@@ -152,6 +156,8 @@ export async function directorCli(argv: string[]): Promise<boolean> {
     else if(action==='hold') result=await call('/tasks/'+id+'/hold',{reason:required(values.motivo,'--motivo'),
       ...(values.hasta===undefined ? {} : {until:/^\d+$/.test(values.hasta) ? integer(values.hasta) : values.hasta})});
     else if(action==='integrate' || action==='finalize' || action==='reconcile' || action==='integrar-a-mano') result=await call('/tasks/'+id+'/'+action,{});
+    // tarea directa (la lleva el director): se cierra sin revisión ni integración, con lo que quedó y lo que no se probó
+    else if(action==='hecha') result=await call('/tasks/'+id+'/hecha',{resumen:required(values.resumen,'--resumen'),por:'director'});
     else if(action==='continue') {
       if ((values.file===undefined)===(values.text===undefined)) throw new Error('Uso: elige --file o --text');
       result=await call('/tasks/'+id+'/continue',{text:required(values.file===undefined ? values.text : readFileSync(values.file,'utf8'),'texto')});
@@ -167,13 +173,21 @@ export async function directorCli(argv: string[]): Promise<boolean> {
         if (!(areas as readonly string[]).includes(area)) throw new Error(`Uso: área inválida «${area}»; válidas: ${areas.join(', ')}`);
         const list=(value?:string)=>value===undefined ? undefined : value.split(',').map(s=>s.trim()).filter(Boolean);
         for(const dep of list(values.depends) ?? []) await call('/tasks/'+encodeURIComponent(dep));
+        // mirar antes de crear: una abierta con título parecido no se duplica (salvo --aunque-exista); una hecha, se avisa
+        const igual=values['aunque-exista'] ? undefined : parecida(title,await call('/tasks') as {id:string;title:string;state:string}[]);
+        if (igual && igual.state!=='done') {
+          console.error(`Ya hay una tarea parecida: «${igual.title}» (${igual.id.slice(0,8)}, ${igual.state}). Sigue en esa o, si de verdad es otra, añade --aunque-exista.`);
+          console.log(JSON.stringify({ok:false,error:'tarea_parecida',tarea:{id:igual.id,title:igual.title,state:igual.state}}));
+          process.exitCode=1;return true;
+        }
+        const aviso=igual ? {aviso:`Ya hubo una tarea parecida terminada: «${igual.title}» (${igual.id.slice(0,8)})`} : {};
         const task=await call('/tasks',{title,area,...(parsed ?? {spec:'',acceptance:[]}),leases:list(values.leases),
           ...(values.priority===undefined ? {} : {priority:priorityValue(values.priority)}),
           // panel de product owner: cuánto está previsto que dure (minutos enteros, mayor que cero)
           ...(values.minutes===undefined ? {} : {plannedMinutes:integer(values.minutes)}),
-          assigneeRole:values.role,assigneeProvider:values.provider,...message});
+          assigneeRole:values.role,assigneeProvider:values.provider,...message,...(values.directa ? {directa:true} : {})});
         if(values.depends!==undefined) await call('/tasks/'+encodeURIComponent(task.id)+'/depends',{dependsOn:list(values.depends)});
-        result=parsed ? await call('/tasks/'+encodeURIComponent(task.id)+'/spec',{...parsed,area}) : task;
+        result={...(parsed ? await call('/tasks/'+encodeURIComponent(task.id)+'/spec',{...parsed,area}) : task),...aviso};
       }
     }
   }

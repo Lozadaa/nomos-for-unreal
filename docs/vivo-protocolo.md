@@ -63,6 +63,8 @@ Lo que escribe la persona en la ventana de Nomos.
 - `avisos: [{tipo, text, at}]`: avisos del servicio en la conversación (`pausa`, `fallo`). No son respuestas del director
   y no cambian `state`. Se pintan como un mensaje de Nomos en `faint` (el de fallo, en `bad`).
 - `reaccion`: un emoji que Nomos puso al mensaje, o `null`.
+- `actividad`: lo que Nomos hizo por ese mensaje, sin IA, ordenado por `at` (ver «Pasos y actividad»).
+- En `replies[].bloques`, un bloque `pasos` cuyos pasos llevan `taskId` trae cada `estado` al día con su tarea.
 
 ## `POST /messages/<id>/reaccion`
 
@@ -166,7 +168,9 @@ cierra ese editor desde Nomos.
 - `entrada/<id>.json`: lo escribe el servicio (primero `<id>.json.tmp` y luego lo renombra: el plugin solo lee `*.json`).
   El plugin lo lee, lo borra y lo ejecuta, uno a la vez y en orden de nombre.
 - `salida/<id>.json`: lo escribe el plugin al terminar (también con `.tmp` y renombrado):
-  `{"ok": true, "salida": "<stdout>", "error": null, "ms": 120}`; con fallo, `ok: false` y `error` con el texto.
+  `{"ok": true, "salida": "<stdout>", "error": null, "ms": 120, "cambios": {"creados": ["Tetris3D"], "modificados": ["Main Camera"], "borrados": []}}`;
+  con fallo, `ok: false` y `error` con el texto. `cambios` (opcional): rutas de jerarquía de lo que el paso creó,
+  modificó o borró; la CLI lo copia a su línea final y a `vivo.paso`.
 - Sin latido, la orden responde `editor_cerrado` al momento y no deja nada en `entrada/`. Si el proceso del editor
   desaparece a mitad del paso, responde `editor_cerrado` en menos de 2 s y borra su trabajo de `entrada/`.
   Sin resultado en el plazo (10 min por defecto, `--timeout S`), `vivo_timeout`.
@@ -199,6 +203,110 @@ El plugin, entre `BeginPaso` y `EndPaso`, abre una transacción `Nomos · <texto
   `.cs` y su `.meta`. Si no compila: `ok: false` con los errores del compilador de ese archivo, y borra el `.cs`.
 - El trabajo en curso va a `Library/NomosVivo/en-curso.json` y se retoma tras la recarga de scripts (`[InitializeOnLoad]`).
 - Si el servicio se rinde (`editor_cerrado` o `vivo_timeout`), borra él el `.cs` y su `.meta`.
+
+## Pasos y actividad
+
+### La línea final de un paso
+
+`nomos unity paso` y `nomos ue py --vivo` imprimen primero la salida del script y terminan **siempre** con una línea JSON:
+
+```json
+{"ok": true, "paso": "creo el tetris", "ms": 4210, "cambios": {"creados": ["Tetris3D"], "modificados": [], "borrados": []}}
+{"ok": false, "error": "editor_cerrado", "paso": "creo el tetris", "ms": 12}
+{"ok": false, "error": "paso_repetido", "hace_s": 40, "paso": "creo el tetris", "cambios": {"creados": ["Tetris3D"], "modificados": [], "borrados": []}}
+```
+
+Exit 1 si no es `ok`. `paso_repetido`: el mismo script (sha-256 del archivo) terminó bien hace menos de 10 min; no se
+ejecuta y stderr lo dice en llano. `--repetir` lo fuerza. Sin servicio no hay registro ni comprobación: el paso se ejecuta.
+
+### `POST /vivo/paso`
+
+Lo llama la CLI al empezar y al acabar cada paso (2 s de plazo; si falla, sigue).
+
+```json
+{"id": "<uuid>", "texto": "creo el tetris", "estado": "ahora", "hash": "<sha-256>", "limiteMs": 600000, "tarea": "<id o prefijo>", "repetir": false}
+{"id": "<uuid>", "texto": "creo el tetris", "estado": "hecho", "hash": "<sha-256>", "ms": 4210, "cambios": {"creados": ["Tetris3D"], "modificados": [], "borrados": []}}
+{"id": "<uuid>", "texto": "creo el tetris", "estado": "error", "hash": "<sha-256>", "ms": 12, "error": "editor_cerrado"}
+```
+
+- `estado`: `ahora`, `hecho` o `error`; `id`, `hash` y `texto` obligatorios (`400 invalid_paso`).
+- Respuesta `201 {"seq", "messageId"}` y evento `vivo.paso` con `{id, texto, estado, hash, taskId?, ms?, limiteMs?, cambios?, error?}`.
+  El inicio se enlaza al mensaje que el director está atendiendo (el último que acusó en 15 min) o, si no hay, al de
+  `tarea`; el cierre, al mismo mensaje que su inicio.
+- `ahora` con un `hecho` del mismo `hash` en los últimos 10 min y sin `repetir: true`: `200 {"repetido": {"hace_s", "paso", "cambios?"}}`,
+  sin registrar nada.
+
+### `actividad` en `GET /messages`
+
+```json
+"actividad": [
+  {"at": "2026-11-24T02:10:00.000Z", "tipo": "tarea", "texto": "Tarea «Tetris 3D simple» en marcha", "estado": "hecho", "taskId": "…"},
+  {"at": "2026-11-24T02:10:05.000Z", "tipo": "paso", "texto": "creo el tetris", "estado": "hecho", "ms": 4210,
+   "cambios": {"creados": ["Tetris3D"], "modificados": [], "borrados": []}},
+  {"at": "2026-11-24T02:12:00.000Z", "tipo": "tarea", "texto": "Tarea «Tetris 3D simple» terminada", "estado": "hecho", "taskId": "…"}
+]
+```
+
+- `tipo: "paso"`: uno por paso enlazado al mensaje, con su último estado; `ms`, `cambios` y `error` si los hay. Un paso en
+  `ahora` pasado su `limiteMs` (10 min por defecto) sale como `error` con `error: "sin_respuesta"`.
+- `tipo: "tarea"`: los cambios de las tareas que salieron del mensaje (sus `links`): «Tarea «X» creada» (`hecho`),
+  «… en marcha» (`ahora`; `hecho` en cuanto pasa a otra cosa), «… terminada» (`hecho`), «… atascada: motivo» (`error`).
+- `estado`: `ahora` (en curso), `hecho` (marca) o `error` (en `bad`). Los eventos nuevos (`vivo.paso`, `task.moved`,
+  `message.notice`) salen por `GET /events` (SSE) como los demás: al llegar uno, volver a pedir `GET /messages`.
+- `avisos` puede traer `tipo: "sin_cerrar"` («Nomos dejó «X» sin cerrar.»): el director terminó y dejó abierta una tarea
+  directa sin nombrarla en una respuesta. Sale una vez por tarea, en el mensaje del que salió.
+
+## Tareas directas
+
+En un proyecto sin workers (Unity) toda tarea es **directa**: la lleva el director, nace en `implementando` con
+`directa: 1` (campo de `GET /tasks`; `0` en las demás) y el planificador no la toca; su `ahora` es «La lleva Nomos».
+En Unreal, `nomos task create --directa`. Al arrancar en Unity, las que esperaban worker (`pendiente`, `preparada`)
+pasan a directas; no se cierran solas.
+
+- `nomos task create` no crea una tarea si hay otra abierta con título parecido (mismas palabras, o unas contenidas en las
+  otras, sin acentos ni palabras vacías): exit 1 y `{"ok": false, "error": "tarea_parecida", "tarea": {"id", "title", "state"}}`;
+  `--aunque-exista` la crea igual. Si la parecida está hecha, la crea y añade `aviso` a su salida.
+- `nomos task hecha <id> --resumen "<qué quedó hecho y qué no se probó>"` la cierra.
+
+### `POST /tasks/<id>/hecha`
+
+«Marcar como hecha» del clic derecho. Cuerpo `{"resumen": "…", "por": "persona"}` (los dos opcionales). Vale para una
+tarea directa y, en Unity, para cualquiera que no esté hecha ni tenga una run en marcha. Pasa por `cerrando` a `done`
+(dos `task.moved`, con `reason` = el resumen o «Marcada como hecha (persona)», enlazados al mensaje del que salió).
+Respuesta `200` con la tarea. Ya hecha, de worker en Unreal o con una run viva: `409 {"error": "invalid_transition"}`.
+
+## Te esperan
+
+Un solo sitio cuenta lo que espera a la persona (`teEsperan` en `service/src/ahora.ts`):
+
+- `GET /status` → `"teEsperan": {"total": 3, "decisiones": 1, "aprobaciones": 1, "preguntas": 1}`: Decisiones abiertas,
+  aprobaciones `pending` y bloques `pregunta` sin contestar de la última respuesta de cada mensaje.
+- `GET /tasks` → cada tarea con `teEspera: true` si tiene una Decisión abierta o una aprobación pendiente: va en «Te esperan»,
+  no en «En revisión». El contador de la ventana es `teEsperan.total`.
+
+## `nomos existe <palabras…>`
+
+Qué hay ya con ese nombre. Compara sin espacios, signos ni acentos («Tetris 3D» = «Tetris3D»). Una línea JSON, 20 por lista como mucho:
+
+```json
+{"q": "tetris3d", "hay": true,
+ "archivos": [{"ruta": "Assets/Scripts/Tetris3D.cs"}, {"ruta": "Assets/Scripts/Juego.cs", "clase": "Tetris3DPieza"}],
+ "escena": {"mirada": true, "escena": "Assets/Scenes/Main.unity", "en": 1763950000.5, "objetos": [{"ruta": "Juego/Tetris3D", "componentes": ["Tetris3D"]}]},
+ "tareas": [{"id": "…", "titulo": "Tetris 3D simple", "estado": "done", "directa": true}],
+ "pasos": [{"at": "…", "texto": "creo el tetris", "cambios": {"creados": ["Tetris3D"], "modificados": [], "borrados": []}}]}
+```
+
+- Archivos: `Assets/` en Unity, `Source/` y `Content/` en Unreal, sin `Library`, `Temp`, `Intermediate`, `Saved`, `obj`,
+  `Logs`, `Binaries`; por nombre o por `class`/`struct` declarada en `.cs`, `.h`, `.hpp`, `.cpp`.
+- Escena (solo Unity): de `Library/NomosVivo/escena.json`, que escribe el paquete al abrir o cambiar la escena y tras cada paso:
+
+  ```json
+  {"escena": "Assets/Scenes/Main.unity", "objetos": [{"ruta": "Padre/Hijo", "componentes": ["Tetris3D"]}], "en": 1763950000.5}
+  ```
+
+  `ruta`: jerarquía con `/`; `componentes`: nombres de tipo (sin `Transform`); `en`: segundos Unix. Sin archivo:
+  `{"mirada": false, "motivo": "…"}`.
+- Tareas abiertas y cerradas por título; pasos hechos en las últimas 24 h por texto o cambios.
 
 ## Qué tiene que hacer un plugin de motor
 

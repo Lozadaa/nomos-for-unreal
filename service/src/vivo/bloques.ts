@@ -4,7 +4,7 @@ import type { DatabaseSync } from 'node:sqlite';
  * Componentes en las respuestas de Nomos (docs/vivo-componentes.md): una respuesta es `text` y, si hace falta, de 1 a 6
  * bloques de un catálogo cerrado que valida el servicio. La IA elige entre lo que existe; no inventa componentes.
  */
-export const TIPOS = ['texto', 'tarea', 'pregunta', 'opciones', 'pasos', 'objeto', 'imagen', 'codigo', 'decision', 'aprobacion', 'aviso'] as const;
+export const TIPOS = ['texto', 'tarea', 'pregunta', 'opciones', 'pasos', 'objeto', 'imagen', 'codigo', 'decision', 'aprobacion', 'aviso', 'prueba'] as const;
 export type TipoBloque = typeof TIPOS[number];
 export type Bloque = {tipo: TipoBloque; id: string; [campo: string]: unknown};
 export const MAX_BLOQUES = 6;
@@ -58,10 +58,19 @@ export function validarBloques(db: DatabaseSync, bloques: unknown): Bloque[] {
       case 'pasos': {
         const pasos = b.pasos;
         if (!Array.isArray(pasos) || pasos.length < 2 || pasos.length > 8) mal(cual, '«pasos» lleva de 2 a 8');
-        for (const [j, p] of (pasos as Record<string, unknown>[]).entries())
+        for (const [j, p] of (pasos as Record<string, unknown>[]).entries()) {
           if (!p || !texto(p.texto) || !ESTADOS_PASO.includes(String(p.estado))) mal(cual, `el paso ${j + 1} necesita «texto» y «estado» (${ESTADOS_PASO.join(', ')})`);
+          if (p.id !== undefined && !texto(p.id)) mal(cual, `el «id» del paso ${j + 1} es un texto corto`);
+          // un paso atado a una tarea se marca solo con el estado de la tarea (GET /messages)
+          if (p.taskId !== undefined && !existe(db, 'tasks', p.taskId)) mal(cual, `la tarea «${String(p.taskId)}» del paso ${j + 1} no existe`);
+        }
         break;
       }
+      // al terminar algo jugable: la ventana dibuja «Probar ahora» y entra en Play (no pide nada al servicio)
+      case 'prueba':
+        if (!texto(b.titulo)) mal(cual, 'necesita «titulo»');
+        for (const k of ['objetivo', 'rutaObjeto']) if (b[k] !== undefined && !texto(b[k])) mal(cual, `«${k}» es un texto`);
+        break;
       case 'objeto': if (!texto(b.ruta) || !texto(b.etiqueta)) mal(cual, 'necesita «ruta» y «etiqueta»'); break;
       case 'imagen':
         if (!texto(b.ruta) && !texto(b.artifactId)) mal(cual, 'necesita «ruta» (dentro del proyecto) o «artifactId»');
@@ -78,6 +87,16 @@ export function validarBloques(db: DatabaseSync, bloques: unknown): Bloque[] {
     }
     return b;
   });
+}
+
+/** `pasos` con `taskId`: su estado al día según la tarea (hecha → hecho, en marcha → ahora; sin empezar, el que puso la IA). */
+export function pasosAlDia(db: DatabaseSync, b: Bloque): Bloque {
+  if (b.tipo !== 'pasos' || !Array.isArray(b.pasos)) return b;
+  const estadoDe = (taskId: string) => db.prepare('select state from tasks where id=?').get(taskId)?.state as string | undefined;
+  return {...b, pasos: (b.pasos as Record<string, unknown>[]).map(p => {
+    const s = typeof p.taskId === 'string' ? estadoDe(p.taskId) : undefined;
+    return !s ? p : {...p, estado: s === 'done' ? 'hecho' : ['pendiente', 'preparada'].includes(s) ? p.estado : 'ahora'};
+  })};
 }
 
 /** Qué se puede contestar desde el chat y cómo se lee lo elegido. */
