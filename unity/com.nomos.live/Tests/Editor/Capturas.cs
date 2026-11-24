@@ -30,7 +30,7 @@ namespace Nomos.Live.Tests
             int i = Array.IndexOf(args, "-capturas");
             carpeta = i >= 0 && i + 1 < args.Length ? args[i + 1] : Path.Combine(Path.GetTempPath(), "nomos-capturas");
             Directory.CreateDirectory(carpeta);
-            pasos = Array.IndexOf(args, "-reglas") >= 0 ? GuionReglas() : Array.IndexOf(args, "-vivo3") >= 0 ? GuionVivo3() : Array.IndexOf(args, "-vivo2") >= 0 ? GuionVivo2() : Array.IndexOf(args, "-conversacion") >= 0 ? GuionConversacion() : Guion();
+            pasos = Array.IndexOf(args, "-ajuste") >= 0 ? GuionAjuste() : Array.IndexOf(args, "-reglas") >= 0 ? GuionReglas() : Array.IndexOf(args, "-vivo3") >= 0 ? GuionVivo3() : Array.IndexOf(args, "-vivo2") >= 0 ? GuionVivo2() : Array.IndexOf(args, "-conversacion") >= 0 ? GuionConversacion() : Guion();
             EditorApplication.update += Avanzar;
         }
 
@@ -579,6 +579,54 @@ namespace Nomos.Live.Tests
             yield return 17f;   // Equipo refresca cada 15 s
             Capturar(eq, "reglas/equipo-480x720");
             eq.Close();
+        }
+
+        // ---------------- ajuste: valores que la persona mueve en vivo ----------------
+        const string AjusteHilo = @"[
+ {""id"":""m8"",""text"":""Abre un poco la cámara y dale un tono cálido a la luz"",""createdAt"":""{D3}"",""state"":""respondido"",""from"":null,""links"":[],""avisos"":[],""actividad"":[],
+  ""replies"":[{""text"":""Hecho. Muévelo hasta que te guste:"",""at"":""{D2}"",""bloques"":[
+   {""tipo"":""ajuste"",""id"":""fov"",""rutaObjeto"":""/Main Camera"",""parametro"":""camara.campo"",""etiqueta"":""Campo de visión"",""min"":30,""max"":90,""paso"":1,""unidad"":""°""},
+   {""tipo"":""ajuste"",""id"":""luz"",""rutaObjeto"":""/Directional Light"",""parametro"":""luz.intensidad"",""etiqueta"":""Intensidad de la luz"",""min"":0,""max"":3,""paso"":0.1},
+   {""tipo"":""ajuste"",""id"":""color"",""rutaObjeto"":""/Directional Light"",""parametro"":""luz.color"",""etiqueta"":""Color de la luz""},
+   {""tipo"":""ajuste"",""id"":""vel"",""rutaObjeto"":""/Jugador"",""parametro"":""prop:Jugador.velocidad"",""etiqueta"":""Velocidad"",""min"":1,""max"":10}]}]}]";
+
+        /// <summary>`-ajuste`: el bloque con número, color y uno apagado (objeto que no está), antes y después de mover.</summary>
+        static IEnumerator GuionAjuste()
+        {
+            var raiz = Path.Combine(Path.GetTempPath(), "nomos-capturas-raiz");
+            if (Directory.Exists(raiz)) Directory.Delete(raiz, true);
+            Directory.CreateDirectory(Path.Combine(raiz, "Tools", "Nomos"));
+            Directory.CreateDirectory(Path.Combine(raiz, ".nomos"));
+            falso = new ServicioFalso();
+            falso.Retrasos["/vivo/toques"] = 20000;
+            Normal();
+            Servir("/vivo/agentes", Vivo2Agentes);
+            Servir("/tasks", Vivo2Tareas);
+            Servir("/messages", AjusteHilo);
+            File.WriteAllText(Path.Combine(raiz, ".nomos", "service.json"), $"{{\"pid\":1,\"port\":{falso.Puerto},\"token\":\"t\",\"startedAt\":\"x\"}}");
+            NomosServicio.RaizPruebas = raiz;
+            EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            NomosServicio.FijarParaCapturas(NomosEstado.Listo);
+            NomosVivo.LeerAgentes(Fechas(Vivo2Agentes));
+            Directory.CreateDirectory(Path.Combine(carpeta, "ajuste"));
+            var w = NomosVentana.Abrir();
+            w.Mostrar(0);
+            foreach (var tam in Tamanos())
+            {
+                w.position = new Rect(80, 80, tam.x, tam.y);
+                w.Refrescar(); yield return 1f; w.Refrescar(); yield return 1.5f;
+                w.conversacion.Raiz.Q<ScrollView>().scrollOffset = new Vector2(0, float.MaxValue);
+                yield return 0.8f;
+                Capturar(w, $"ajuste/antes-{tam.x}x{tam.y}");
+                var fov = w.conversacion.Raiz.Query<Slider>().ToList().FirstOrDefault();
+                if (fov != null) fov.value = 52;
+                yield return 0.06f;
+                Capturar(w, $"ajuste/realce-{tam.x}x{tam.y}");
+                yield return 0.5f;
+                Capturar(w, $"ajuste/despues-{tam.x}x{tam.y}");
+                Undo.PerformUndo();
+            }
+            w.Close();
         }
 
         static IEnumerable<Vector2Int> Tamanos() => new[] { new Vector2Int(480, 720), new Vector2Int(960, 1080) };

@@ -482,3 +482,13 @@
    en la primera línea de 20 px; si ocupa varias, el icono sigue arriba */
 .nomos .bloque-regla .col-texto > .t-etiqueta, .nomos .regla > .t-etiqueta { min-height: 20px; margin: 0; padding: 2px 0; -unity-text-align: middle-left; }
 .nomos .tarjeta.regla { padding: 8px 12px; }
+
+/* ajuste: etiqueta a la izquierda y la cifra a la derecha en la misma línea de 20 px; el control a todo el ancho */
+.nomos .cabeza-ajuste { flex-direction: row; align-items: center; min-height: 20px; }
+.nomos .cabeza-ajuste > Label { margin: 0; padding: 2px 0; -unity-text-align: middle-left; }
+.nomos .cifra-ajuste { color: var(--fg); font-size: var(--t-texto); -unity-font-definition: var(--font-mono); margin-left: 8px;
+    transition-property: color; transition-duration: 0.12s; }
+.nomos .cifra-ajuste.realce { color: var(--run); }
+.nomos .control-ajuste { margin: 8px 0 0 0; }
+.nomos .control-ajuste:disabled { opacity: 0.4; }
+.nomos .motivo-ajuste { margin-top: 4px; }

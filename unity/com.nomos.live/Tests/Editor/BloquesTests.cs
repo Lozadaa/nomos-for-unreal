@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -25,7 +26,8 @@ namespace Nomos.Live.Tests
  {""tipo"":""aprobacion"",""id"":""b10"",""approvalId"":""a1""},
  {""tipo"":""aviso"",""id"":""b11"",""nivel"":""atencion"",""texto"":""Nomos está en pausa"",""accion"":{""etiqueta"":""Seguir"",""orden"":""seguir""}},
  {""tipo"":""prueba"",""id"":""b12"",""titulo"":""Tetris 3D listo"",""objetivo"":""Que las piezas caigan y giren"",""rutaObjeto"":""Caja""},
- {""tipo"":""regla"",""id"":""b13"",""reglaId"":""r1"",""texto"":""Los textos del pie, más pequeños"",""estado"":""propuesta"",""cita"":""más pequeño el texto de abajo""}]";
+ {""tipo"":""regla"",""id"":""b13"",""reglaId"":""r1"",""texto"":""Los textos del pie, más pequeños"",""estado"":""propuesta"",""cita"":""más pequeño el texto de abajo""},
+ {""tipo"":""ajuste"",""id"":""b14"",""rutaObjeto"":""Caja"",""parametro"":""escala"",""etiqueta"":""Escala"",""min"":0.5,""max"":3,""paso"":0.1}]";
 
         ContextoBloque ctx;
 
@@ -80,6 +82,54 @@ namespace Nomos.Live.Tests
             var e = NomosBloques.Dibujar(ctx, Json.Parse(@"{""tipo"":""objeto"",""id"":""b"",""ruta"":""/NoEsta"",""etiqueta"":""NoEsta""}"));
             Assert.IsFalse(e.Q<Button>().enabledSelf);
             Assert.IsTrue(e.Query<Label>().ToList().Any(l => l.text == BloqueObjeto.NoEsta));
+        }
+
+        /// <summary>Una ventana vacía: los ChangeEvent solo se reparten dentro de un panel.</summary>
+        public class VentanaDePruebas : EditorWindow { }
+
+        static VisualElement Ajuste(string ruta, string parametro) => NomosBloques.Dibujar(new ContextoBloque { MessageId = "m1" }, Json.Parse(
+            $@"{{""tipo"":""ajuste"",""id"":""a1"",""rutaObjeto"":""{ruta}"",""parametro"":""{parametro}"",""etiqueta"":""Campo de visión"",""min"":30,""max"":90,""paso"":1,""unidad"":""°""}}"));
+
+        [Test]
+        public void Ajuste_mueve_el_valor_real()
+        {
+            var cam = new GameObject("Camara").AddComponent<Camera>();
+            cam.fieldOfView = 60;
+            var e = Ajuste("/Camara", "camara.campo");
+            var w = ScriptableObject.CreateInstance<VentanaDePruebas>();
+            w.Show();
+            try
+            {
+                w.rootVisualElement.Add(e);
+                var slider = e.Q<Slider>();
+                Assert.AreEqual(60f, slider.value, 0.01f, "empieza en el valor del objeto");
+                Assert.IsTrue(e.Query<Label>().ToList().Any(l => l.text == "60°"));
+                slider.value = 52;
+                Assert.AreEqual(52f, cam.fieldOfView, 0.01f, "mover el deslizador mueve la cámara");
+                Assert.IsTrue(e.Query<Label>().ToList().Any(l => l.text == "52°"));
+                Undo.FlushUndoRecordObjects();
+                Undo.PerformUndo();
+                Assert.AreEqual(60f, cam.fieldOfView, 0.01f, "Ctrl+Z lo devuelve");
+            }
+            finally { w.Close(); }
+        }
+
+        [Test]
+        public void Ajuste_de_un_objeto_que_no_existe_se_apaga()
+        {
+            var e = Ajuste("/Main Camera", "camara.campo");
+            Assert.IsTrue(e.ClassListContains("bloque-ajuste"), "la tarjeta se crea");
+            Assert.IsFalse(e.Q<Slider>().enabledSelf);
+            Assert.IsTrue(e.Query<Label>().ToList().Any(l => l.text == BloqueAjuste.NoEncuentro + "Main Camera"));
+        }
+
+        [Test]
+        public void Ajuste_prop_de_un_texto_se_apaga()
+        {
+            new GameObject("Letrero").AddComponent<TextMesh>().text = "Hola";
+            var e = Ajuste("/Letrero", "prop:TextMesh.m_Text");
+            Assert.IsFalse(e.Q<Slider>().enabledSelf);
+            Assert.IsTrue(e.Query<Label>().ToList().Any(l => l.text.EndsWith("no es un número")));
         }
 
         [Test]
