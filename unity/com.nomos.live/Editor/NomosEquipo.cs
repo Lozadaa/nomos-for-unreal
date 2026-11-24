@@ -59,16 +59,18 @@ namespace Nomos.Live
         void OnBecameVisible() { visible = true; proximo = 0; }
         void OnBecameInvisible() => visible = false;
 
+        string ultimo;
+
         void CreateGUI()
         {
-            cabecera = new VisualElement();
-            cabecera.style.paddingLeft = cabecera.style.paddingRight = 6;
-            cabecera.style.paddingTop = cabecera.style.paddingBottom = 4;
-            rootVisualElement.Add(cabecera);
+            var raiz = NomosUI.Aplicar(rootVisualElement);
+            cabecera = NomosUI.Caja("cabecera");
+            raiz.Add(cabecera);
             lista = new ScrollView();
-            lista.style.flexGrow = 1;
-            rootVisualElement.Add(lista);
-            cabecera.Add(NomosUI.Texto(NomosServicio.Frase, tenue: true));
+            lista.AddToClassList("lista");
+            raiz.Add(lista);
+            cabecera.Add(NomosUI.Texto("Tu equipo", "titulo-ventana"));
+            NomosUI.Fantasmas(lista.contentContainer, 3);
         }
 
         void Tick()
@@ -77,16 +79,24 @@ namespace Nomos.Live
             proximo = EditorApplication.timeSinceStartup + Refresco;
             if (NomosServicio.Estado != NomosEstado.Listo)
             {
+                ultimo = null;
                 cabecera.Clear();
-                cabecera.Add(NomosUI.Texto(NomosServicio.Frase, tenue: true));
+                cabecera.Add(NomosUI.Texto(NomosServicio.Frase, "titulo-ventana"));
+                cabecera.Add(NomosUI.Texto("Para ver a tu equipo, arranca Nomos desde la ventana Nomos (Window > Nomos).", "dim", "abajo-4"));
                 lista.Clear();
                 proximo = EditorApplication.timeSinceStartup + 2;
                 return;
             }
             NomosServicio.Get("/team", (ok, equipo) =>
             {
-                if (!ok) { Pintar(cabecera, lista, null, null, DateTime.UtcNow); return; }
-                NomosServicio.Get("/leases", (ok2, reservas) => Pintar(cabecera, lista, equipo, ok2 ? reservas : "[]", DateTime.UtcNow));
+                if (!ok) { cabecera.Clear(); cabecera.Add(NomosUI.Texto(NomosConversacion.NoPudeLeer, "aviso")); return; }
+                NomosServicio.Get("/leases", (ok2, reservas) =>
+                {
+                    var clave = equipo + "\n" + reservas;
+                    if (clave == ultimo) return;   // sin cambios: nada se mueve
+                    ultimo = clave;
+                    Pintar(cabecera, lista, equipo, ok2 ? reservas : "[]", DateTime.UtcNow);
+                });
             });
         }
 
@@ -125,59 +135,74 @@ namespace Nomos.Live
         {
             var f = new Fila
             {
-                yo = yo, nombre = Json.Str(p, "name"), frente = Json.Str(p, "frente"), estado = Json.Str(p, "estado", "ausente"),
+                yo = yo, nombre = Json.Str(p, "name"), frente = Json.Str(p, "frente"),
                 haciendo = Json.Lista(Json.De(p, "haciendo")).Select(h => (Json.Str(h, "titulo"), Json.Str(h, "ahora"))).ToList(),
             };
             var senal = yo ? ahora : NomosUI.Fecha(Json.Str(p, "latido", Json.Str(p, "updatedAt")));
+            // tú: lo que dice tu servicio; los demás: su latido con los umbrales de service/src/presencia.ts (no el campo present)
+            f.estado = yo ? Json.Str(p, "estado", "conectado") : Presencia(senal, ahora, f.haciendo.Count > 0);
             f.senal = senal.HasValue ? NomosUI.Hace(senal.Value, ahora) : "";
             return f;
         }
 
-        public static Color ColorDe(string estado) =>
-            estado == "trabajando" ? new Color(0.3f, 0.8f, 0.35f) : estado == "conectado" ? new Color(0.95f, 0.7f, 0.2f) : new Color(0.55f, 0.55f, 0.55f);
+        public const double TrabajandoSeg = 90, ConectadoSeg = 10 * 60;
 
-        /// <summary>Pinta la cabecera y las filas; con el equipo apagado, solo el texto de apagado; con JSON ilegible, «No pude leer Nomos».</summary>
+        /// <summary>Menos de 90 s con algo en marcha: trabajando; menos de 10 min: conectado; más o sin latido: ausente.</summary>
+        public static string Presencia(DateTime? latido, DateTime ahora, bool conTareas)
+        {
+            if (!latido.HasValue) return "ausente";
+            double edad = (ahora - latido.Value).TotalSeconds;
+            if (!(edad < ConectadoSeg)) return "ausente";
+            return conTareas && edad < TrabajandoSeg ? "trabajando" : "conectado";
+        }
+
+        public static string ClaseDe(string estado) => estado == "trabajando" ? "e-run" : estado == "conectado" ? "e-ok" : "e-cola";
+        public static string PalabraDe(string estado) => estado == "trabajando" ? "Trabajando" : estado == "conectado" ? "Conectado" : "Ausente";
+
+        /// <summary>Pinta la cabecera y las filas; con el equipo apagado, cómo encenderlo; con JSON ilegible, qué pasó.</summary>
         public static void Pintar(VisualElement cabecera, VisualElement lista, string equipoJson, string reservasJson, DateTime ahora)
         {
             cabecera.Clear();
             lista.Clear();
             List<Fila> filas;
             try { filas = Filas(equipoJson, reservasJson, ahora); }
-            catch (FormatException) { cabecera.Add(NomosUI.Texto("No pude leer Nomos", tenue: true)); return; }
-            if (filas == null) { cabecera.Add(NomosUI.Texto(Apagado)); return; }
+            catch (FormatException) { cabecera.Add(NomosUI.Texto(NomosConversacion.NoPudeLeer, "aviso")); return; }
+            if (filas == null)
+            {
+                cabecera.Add(NomosUI.Texto("Trabajas en solitario", "titulo-ventana"));
+                var tarjeta = NomosUI.Caja("tarjeta");
+                tarjeta.Add(NomosUI.Texto(Apagado));
+                tarjeta.Add(NomosUI.Texto("Cuando lo enciendas, aquí verás quién está conectado y en qué trabaja cada uno.", "dim", "abajo-8"));
+                lista.Add(tarjeta);
+                return;
+            }
             int conectados = filas.Count(f => f.estado != "ausente");
-            cabecera.Add(NomosUI.Texto($"{filas.Count} en el equipo · {conectados} {(conectados == 1 ? "conectado" : "conectados")}"));
-            cabecera.Add(NomosUI.Texto("Sincronizado a las " + ahora.ToLocalTime().ToString("HH:mm"), tenue: true));
+            cabecera.Add(NomosUI.Texto($"{filas.Count} en el equipo · {NomosUI.Cuenta(conectados, "conectado", "conectados")}", "titulo-ventana"));
+            var sinc = NomosUI.Fila("abajo-4");
+            sinc.Add(NomosUI.Texto("Sincronizado a las ", "faint"));
+            sinc.Add(NomosUI.Texto(ahora.ToLocalTime().ToString("HH:mm"), "faint", "mono"));
+            sinc.tooltip = "El equipo se sincroniza cada minuto: lo que ves puede ir hasta un minuto por detrás.";
+            cabecera.Add(sinc);
             foreach (var f in filas) lista.Add(Elemento(f));
         }
 
         static VisualElement Elemento(Fila f)
         {
-            var caja = new VisualElement();
-            caja.style.paddingLeft = caja.style.paddingRight = 6;
-            caja.style.paddingTop = caja.style.paddingBottom = 4;
-            caja.style.borderBottomWidth = 1;
-            caja.style.borderBottomColor = new Color(0.5f, 0.5f, 0.5f, 0.3f);
+            var caja = NomosUI.Caja("tarjeta", "persona");
             var arriba = NomosUI.Fila();
-            var punto = NomosIconos.Imagen(NomosIconos.Punto(), 10, ColorDe(f.estado));
+            var punto = NomosUI.Punto(ClaseDe(f.estado));
             punto.name = "punto-" + f.estado;
-            punto.style.marginRight = 4;
             arriba.Add(punto);
-            var nombre = NomosUI.Texto(f.yo ? f.nombre + " (tú)" : f.nombre, negrita: true);
-            arriba.Add(nombre);
-            if (f.frente.Length > 0) arriba.Add(NomosUI.Texto(" · " + f.frente, tenue: true));
-            var hueco = new VisualElement();
-            hueco.style.flexGrow = 1;
-            arriba.Add(hueco);
-            arriba.Add(NomosUI.Texto(f.senal, tenue: true));
+            arriba.Add(NomosUI.Texto(f.yo ? f.nombre + " (tú)" : f.nombre, "semi"));
+            if (f.frente.Length > 0) arriba.Add(NomosUI.Texto(" · " + f.frente, "dim", "corta"));
+            arriba.Add(NomosUI.Caja("hueco"));
+            arriba.Add(NomosUI.Texto(PalabraDe(f.estado) + " · ", "faint"));
+            arriba.Add(NomosUI.Texto(f.senal, "faint"));
             caja.Add(arriba);
-            caja.Add(NomosUI.Texto(f.LineaHaciendo));
-            if (f.choque != null)
-            {
-                var choque = NomosUI.Texto(f.choque);
-                choque.style.color = new Color(0.95f, 0.6f, 0.2f);
-                caja.Add(choque);
-            }
+            var haciendo = NomosUI.Texto(f.LineaHaciendo, "corta", "abajo-4");
+            if (f.haciendo.Count == 0) haciendo.AddToClassList("dim");
+            caja.Add(haciendo);
+            if (f.choque != null) caja.Add(NomosUI.Texto(f.choque, "choque"));
             var avisos = new VisualElement();
             caja.Add(avisos);
 
@@ -188,12 +213,13 @@ namespace Nomos.Live
             if (f.build != null) tip.Add(f.build);
             if (!f.yo) tip.Add("Clic derecho: mandarle un recado o pedirle una tarea.");
             caja.tooltip = string.Join("\n", tip);
+            NomosUI.Navegable(caja, null);
 
             if (!f.yo) NomosUI.Menu(caja, m =>
             {
-                m.AddItem(new GUIContent("Mandarle un recado"), false, () => Pedir(avisos, "Recado para " + f.nombre, t =>
+                m.AddItem(new GUIContent("Mandarle un recado…"), false, () => Pedir(avisos, $"Qué le dices a {f.nombre} (Enter envía)", t =>
                     new Dictionary<string, object> { { "para", f.nombre }, { "texto", t } }, "/team/recados"));
-                m.AddItem(new GUIContent("Pedirle una tarea"), false, () => Pedir(avisos, "Qué tarea le pides a " + f.nombre, t =>
+                m.AddItem(new GUIContent("Pedirle una tarea…"), false, () => Pedir(avisos, $"Qué le pides a {f.nombre} (Enter envía)", t =>
                     new Dictionary<string, object> { { "para", f.nombre }, { "title", t.Length > 80 ? t.Substring(0, 80) : t }, { "que", t } }, "/team/tareas"));
             });
             return caja;
@@ -203,11 +229,16 @@ namespace Nomos.Live
         {
             donde.Clear();
             TextField campo = null;
-            campo = NomosUI.Caja(marcador, t => NomosServicio.Post(ruta, cuerpo(t), (ok, _) =>
+            campo = NomosUI.Campo(marcador, t =>
             {
                 donde.Clear();
-                donde.Add(NomosUI.Texto(ok ? "Enviado." : "No llegó. Mira la conexión con GitHub.", tenue: true));
-            }), () => donde.Clear());
+                donde.Add(NomosUI.Texto("Enviando…", "faint", "abajo-4"));   // respuesta inmediata
+                NomosServicio.Post(ruta, cuerpo(t), (ok, _) =>
+                {
+                    donde.Clear();
+                    donde.Add(NomosUI.Texto(ok ? "Enviado." : "No llegó. Nomos no pudo hablar con GitHub: revisa la conexión e inténtalo otra vez.", ok ? "faint" : "aviso", "abajo-4"));
+                });
+            }, () => donde.Clear(), varias: true);
             donde.Add(campo);
             campo.schedule.Execute(() => campo.Focus());
         }

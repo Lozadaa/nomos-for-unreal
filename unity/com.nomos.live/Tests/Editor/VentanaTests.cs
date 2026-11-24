@@ -20,6 +20,8 @@ namespace Nomos.Live.Tests
         readonly TcpListener oyente = new TcpListener(IPAddress.Loopback, 0);
         public readonly Dictionary<string, string> Respuestas = new Dictionary<string, string>();
         public readonly List<string> Pedidas = new List<string>();
+        /// <summary>Milisegundos de espera antes de responder a una ruta (para las peticiones largas).</summary>
+        public readonly Dictionary<string, int> Retrasos = new Dictionary<string, int>();
         public int Puerto => ((IPEndPoint)oyente.LocalEndpoint).Port;
 
         public ServicioFalso()
@@ -34,6 +36,14 @@ namespace Nomos.Live.Tests
             {
                 TcpClient c;
                 try { c = oyente.AcceptTcpClient(); } catch { return; }
+                ThreadPool.QueueUserWorkItem(_ => Responder(c));
+            }
+        }
+
+        void Responder(TcpClient c)
+        {
+            try
+            {
                 using (c)
                 using (var s = c.GetStream())
                 {
@@ -43,13 +53,20 @@ namespace Nomos.Live.Tests
                     string ruta = cabecera.Length > 1 ? cabecera[1] : "/";
                     lock (Pedidas) Pedidas.Add(cabecera[0] + " " + ruta);
                     string cuerpo;
-                    lock (Respuestas) cuerpo = Respuestas.TryGetValue(ruta.Split('?')[0], out var r) ? r : "{}";
+                    int retraso;
+                    lock (Respuestas)
+                    {
+                        cuerpo = Respuestas.TryGetValue(ruta.Split('?')[0], out var r) ? r : "{}";
+                        retraso = Retrasos.TryGetValue(ruta.Split('?')[0], out var ms) ? ms : 0;
+                    }
+                    if (retraso > 0) Thread.Sleep(retraso);
                     var bytes = Encoding.UTF8.GetBytes(cuerpo);
                     var resp = Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {bytes.Length}\r\nConnection: close\r\n\r\n");
                     s.Write(resp, 0, resp.Length);
                     s.Write(bytes, 0, bytes.Length);
                 }
             }
+            catch (Exception) { }   // el cliente cortó (fin de una prueba): nada que hacer
         }
 
         public void Dispose() => oyente.Stop();
@@ -168,10 +185,10 @@ namespace Nomos.Live.Tests
         {
             var tareas = new NomosTareas();
             tareas.Pintar("{esto no es json");
-            Assert.IsTrue(tareas.Raiz.Query<Label>().ToList().Any(l => l.text == "No pude leer Nomos"));
+            Assert.IsTrue(tareas.Raiz.Query<Label>().ToList().Any(l => l.text.StartsWith("No pude leer Nomos")));
             var espera = new NomosTeEsperan();
             espera.PintarDecisiones(null);
-            Assert.IsTrue(espera.Raiz.Query<Label>().ToList().Any(l => l.text == "No pude leer Nomos"));
+            Assert.IsTrue(espera.Raiz.Query<Label>().ToList().Any(l => l.text.StartsWith("No pude leer Nomos")));
         }
     }
 }

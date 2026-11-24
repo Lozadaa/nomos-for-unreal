@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -7,16 +9,20 @@ using UnityEngine.UIElements;
 namespace Nomos.Live
 {
     /// <summary>
-    /// La presencia en la vista de escena: un cubo de alambre del color del agente por cada objeto de su último toque
-    /// y un cursor (flecha del editor teñida, «Nombre · rol» y el texto del paso) sobre el último objeto tocado.
+    /// La presencia en la vista de escena: una caja de contorno del color del agente (2 px en pantalla, esquinas marcadas)
+    /// por cada objeto de su último toque, y un cursor (flecha del editor teñida con borde, etiqueta «Nombre · rol» y la
+    /// pastilla con lo que hace) sobre el último objeto tocado. Su tooltip es una tarjeta de Nomos.
     /// Solo en el editor de la persona y nunca en modo Play.
     /// </summary>
     [InitializeOnLoad]
     static class NomosPresencia
     {
-        const float Viaje = 0.25f, Grosor = 2f;
+        const float Viaje = 0.25f, Grosor = 2f, GrosorEsquina = 4f, Esquina = 0.25f;
+        const long EsperaTooltip = 400;
         static readonly Dictionary<string, VisualElement> cursores = new Dictionary<string, VisualElement>();
         static SceneView vista;
+        /// <summary>Solo capturas: deja abierto el tooltip de este agente.</summary>
+        internal static string TooltipFijo;
 
         static NomosPresencia()
         {
@@ -44,7 +50,7 @@ namespace Nomos.Live
                 cursores.Remove(id);
             }
             if (Event.current.type != EventType.Repaint) return;
-            // ponytail: cubo de alambre, no silueta; si se queda corto, usar el contorno de selección del editor con otro color
+            // ponytail: caja de alambre, no silueta; si se queda corta, usar el contorno de selección del editor con otro color
             foreach (var a in agentes)
             {
                 Handles.color = a.color;
@@ -53,13 +59,20 @@ namespace Nomos.Live
             }
         }
 
+        /// <summary>Aristas de 2 px en pantalla (Handles mide el grosor en píxeles) y un tramo más grueso en cada esquina.</summary>
         static void Caja(Bounds b)
         {
             Vector3 c = b.center, e = b.extents;
             var p = new Vector3[8];
             for (int i = 0; i < 8; i++) p[i] = c + Vector3.Scale(e, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
             int[,] aristas = { { 0, 1 }, { 2, 3 }, { 4, 5 }, { 6, 7 }, { 0, 2 }, { 1, 3 }, { 4, 6 }, { 5, 7 }, { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 } };
-            for (int i = 0; i < 12; i++) Handles.DrawLine(p[aristas[i, 0]], p[aristas[i, 1]], Grosor);
+            for (int i = 0; i < 12; i++)
+            {
+                Vector3 a = p[aristas[i, 0]], z = p[aristas[i, 1]];
+                Handles.DrawLine(a, z, Grosor);
+                Handles.DrawLine(a, Vector3.Lerp(a, z, Esquina), GrosorEsquina);
+                Handles.DrawLine(z, Vector3.Lerp(z, a, Esquina), GrosorEsquina);
+            }
         }
 
         /// <summary>Coloca el cursor en la proyección del centro; viaja 0,25 s desde el toque anterior y se pega al borde si queda fuera.</summary>
@@ -84,41 +97,55 @@ namespace Nomos.Live
             var local = sv.rootVisualElement.WorldToLocal(GUIUtility.GUIToScreenPoint(punto) - sv.position.position);
             cursor.style.left = local.x;
             cursor.style.top = local.y;
-            var flecha = cursor.Q<Image>();
             float angulo = fuera ? Mathf.Atan2(gui.y - punto.y, gui.x - punto.x) * Mathf.Rad2Deg : -135f;
-            flecha.style.rotate = new Rotate(new Angle(angulo, AngleUnit.Degree));
-            flecha.tintColor = a.color;
-            var nombre = cursor.Q<Label>("nombre");
-            nombre.text = a.rol.Length > 0 ? $"{a.nombre} · {a.rol}" : a.nombre;
-            nombre.style.backgroundColor = a.color;
-            nombre.style.color = a.color.grayscale > 0.55f ? Color.black : Color.white;
+            cursor.Q(className: "flechas").style.rotate = new Rotate(new Angle(angulo, AngleUnit.Degree));
+            cursor.Q<Image>(className: "flecha").tintColor = a.color;
+            cursor.Q(className: "etiqueta").style.backgroundColor = a.color;
+            cursor.Q<Label>("nombre").text = a.nombre;
+            cursor.Q<Label>("rol").text = NomosVivo.RolVisible(a);
             cursor.Q<Label>("texto").text = a.ultimo?.texto ?? "";
-            cursor.tooltip = NomosVivo.Tooltip(a);
+            Tarjeta(cursor.Q("tooltip"), a);
+            if (TooltipFijo == a.runId) cursor.Q("tooltip").AddToClassList("visible");
+        }
+
+        static Image Flecha(string clase)
+        {
+            var img = new Image { image = NomosIconos.Flecha(), scaleMode = ScaleMode.ScaleToFit };
+            img.AddToClassList(clase);
+            return img;
         }
 
         static VisualElement Cursor(SceneView sv, Agente a)
         {
             if (cursores.TryGetValue(a.runId, out var c) && c.panel != null) return c;
-            c = new VisualElement { pickingMode = PickingMode.Position };
-            c.style.position = Position.Absolute;
-            c.style.flexDirection = FlexDirection.Row;
-            c.style.alignItems = Align.FlexStart;
-            c.Add(NomosIconos.Imagen(NomosIconos.Flecha(), 18, a.color));
+            c = NomosUI.Aplicar(new VisualElement { pickingMode = PickingMode.Position });
+            c.AddToClassList("nomos-cursor");
+            var flechas = NomosUI.Caja("flechas");
+            flechas.Add(Flecha("flecha-fondo"));
+            flechas.Add(Flecha("flecha"));
+            c.Add(flechas);
             var columna = new VisualElement();
+            var etiqueta = NomosUI.Fila("etiqueta");
             var nombre = new Label { name = "nombre" };
-            nombre.style.unityFontStyleAndWeight = FontStyle.Bold;
-            nombre.style.paddingLeft = nombre.style.paddingRight = 4;
-            nombre.style.borderTopLeftRadius = nombre.style.borderTopRightRadius = nombre.style.borderBottomLeftRadius = nombre.style.borderBottomRightRadius = 3;
-            var texto = new Label { name = "texto" };
-            texto.style.paddingLeft = texto.style.paddingRight = 4;
-            texto.style.maxWidth = 260;
-            texto.style.whiteSpace = WhiteSpace.Normal;
-            texto.style.backgroundColor = new Color(0, 0, 0, 0.6f);
-            texto.style.color = Color.white;
-            columna.Add(nombre);
-            columna.Add(texto);
+            nombre.AddToClassList("semi");
+            etiqueta.Add(nombre);
+            etiqueta.Add(new Label { name = "rol" });
+            columna.Add(etiqueta);
+            var pastilla = NomosUI.Caja("pastilla");
+            pastilla.Add(new Label { name = "texto" });
+            columna.Add(pastilla);
             c.Add(columna);
+            var tooltip = NomosUI.Caja("tooltip");
+            tooltip.name = "tooltip";
+            tooltip.pickingMode = PickingMode.Ignore;
+            tooltip.style.top = 52;   // ponytail: debajo de la pastilla; si se sale de la vista, voltearlo hacia arriba
+            tooltip.style.left = 20;
+            c.Add(tooltip);
+
             string runId = a.runId;
+            IVisualElementScheduledItem mostrar = null;
+            c.RegisterCallback<PointerEnterEvent>(_ => mostrar = tooltip.schedule.Execute(() => tooltip.AddToClassList("visible")).StartingIn(EsperaTooltip));
+            c.RegisterCallback<PointerLeaveEvent>(_ => { mostrar?.Pause(); if (TooltipFijo != runId) tooltip.RemoveFromClassList("visible"); });
             c.RegisterCallback<MouseDownEvent>(e =>
             {
                 if (!NomosVivo.Agentes.TryGetValue(runId, out var ag)) return;
@@ -134,6 +161,33 @@ namespace Nomos.Live
             sv.rootVisualElement.Add(c);
             cursores[a.runId] = c;
             return c;
+        }
+
+        /// <summary>La tarjeta del tooltip: título de la tarea, qué hace, cuánto lleva, qué toca y qué tiene reservado.</summary>
+        internal static void Tarjeta(VisualElement t, Agente a)
+        {
+            string clave = a.titulo + a.ahora + a.desde + a.ultimo?.texto + a.ultimo?.actores.Count + a.archivos.Count + (a.desde.HasValue ? (int)(DateTime.UtcNow - a.desde.Value).TotalMinutes : 0);
+            if (t.userData as string == clave) return;   // rehacerla en cada fotograma no deja que el texto llegue a pintarse
+            t.userData = clave;
+            t.Clear();
+            t.Add(NomosUI.Texto(a.titulo.Length > 0 ? a.titulo : a.nombre, "semi"));
+            if (a.ahora.Length > 0) t.Add(NomosUI.Texto(a.ahora, "abajo-4"));
+            if (a.desde.HasValue) t.Add(NomosUI.Texto("Lleva " + NomosUI.Duracion(DateTime.UtcNow - a.desde.Value), "faint", "abajo-4"));
+            if (a.ultimo != null && a.ultimo.actores.Count > 0)
+            {
+                int resto = a.ultimo.actores.Count - 5 + a.ultimo.mas;
+                Lista(t, "Toca", a.ultimo.actores.Take(5).Select(x => x.etiqueta), resto);
+            }
+            if (a.archivos.Count > 0) Lista(t, "Tiene reservado", a.archivos.Take(5).Select(Path.GetFileName), a.archivos.Count - 5);
+        }
+
+        static void Lista(VisualElement t, string titulo, IEnumerable<string> cosas, int resto)
+        {
+            var bloque = NomosUI.Caja("lista-corta");
+            bloque.Add(NomosUI.Texto(titulo, "faint"));
+            foreach (var c in cosas) bloque.Add(NomosUI.Texto("· " + c, "apoyo", "corta"));
+            if (resto > 0) bloque.Add(NomosUI.Texto($"y {resto} más", "faint"));
+            t.Add(bloque);
         }
 
         static void Quitar()

@@ -34,7 +34,7 @@ namespace Nomos.Live.Tests
             var lista = new VisualElement();
             NomosEquipo.Pintar(cabecera, lista, Equipo, Mias, Ahora);
             CollectionAssert.AreEqual(new[] { "punto-trabajando", "punto-conectado", "punto-ausente" },
-                lista.Query<Image>().ToList().Select(i => i.name).ToArray());
+                lista.Query(className: "punto").ToList().Select(i => i.name).ToArray());
             Assert.IsTrue(cabecera.Query<Label>().ToList().Any(l => l.text == "3 en el equipo · 2 conectados"));
         }
 
@@ -59,8 +59,9 @@ namespace Nomos.Live.Tests
         {
             Assert.IsNull(NomosEquipo.Filas(@"{""github"":false,""me"":null,""peers"":[]}", "[]", Ahora));
             var cabecera = new VisualElement();
-            NomosEquipo.Pintar(cabecera, new VisualElement(), @"{""github"":false,""me"":null,""peers"":[]}", "[]", Ahora);
-            Assert.IsTrue(cabecera.Query<Label>().ToList().Any(l => l.text == NomosEquipo.Apagado));
+            var lista = new VisualElement();
+            NomosEquipo.Pintar(cabecera, lista, @"{""github"":false,""me"":null,""peers"":[]}", "[]", Ahora);
+            Assert.IsTrue(lista.Query<Label>().ToList().Any(l => l.text == NomosEquipo.Apagado));
         }
     }
 }

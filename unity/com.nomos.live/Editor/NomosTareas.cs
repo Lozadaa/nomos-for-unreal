@@ -7,29 +7,39 @@ using UnityEngine.UIElements;
 
 namespace Nomos.Live
 {
-    /// <summary>Tareas: GET /tasks, abiertas primero y por prioridad; un clic abre su detalle en la misma ventana.</summary>
+    /// <summary>
+    /// Tareas: tarjetas de una fila (título, estado con su punto, agente que la lleva) agrupadas en Te esperan, En marcha,
+    /// En cola y Hechas (plegada). El detalle entra desde la derecha; Esc o «Volver» lo cierran.
+    /// </summary>
     public class NomosTareas
     {
         public readonly VisualElement Raiz = new VisualElement();
         readonly ScrollView lista = new ScrollView();
-        readonly VisualElement detalle = new VisualElement();
-        List<Dictionary<string, object>> ultimas = new List<Dictionary<string, object>>();
-        string abierta;
-
-        /// <summary>El punto de color del agente que lleva cada tarea (lo pone la presencia, tarea 17).</summary>
-        public static Func<string, Color?> ColorDeTarea = _ => null;
+        readonly VisualElement detalle;
+        readonly Label aviso;
+        static List<Dictionary<string, object>> ultimas = new List<Dictionary<string, object>>();
+        /// <summary>Cambia cada vez que llega otra lista (la conversación repinta sus chips con los títulos).</summary>
+        public static int Version;
+        string ultimo, abierta;
+        bool hechasAbiertas;
 
         public NomosTareas()
         {
             Raiz.style.flexGrow = 1;
-            lista.style.flexGrow = 1;
-            detalle.style.flexGrow = 1;
+            aviso = NomosUI.Texto("", "aviso", "margen-h");
+            aviso.style.display = DisplayStyle.None;
+            Raiz.Add(aviso);
+            lista.AddToClassList("lista");
             Raiz.Add(lista);
+            NomosUI.Fantasmas(lista.contentContainer, 5);
+            detalle = NomosUI.Caja("detalle");
             Raiz.Add(detalle);
-            detalle.style.display = DisplayStyle.None;
         }
 
-        public void Refrescar() => NomosServicio.Get("/tasks", (ok, texto) => Pintar(ok ? texto : null));
+        public void Refrescar() => NomosServicio.Get("/tasks", (ok, texto) => { if (ok) Pintar(texto); else Error(); });
+
+        /// <summary>El título de una tarea ya vista (para los chips de la conversación); null si no se conoce.</summary>
+        public static string TituloDe(string taskId) => ultimas.FirstOrDefault(t => Json.Str(t, "id") == taskId) is var t && t != null ? Json.Str(t, "title") : null;
 
         /// <summary>Abiertas antes que hechas; dentro, mayor prioridad primero y luego la más antigua.</summary>
         public static List<Dictionary<string, object>> Ordenar(List<object> tareas) =>
@@ -39,42 +49,85 @@ namespace Nomos.Live
                 .ThenBy(t => Json.Str(t, "createdAt"), StringComparer.Ordinal)
                 .ToList();
 
-        public static string Palabra(string estado) => estado == "done" ? "hecha" : estado;
+        void Error()
+        {
+            aviso.text = NomosConversacion.NoPudeLeer;
+            aviso.style.display = DisplayStyle.Flex;
+            if (ultimo == null) lista.Clear();
+            lista.Query<Label>(className: "vacio").ForEach(l => l.RemoveFromHierarchy());   // un vacío viejo mentiría
+        }
 
         public void Pintar(string json)
         {
+            if (json != null && json == ultimo) return;
             List<object> tareas;
             try { tareas = Json.Parse(json) as List<object> ?? throw new FormatException(); }
-            catch (FormatException) { NomosConversacion.NoPude(lista); return; }
+            catch (FormatException) { Error(); return; }
+            ultimo = json;
+            aviso.style.display = DisplayStyle.None;
             ultimas = Ordenar(tareas);
+            Version++;
             lista.Clear();
-            if (ultimas.Count == 0) lista.Add(NomosConversacion.Vacio("No hay tareas todavía."));
-            foreach (var t in ultimas) lista.Add(Fila(t));
+            if (ultimas.Count == 0)
+            {
+                lista.Add(NomosUI.Vacio("No hay tareas todavía.\nPídele algo a Nomos en Conversación y las verás aquí."));
+                return;
+            }
+            var grupos = ultimas.GroupBy(t => Grupo(NomosUI.EstadoDeTarea(t).clase)).ToDictionary(g => g.Key, g => g.ToList());
+            foreach (var nombre in new[] { "Te esperan", "En marcha", "En cola" })
+            {
+                if (!grupos.TryGetValue(nombre, out var filas)) continue;
+                lista.Add(NomosUI.Texto(nombre, "rotulo"));
+                foreach (var t in filas) lista.Add(Fila(t));
+            }
+            if (grupos.TryGetValue("Hechas", out var hechas))
+            {
+                var plegable = new Foldout { text = $"Hechas ({hechas.Count})", value = hechasAbiertas };
+                plegable.RegisterValueChangedCallback(e => { if (e.target == plegable) hechasAbiertas = e.newValue; });
+                foreach (var t in hechas) plegable.Add(Fila(t));
+                lista.Add(plegable);
+            }
             if (abierta != null) PintarDetalle();
         }
 
+        /// <summary>La sección «Qué» de la spec; si no la tiene, su primer párrafo (como el panel web).</summary>
+        public static string QueSePidio(string spec)
+        {
+            var que = System.Text.RegularExpressions.Regex.Match(spec ?? "", @"^## Qué\s*\n([\s\S]*?)(?=^## |\z)", System.Text.RegularExpressions.RegexOptions.Multiline);
+            if (que.Success && que.Groups[1].Value.Trim().Length > 0) return que.Groups[1].Value.Trim();
+            return (spec ?? "").Trim().Split(new[] { "\n\n" }, StringSplitOptions.None)[0].Trim();
+        }
+
+        static string Grupo(string clase) => clase == "e-toca" ? "Te esperan" : clase == "e-ok" ? "Hechas" : clase == "e-cola" ? "En cola" : "En marcha";
+
         VisualElement Fila(Dictionary<string, object> t)
         {
-            var fila = NomosUI.Fila();
-            fila.style.paddingLeft = fila.style.paddingRight = 6;
-            fila.style.paddingTop = fila.style.paddingBottom = 3;
-            var color = ColorDeTarea(Json.Str(t, "id"));
-            var punto = NomosIconos.Imagen(color.HasValue ? NomosIconos.Punto() : null, 10, color);
-            punto.style.marginRight = 4;
-            fila.Add(punto);
-            var titulo = NomosUI.Texto(Json.Str(t, "title"), negrita: Json.Str(t, "state") != "done");
-            titulo.style.flexGrow = 1;
-            titulo.style.flexShrink = 1;
-            fila.Add(titulo);
-            fila.Add(NomosUI.Texto(Palabra(Json.Str(t, "state")), tenue: true));
+            string id = Json.Str(t, "id"), titulo = Json.Str(t, "title");
+            var (clase, palabra) = NomosUI.EstadoDeTarea(t);
+            var fila = NomosUI.Caja("tarjeta", "fila-tarea", "pulsable");
+            var nombre = NomosUI.Texto(titulo, "corta", "titulo-tarea");
+            fila.Add(nombre);
+            var lado = NomosUI.Fila("lado-tarea");   // estado y agente: bajan juntos a otra línea si el título no cabe
+            var estado = NomosUI.Fila();
+            estado.Add(NomosUI.Punto(clase));
+            estado.Add(NomosUI.Texto(palabra, "estado-palabra"));
+            lado.Add(estado);
+            var agente = NomosVivo.Agentes.Values.FirstOrDefault(a => a.taskId == id);
+            if (agente != null) lado.Add(NomosUI.ChipAgente(agente));
+            fila.Add(lado);
+            // el título manda: si con el estado y el agente al lado no cabe entero, estos bajan a una segunda línea
+            fila.RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                float titulo = nombre.MeasureTextSize(nombre.text, 0, VisualElement.MeasureMode.Undefined, 0, VisualElement.MeasureMode.Undefined).x;
+                fila.EnableInClassList("dos-lineas", titulo + lado.layout.width + 8 > fila.contentRect.width);
+            });
             string ahora = Json.Str(t, "ahora"), motivo = Json.Str(t, "motivo", null);
-            fila.tooltip = ahora + (string.IsNullOrEmpty(motivo) ? "" : "\n" + motivo) + "\nClic: ver el detalle.";
-            string id = Json.Str(t, "id");
-            fila.RegisterCallback<ClickEvent>(_ => AbrirDetalle(id));
+            fila.tooltip = string.Join("\n", new[] { titulo, ahora, motivo, "Clic o Enter: ver el detalle." }.Where(s => !string.IsNullOrEmpty(s)));
+            NomosUI.Navegable(fila, () => AbrirDetalle(id));
             NomosUI.Menu(fila, m =>
             {
                 m.AddItem(new GUIContent("Ver el detalle"), false, () => AbrirDetalle(id));
-                m.AddItem(new GUIContent("Copiar el id"), false, () => EditorGUIUtility.systemCopyBuffer = id);
+                m.AddItem(new GUIContent("Copiar su identificador"), false, () => EditorGUIUtility.systemCopyBuffer = id);
             });
             return fila;
         }
@@ -84,47 +137,53 @@ namespace Nomos.Live
             abierta = taskId;
             if (!ultimas.Any(t => Json.Str(t, "id") == taskId)) Refrescar();
             PintarDetalle();
+            detalle.schedule.Execute(() => detalle.AddToClassList("abierto"));   // un fotograma después, para que se vea entrar
         }
 
-        void Volver()
+        /// <summary>Cierra el detalle; false si no había ninguno abierto.</summary>
+        public bool Volver()
         {
+            if (abierta == null) return false;
             abierta = null;
-            detalle.style.display = DisplayStyle.None;
-            lista.style.display = DisplayStyle.Flex;
+            detalle.RemoveFromClassList("abierto");
+            return true;
         }
 
         void PintarDetalle()
         {
-            lista.style.display = DisplayStyle.None;
-            detalle.style.display = DisplayStyle.Flex;
             detalle.Clear();
-            var volver = new Button(Volver) { tooltip = "Volver a la lista" };
-            volver.Add(NomosIconos.Imagen(NomosIconos.Buscar(EditorGUIUtility.isProSkin ? "d_back" : "back", "back", "d_tab_prev", "tab_prev"), 16));
+            var volver = NomosUI.Boton("", () => Volver());
+            volver.AddToClassList("texto");
+            volver.AddToClassList("con-icono");
+            volver.Add(NomosUI.Icono(NomosIconos.Volver(), "dim"));
+            volver.Add(NomosUI.Texto("Volver", "sep-4"));
+            volver.tooltip = "Volver a la lista (Esc)";
             volver.style.alignSelf = Align.FlexStart;
             detalle.Add(volver);
             var t = ultimas.FirstOrDefault(x => Json.Str(x, "id") == abierta);
-            if (t == null) { detalle.Add(NomosConversacion.Vacio("Cargando…")); return; }
             var cuerpo = new ScrollView();
-            cuerpo.style.flexGrow = 1;
-            cuerpo.style.paddingLeft = cuerpo.style.paddingRight = 8;
-            cuerpo.Add(NomosUI.Texto(Json.Str(t, "title"), negrita: true));
-            cuerpo.Add(NomosUI.Texto(Palabra(Json.Str(t, "state")) + " · " + Json.Str(t, "ahora"), tenue: true));
-            cuerpo.Add(Titulo("Lo que pide"));
-            cuerpo.Add(NomosUI.Texto(Json.Str(t, "spec")));
+            cuerpo.AddToClassList("detalle-cuerpo");
+            detalle.Add(cuerpo);
+            if (t == null) { NomosUI.Fantasmas(cuerpo.contentContainer, 3); return; }
+            var (clase, palabra) = NomosUI.EstadoDeTarea(t);
+            cuerpo.Add(NomosUI.Texto(Json.Str(t, "title"), "titulo-seccion"));
+            var estado = NomosUI.Fila("abajo-8");
+            estado.Add(NomosUI.Punto(clase));
+            estado.Add(NomosUI.Texto(palabra, "dim"));
+            cuerpo.Add(estado);
+            string ahora = Json.Str(t, "ahora");
+            if (ahora.Length > 0) cuerpo.Add(NomosUI.Texto(ahora, "abajo-4"));
+            var agente = NomosVivo.Agentes.Values.FirstOrDefault(a => a.taskId == abierta);
+            if (agente != null) { var chip = NomosUI.ChipAgente(agente); chip.AddToClassList("abajo-8"); chip.style.alignSelf = Align.FlexStart; cuerpo.Add(chip); }
+            cuerpo.Add(NomosUI.Texto("Lo que pide", "rotulo"));
+            cuerpo.Add(NomosUI.Texto(QueSePidio(Json.Str(t, "spec"))));
             var criterios = Json.Lista(Json.De(t, "acceptance"));
             if (criterios.Count > 0)
             {
-                cuerpo.Add(Titulo("Criterios"));
-                foreach (var c in criterios) cuerpo.Add(NomosUI.Texto("· " + c));
+                cuerpo.Add(NomosUI.Texto("Cuándo está hecha", "rotulo"));
+                foreach (var c in criterios) cuerpo.Add(NomosUI.Texto("· " + c, "abajo-4"));
             }
-            detalle.Add(cuerpo);
-        }
-
-        static Label Titulo(string texto)
-        {
-            var l = NomosUI.Texto(texto, negrita: true);
-            l.style.marginTop = 8;
-            return l;
+            cuerpo.tooltip = "Identificador: " + abierta;
         }
     }
 }

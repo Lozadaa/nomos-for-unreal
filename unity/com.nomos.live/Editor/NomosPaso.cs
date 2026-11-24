@@ -24,8 +24,8 @@ namespace Nomos.Live
         static int grupo, cerrando;
         static bool abierto;
         static double proximo;
-        static readonly List<int> tocados = new List<int>();
-        static readonly HashSet<int> vistos = new HashSet<int>();
+        static readonly List<EntityId> tocados = new List<EntityId>();
+        static readonly HashSet<EntityId> vistos = new HashSet<EntityId>();
 
         public static bool Abierto => abierto;
 
@@ -80,24 +80,24 @@ namespace Nomos.Live
                 switch (stream.GetEventType(i))
                 {
                     case ObjectChangeKind.ChangeGameObjectOrComponentProperties:
-                        stream.GetChangeGameObjectOrComponentPropertiesEvent(i, out var a); Anotar(a.instanceId); break;
+                        stream.GetChangeGameObjectOrComponentPropertiesEvent(i, out var a); Anotar(a.entityId); break;
                     case ObjectChangeKind.CreateGameObjectHierarchy:
-                        stream.GetCreateGameObjectHierarchyEvent(i, out var b); Anotar(b.instanceId); break;
+                        stream.GetCreateGameObjectHierarchyEvent(i, out var b); Anotar(b.entityId); break;
                     case ObjectChangeKind.ChangeGameObjectStructureHierarchy:
-                        stream.GetChangeGameObjectStructureHierarchyEvent(i, out var c); Anotar(c.instanceId); break;
+                        stream.GetChangeGameObjectStructureHierarchyEvent(i, out var c); Anotar(c.entityId); break;
                     case ObjectChangeKind.ChangeGameObjectStructure:
-                        stream.GetChangeGameObjectStructureEvent(i, out var d); Anotar(d.instanceId); break;
+                        stream.GetChangeGameObjectStructureEvent(i, out var d); Anotar(d.entityId); break;
                     case ObjectChangeKind.ChangeGameObjectParent:
-                        stream.GetChangeGameObjectParentEvent(i, out var e); Anotar(e.instanceId); break;
+                        stream.GetChangeGameObjectParentEvent(i, out var e); Anotar(e.entityId); break;
                     case ObjectChangeKind.ChangeAssetObjectProperties:
-                        stream.GetChangeAssetObjectPropertiesEvent(i, out var f); Anotar(f.instanceId); break;
+                        stream.GetChangeAssetObjectPropertiesEvent(i, out var f); Anotar(f.entityId); break;
                     case ObjectChangeKind.CreateAssetObject:
-                        stream.GetCreateAssetObjectEvent(i, out var g); Anotar(g.instanceId); break;
+                        stream.GetCreateAssetObjectEvent(i, out var g); Anotar(g.entityId); break;
                 }
             }
         }
 
-        static void Anotar(int id)
+        static void Anotar(EntityId id)
         {
             if (vistos.Add(id)) tocados.Add(id);
         }
@@ -109,7 +109,7 @@ namespace Nomos.Live
             var hechos = new HashSet<Object>();
             foreach (var id in tocados)
             {
-                var o = EditorUtility.InstanceIDToObject(id);
+                var o = EditorUtility.EntityIdToObject(id);
                 if (o is Component comp) o = comp.gameObject;
                 if (o == null || !hechos.Add(o)) continue;
                 actores.Add(Actor(o));
