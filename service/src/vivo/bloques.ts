@@ -125,6 +125,33 @@ export function validarBloques(db: DatabaseSync, bloques: unknown): Bloque[] {
   });
 }
 
+/**
+ * Bloques escritos dentro del texto de una respuesta (una valla ```nomos, o ```json con una lista de objetos con `tipo`):
+ * salen del texto y se suman a `bloques`. Los que no validan se pierden, pero la valla se quita igual: nunca llega JSON
+ * crudo a la persona. Un ```json que no parece una lista de bloques (un ejemplo de código) se queda en el texto.
+ */
+export function bloquesDelTexto(db: DatabaseSync, text: string, bloques: unknown): {text: string; bloques: Bloque[]} {
+  const explicitos = validarBloques(db, bloques);
+  const sacados: Bloque[] = [];
+  const limpio = text.replace(/```(nomos|json)[^\S\r\n]*\r?\n([\s\S]*?)```/g, (valla, tipo: string, cuerpo: string) => {
+    let lista: unknown;
+    try { lista = JSON.parse(cuerpo); } catch { return tipo === 'nomos' ? '' : valla; }
+    const pareceBloques = (v: unknown) => !!v && typeof v === 'object' && 'tipo' in (v as object);
+    const items = Array.isArray(lista) ? lista : (lista as {bloques?: unknown})?.bloques ?? lista;
+    if (tipo === 'json' && !(Array.isArray(items) ? items.length > 0 && items.every(pareceBloques) : pareceBloques(items))) return valla;
+    for (const b of Array.isArray(items) ? items : [items]) {
+      try { sacados.push(...validarBloques(db, [b])); } catch { /* no valida: no llega a la persona */ }
+    }
+    return '';
+  });
+  let todos = explicitos;
+  if (sacados.length) {
+    try { todos = validarBloques(db, [...explicitos, ...sacados.filter(b => !explicitos.some(e => e.id === b.id))]); }
+    catch { todos = explicitos; }   // más de 6 entre los dos: mandan los que vinieron en `bloques`
+  }
+  return {text: limpio === text ? text : limpio.replace(/\n{3,}/g, '\n\n').trim(), bloques: todos};
+}
+
 /** `pasos` con `taskId`: su estado al día según la tarea (hecha → hecho, en marcha → ahora; sin empezar, el que puso la IA). */
 export function pasosAlDia(db: DatabaseSync, b: Bloque): Bloque {
   if (b.tipo !== 'pasos' || !Array.isArray(b.pasos)) return b;

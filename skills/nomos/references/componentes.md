@@ -15,7 +15,7 @@ lista de bloques. El servicio rechaza lo que no existe y dice por qué: corríge
 - Un plan de más de dos pasos, `pasos`. Un paso con `taskId` se marca solo con el estado de su tarea: no vuelvas para marcarlo.
 - Al terminar algo jugable, `prueba` (botón «Probar ahora», entra en Play), no «dale a Play».
 - Lo que solo puede resolver la persona (sin sesión, en pausa), `aviso` con su acción.
-- Para valores de tanteo (campo de visión, velocidad, intensidad, un color), haz el cambio y manda un bloque `ajuste` en
+- Para valores de tanteo (campo de visión, velocidad, intensidad, un color), haz el cambio y manda un bloque `ajuste` (en `--bloques <archivo.json>`, nunca dentro del texto) en
   vez de preguntar cuánto. La persona lo mueve en vivo sin despertarte; en tu siguiente turno, «Lo que ya hay» dice
   «La persona dejó Campo de visión en 52»: ese es el valor bueno, no lo pises.
 - Cuando la persona contesta un bloque, te llega como un mensaje suyo con «responde a «pregunta»: lo elegido».
