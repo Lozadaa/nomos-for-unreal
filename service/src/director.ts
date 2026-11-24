@@ -69,6 +69,23 @@ function serviceHandles(db: DatabaseSync, dataDir: string, e: EventRow): boolean
   }
 }
 
+/** Bloques `ajuste` que movió la persona, con su último valor y el mensaje al que pertenecen (los 3 más recientes). */
+function ajustesMovidos(db: DatabaseSync): string[] {
+  const lineas: string[] = [], vistos = new Set<string>();
+  for (const f of db.prepare("select message_id m, payload from events where type='message.block_adjusted' order by seq desc limit 50").all()) {
+    const {bloqueId, valor} = JSON.parse(f.payload as string), clave = `${f.m}/${bloqueId}`;
+    if (vistos.has(clave)) continue;
+    vistos.add(clave);
+    const bloque = db.prepare("select payload from events where message_id=? and type in ('message.replied','reply.published') order by seq desc").all(f.m as string)
+      .flatMap(e => JSON.parse(e.payload as string).bloques ?? []).find((b: any) => b.id === bloqueId);
+    const texto = cell(db.prepare('select text from messages where id=?').get(f.m as string)?.text);
+    const cifra = typeof valor === 'number' ? String(Math.round(valor * 100) / 100).replace('.', ',') : String(valor);
+    lineas.push(`- La persona dejó ${cell(bloque?.etiqueta ?? bloqueId)} en ${cifra}${bloque?.unidad ?? ''} (en «${texto}»)`);
+    if (lineas.length === 3) break;
+  }
+  return lineas;
+}
+
 /** `nomos brief director`: ≤ 60 líneas para decidir sin historial (plantilla en references/brief-director.md). */
 export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new Date()): string {
   const config = readConfig(dataDir) as {jam?: {enabled?: boolean; days?: number; start?: string}};
@@ -115,7 +132,7 @@ export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new
       const p = JSON.parse(r.payload as string), c = p.cambios ?? {};
       const lista = ['creados', 'modificados', 'borrados'].flatMap(k => Array.isArray(c[k]) && c[k].length ? [`${k} ${c[k].slice(0, 3).join(', ')}`] : []);
       return `- ${String(r.at).slice(11, 16)} ${p.estado === 'hecho' ? 'hecho' : 'falló'}: ${cell(p.texto)}${lista.length ? ` · ${cell(lista.join('; '))}` : ''}`;
-    })),
+    }).concat(ajustesMovidos(db))),
     // que aprenda tus reglas solo (reglas.ts): las guardadas mandan; las anotadas, para reconocer «lo mismo» a la segunda
     reglas: [...(r => r.length ? ['## Reglas de esta persona', '', ...r.map(x => `- ${cell(x.texto)}`), '', ''] : [])(reglasActivas(db)),
       ...(c => c.length ? ['## Correcciones anotadas', '', ...more(c.map(x => `- ${x.id} · ${cell(x.texto)} · ${x.veces === 1 ? '1 vez' : `${x.veces} veces`}`), 5, ''), '', ''] : [])(correccionesAnotadas(db))].join('\n'),

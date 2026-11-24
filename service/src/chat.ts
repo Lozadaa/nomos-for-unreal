@@ -66,6 +66,23 @@ export function contestarBloque(db: DatabaseSync, messageId: string, bloqueId: s
   return {...createMessage(db, respuesta.texto, origen, {respondeA: {messageId, bloqueId, elegidas: respuesta.elegidas, ...(pregunta ? {pregunta} : {})}}), texto: respuesta.texto};
 }
 
+/**
+ * La persona mueve un bloque `ajuste`: `message.block_adjusted {messageId, bloqueId, valor}` y `valorActual` en GET /messages.
+ * No crea mensaje ni despierta al director: lo lee en su siguiente turno («La persona dejó X en N»).
+ */
+export function ajustarBloque(db: DatabaseSync, messageId: string, bloqueId: string, valor: unknown): {seq: number} {
+  if (!getMessage(db, messageId)) throw new Error('unknown_message');
+  const eventos = db.prepare(`select payload from events where message_id=? and type in (${replyTypes.map(() => '?').join(',')}) order by seq desc`).all(messageId, ...replyTypes);
+  const bloque = eventos.map(e => (JSON.parse(e.payload as string).bloques ?? []) as Bloque[]).flat().find(b => b.id === bloqueId);
+  if (!bloque) throw new Error('unknown_bloque');
+  if (bloque.tipo !== 'ajuste') throw new Error('invalid_ajuste');
+  const color = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i, sinRango = bloque.min === undefined && bloque.max === undefined;
+  const esColor = ['luz.color', 'material.color'].includes(String(bloque.parametro)) || (String(bloque.parametro).startsWith('prop:') && sinRango);
+  const ok = typeof valor === 'number' ? Number.isFinite(valor) && !['luz.color', 'material.color'].includes(String(bloque.parametro)) : esColor && typeof valor === 'string' && color.test(valor);
+  if (!ok) throw new Error('invalid_ajuste');
+  return appendEvent(db, 'message.block_adjusted', messageId, {messageId, bloqueId, valor});
+}
+
 /** Un emoji solo (con sus modificadores, banderas o secuencias con ZWJ), sin texto alrededor. */
 const unEmoji = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2})(?:\uFE0F|\p{Emoji_Modifier}|\u200D(?:\p{Extended_Pictographic})\uFE0F?)*$/u;
 
@@ -118,8 +135,11 @@ export function listMessages(db: DatabaseSync, limit = 200): ChatMessage[] {
     // componentes: cada bloque contestado trae su `respuesta` (lo elegido y cuándo)
     const contestados = new Map(events.filter(e => e.type === 'message.block_answered').map(e => { const p = JSON.parse(e.payload as string);
       return [String(p.bloqueId), {elegidas: p.elegidas as string[], texto: String(p.texto ?? ''), at: e.created_at as string}] as const; }));
+    // `ajuste`: el último valor que dejó la persona
+    const ajustados = new Map(events.filter(e => e.type === 'message.block_adjusted').map(e => { const p = JSON.parse(e.payload as string); return [String(p.bloqueId), p.valor] as const; }));
     const replies = events.filter(e => replyTypes.includes(e.type as string)).map(e => { const p = JSON.parse(e.payload as string);
-      const bloques = Array.isArray(p.bloques) ? (p.bloques as Bloque[]).map(b => reglaAlDia(db, pasosAlDia(db, contestados.has(b.id) ? {...b, respuesta: contestados.get(b.id)} : b))) : [];
+      const bloques = Array.isArray(p.bloques) ? (p.bloques as Bloque[]).map(b => reglaAlDia(db, pasosAlDia(db, contestados.has(b.id) ? {...b, respuesta: contestados.get(b.id)} : b)))
+        .map(b => ajustados.has(b.id) ? {...b, valorActual: ajustados.get(b.id)} : b) : [];
       return {text: String(p.text ?? ''), at: e.created_at as string, bloques}; });
     const links = events.filter(e => linkTypes[e.type as string]).map(e => {
       const payload = JSON.parse(e.payload as string) as {taskId: string; decisionId?: string};

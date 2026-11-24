@@ -1,4 +1,4 @@
-import { contestarBloque, reaccionar } from './chat.ts';
+import { ajustarBloque, contestarBloque, reaccionar } from './chat.ts';
 import { validarBloques } from './vivo/bloques.ts';
 import * as http from "node:http";
 import type { DatabaseSync } from "node:sqlite";
@@ -163,6 +163,9 @@ export function createServer(db: DatabaseSync, token: string, webDir: string, da
       // componentes: la persona contesta un bloque de una respuesta (crea su mensaje y despierta al director)
       if (parts.length === 6 && parts[1] === "messages" && parts[3] === "bloques" && parts[5] === "respuesta")
         return json(res, 201, contestarBloque(db, parts[2], decodeURIComponent(parts[4]), data.elegidas, data.texto));
+      // componentes: la persona mueve un `ajuste` (guarda el valor; no crea mensaje ni despierta al director)
+      if (parts.length === 6 && parts[1] === "messages" && parts[3] === "bloques" && parts[5] === "ajuste")
+        return json(res, 201, ajustarBloque(db, parts[2], decodeURIComponent(parts[4]), data.valor));
       // Nomos en vivo: una reacción (un emoji) a un mensaje, sin escribir respuesta; la última sustituye a la anterior
       if (parts.length === 4 && parts[1] === "messages" && parts[3] === "reaccion") return json(res, 201, reaccionar(db, parts[2], data.emoji));
       // hito 10: el director avisa de que empieza a redactar la respuesta

@@ -4,13 +4,18 @@ import type { DatabaseSync } from 'node:sqlite';
  * Componentes en las respuestas de Nomos (docs/vivo-componentes.md): una respuesta es `text` y, si hace falta, de 1 a 6
  * bloques de un catálogo cerrado que valida el servicio. La IA elige entre lo que existe; no inventa componentes.
  */
-export const TIPOS = ['texto', 'tarea', 'pregunta', 'opciones', 'pasos', 'objeto', 'imagen', 'codigo', 'decision', 'aprobacion', 'aviso', 'prueba', 'regla'] as const;
+export const TIPOS = ['texto', 'tarea', 'pregunta', 'opciones', 'pasos', 'objeto', 'imagen', 'codigo', 'decision', 'aprobacion', 'aviso', 'prueba', 'regla', 'ajuste'] as const;
 export type TipoBloque = typeof TIPOS[number];
 export type Bloque = {tipo: TipoBloque; id: string; [campo: string]: unknown};
 export const MAX_BLOQUES = 6;
 const ORDENES = ['iniciar', 'seguir', 'recargar', 'reintentar'];
 const NIVELES = ['info', 'atencion', 'error'];
 const ESTADOS_PASO = ['hecho', 'ahora', 'pendiente'];
+/** `ajuste`: lo que la ventana sabe mover en el objeto (NomosParametros.cs); fuera de esto, `prop:<Componente>.<ruta>`. */
+export const PARAMETROS_AJUSTE = ['camara.campo', 'camara.tamano', 'luz.intensidad', 'luz.alcance', 'luz.color', 'posicion.x', 'posicion.y', 'posicion.z',
+  'rotacion.y', 'escala', 'audio.volumen', 'material.color'];
+const COLORES_AJUSTE = ['luz.color', 'material.color'];
+const numero = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
 
 /** Un error que dice qué bloque, por qué y cuáles hay: la IA corrige a la primera. */
 function mal(cual: string, porque: string): never {
@@ -86,6 +91,24 @@ export function validarBloques(db: DatabaseSync, bloques: unknown): Bloque[] {
         break;
       // lo publica Nomos solo (reglas.ts) a la segunda corrección de lo mismo
       case 'regla': if (!existe(db, 'reglas', b.reglaId)) mal(cual, `la regla «${String(b.reglaId)}» no existe`); break;
+      // un valor de tanteo que la persona mueve en vivo; no despierta al director (POST …/bloques/<id>/ajuste)
+      case 'ajuste': {
+        if (!texto(b.rutaObjeto) || !texto(b.etiqueta)) mal(cual, 'necesita «rutaObjeto» y «etiqueta»');
+        const p = String(b.parametro ?? '');
+        if (!PARAMETROS_AJUSTE.includes(p) && !/^prop:[A-Za-z_]\w*\.\S+$/.test(p))
+          mal(cual, `el parámetro «${p}» no existe. Parámetros: ${PARAMETROS_AJUSTE.join(', ')} o prop:<Componente>.<propiedad>`);
+        if (b.unidad !== undefined && typeof b.unidad !== 'string') mal(cual, '«unidad» es un texto');
+        if (COLORES_AJUSTE.includes(p)) {
+          for (const k of ['min', 'max', 'paso']) if (b[k] !== undefined) mal(cual, `un color no lleva «${k}»`);
+          break;
+        }
+        // una `prop:` sin rango puede ser un color: lo decide la ventana al leer la propiedad
+        if (p.startsWith('prop:') && b.min === undefined && b.max === undefined && b.paso === undefined) break;
+        for (const k of ['min', 'max']) if (!numero(b[k])) mal(cual, `un número necesita «${k}»`);
+        if ((b.min as number) >= (b.max as number)) mal(cual, '«min» menor que «max»');
+        if (b.paso !== undefined && !(numero(b.paso) && (b.paso as number) > 0)) mal(cual, '«paso» es un número mayor que 0');
+        break;
+      }
     }
     return b;
   });

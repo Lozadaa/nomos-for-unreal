@@ -38,6 +38,7 @@ const ejemplos = (ids: {taskId: string; decisionId: string; approvalId: string; 
   aviso: {nivel: 'atencion', texto: 'Nomos está en pausa', accion: {etiqueta: 'Seguir', orden: 'seguir'}},
   prueba: {titulo: 'Probar el tetris', objetivo: 'Haz una línea', rutaObjeto: '/Tetris3D'},
   regla: {reglaId: ids.reglaId},
+  ajuste: {rutaObjeto: '/Main Camera', parametro: 'camara.campo', etiqueta: 'Campo de visión', min: 30, max: 90, paso: 1, unidad: '°'},
 });
 
 function datos(db: any) {
@@ -139,4 +140,43 @@ test('la respuesta a un bloque despierta al director por evento y su brief ense�
   assert.equal(db.prepare("select count(*) n from commands where type='director.wake'").get()!.n, 1);
   assert.match(renderDirectorBrief(db, dataDir), /responde a «¿Cómo se ve el tablero\?»: «Desde arriba»/);
   void messageId;
+});
+
+const ajuste = {tipo: 'ajuste', id: 'fov', rutaObjeto: '/Main Camera', parametro: 'camara.campo', etiqueta: 'Campo de visión', min: 30, max: 90, paso: 1, unidad: '°'};
+
+test('ajuste: numérico con min < max, color sin rango, prop: libre y el catálogo en el error', t => {
+  const {db} = base(t);
+  assert.equal(validarBloques(db, [ajuste]).length, 1);
+  assert.equal(validarBloques(db, [{...ajuste, parametro: 'prop:Jugador.velocidad', etiqueta: 'Velocidad'}]).length, 1);
+  assert.equal(validarBloques(db, [{tipo: 'ajuste', id: 'c', rutaObjeto: '/Luz', parametro: 'luz.color', etiqueta: 'Color'}]).length, 1);
+  const {max, ...sinMax} = ajuste; void max;
+  assert.throws(() => validarBloques(db, [sinMax]), /«max»/);
+  assert.throws(() => validarBloques(db, [{...ajuste, min: 90, max: 30}]), /«min» menor que «max»/);
+  assert.throws(() => validarBloques(db, [{...ajuste, parametro: 'inventado'}]), /«inventado».*camara\.campo.*material\.color.*prop:/);
+  assert.throws(() => validarBloques(db, [{...ajuste, parametro: 'prop:sinpunto'}]), /prop:/);
+  assert.throws(() => validarBloques(db, [{tipo: 'ajuste', id: 'c', rutaObjeto: '/Luz', parametro: 'luz.color', etiqueta: 'Color', min: 0}]), /color.*«min»/);
+  assert.throws(() => validarBloques(db, [{...ajuste, rutaObjeto: ''}]), /«rutaObjeto»/);
+});
+
+test('ajustar guarda el valor y no despierta', async t => {
+  const {server, db} = await fixture(t), {dataDir} = base(t);
+  const {messageId} = await (await requestJson(server, 'POST', '/messages', {text: 'abre un poco la cámara', origin: 'unity'})).json();
+  await requestJson(server, 'POST', `/messages/${messageId}/reply`, {text: 'Hecho; ajústalo a tu gusto.', bloques: [ajuste, {tipo: 'texto', id: 't', md: 'x'}]});
+  const eventos = (tipo: string) => listEvents(db, 0).filter(e => e.type === tipo).length;
+  const antes = {recibidos: eventos('message.received'), despertares: Number(db.prepare("select count(*) n from commands where type='director.wake'").get()!.n)};
+  const ajustar = (bloque: string, valor: unknown) => requestJson(server, 'POST', `/messages/${messageId}/bloques/${bloque}/ajuste`, {valor});
+  assert.equal((await ajustar('fov', 48)).status, 201);
+  const r = await ajustar('fov', 52);
+  assert.equal(r.status, 201);
+  assert.equal(typeof (await r.json()).seq, 'number');
+  const [m] = await (await requestJson(server, 'GET', '/messages')).json();
+  assert.equal(m.replies[0].bloques[0].valorActual, 52);
+  assert.equal(m.replies[0].bloques[1].valorActual, undefined);
+  assert.equal(eventos('message.received'), antes.recibidos, 'no crea mensaje');
+  assert.equal(Number(db.prepare("select count(*) n from commands where type='director.wake'").get()!.n), antes.despertares, 'no despierta');
+  assert.equal(eventos('message.block_adjusted'), 2);
+  assert.equal((await ajustar('t', 3)).status, 400, 'un texto no se ajusta');
+  assert.equal((await ajustar('fov', 'mucho')).status, 400, 'un número es un número');
+  assert.equal((await ajustar('nada', 3)).status, 404);
+  assert.match(renderDirectorBrief(db, dataDir), /La persona dejó Campo de visión en 52/);
 });

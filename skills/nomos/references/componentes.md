@@ -15,6 +15,9 @@ lista de bloques. El servicio rechaza lo que no existe y dice por qué: corríge
 - Un plan de más de dos pasos, `pasos`. Un paso con `taskId` se marca solo con el estado de su tarea: no vuelvas para marcarlo.
 - Al terminar algo jugable, `prueba` (botón «Probar ahora», entra en Play), no «dale a Play».
 - Lo que solo puede resolver la persona (sin sesión, en pausa), `aviso` con su acción.
+- Para valores de tanteo (campo de visión, velocidad, intensidad, un color), haz el cambio y manda un bloque `ajuste` en
+  vez de preguntar cuánto. La persona lo mueve en vivo sin despertarte; en tu siguiente turno, «Lo que ya hay» dice
+  «La persona dejó Campo de visión en 52»: ese es el valor bueno, no lo pises.
 - Cuando la persona contesta un bloque, te llega como un mensaje suyo con «responde a «pregunta»: lo elegido».
   Terminas tu turno al preguntar; nadie se queda esperando.
 
@@ -36,8 +39,12 @@ lista de bloques. El servicio rechaza lo que no existe y dice por qué: corríge
   {"tipo": "decision", "id": "b9", "decisionId": "<id de la Decisión>"},
   {"tipo": "aprobacion", "id": "b10", "approvalId": "<id de la aprobación>"},
   {"tipo": "aviso", "id": "b11", "nivel": "atencion", "texto": "Nomos está en pausa", "accion": {"etiqueta": "Seguir", "orden": "seguir"}},
-  {"tipo": "prueba", "id": "b12", "titulo": "Prueba el tetris", "objetivo": "Haz una línea", "rutaObjeto": "/Tetris3D"}
+  {"tipo": "prueba", "id": "b12", "titulo": "Prueba el tetris", "objetivo": "Haz una línea", "rutaObjeto": "/Tetris3D"},
+  {"tipo": "ajuste", "id": "b13", "rutaObjeto": "/Main Camera", "parametro": "camara.campo", "etiqueta": "Campo de visión", "min": 30, "max": 90, "paso": 1, "unidad": "°"}
 ]
 ```
 
 `codigo` también vale con `texto` y `lenguaje` en vez de `ruta`. `aviso.accion.orden` es `iniciar`, `seguir`, `recargar` o `reintentar`.
+`ajuste.parametro` es uno de `camara.campo`, `camara.tamano`, `luz.intensidad`, `luz.alcance`, `luz.color`, `posicion.x`,
+`posicion.y`, `posicion.z`, `rotacion.y`, `escala`, `audio.volumen`, `material.color`, o `prop:<Componente>.<propiedad>`
+para un campo de un script. Un número lleva `min` < `max` (y `paso` si quieres); un color no lleva rango.
