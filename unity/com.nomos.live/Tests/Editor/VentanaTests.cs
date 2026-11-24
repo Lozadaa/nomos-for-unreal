@@ -299,8 +299,7 @@ namespace Nomos.Live.Tests
         public void Coste_en_dos_lineas_y_nada_sin_medicion()
         {
             var c = Json.Parse(@"{""ms"":48200,""entrada"":9100,""salida"":3300,""cache"":210000,""turnos"":3}");
-            Assert.AreEqual("Nomos tardó 48 s en 3 turnos
-12,4 k tokens (9,1 k de entrada, 3,3 k de salida) · 210 k de caché", NomosConversacion.TextoCoste(c));
+            Assert.AreEqual("Nomos tardó 48 s en 3 turnos\n12,4 k tokens (9,1 k de entrada, 3,3 k de salida) · 210 k de caché", NomosConversacion.TextoCoste(c));
             Assert.IsNull(NomosConversacion.TextoCoste(null));
         }
     }

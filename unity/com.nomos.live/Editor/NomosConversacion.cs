@@ -478,8 +478,7 @@ namespace Nomos.Live
             pie.Add(NomosUI.Texto(hora, "hora"));
             pie.Add(Marca(estado));
             pie.tooltip = Palabras(estado) + (hora.Length > 0 ? " · " + hora : "");
-            if (TextoCoste(coste) is string gasto) pie.tooltip += "
-" + gasto;
+            if (TextoCoste(coste) is string gasto) pie.tooltip += "\n" + gasto;
             burbuja.Add(pie);
             if (contexto != null) burbuja.tooltip = "Contexto: " + contexto;
             Copiable(burbuja, texto);
@@ -503,8 +502,7 @@ namespace Nomos.Live
             int s = (int)Math.Round(Json.Num(coste, "ms") / 1000);
             string tiempo = s < 60 ? $"{s} s" : $"{s / 60} min {s % 60} s";
             double entrada = Json.Num(coste, "entrada"), salida = Json.Num(coste, "salida");
-            return $"Nomos tardó {tiempo} en {NomosUI.Cuenta((int)Json.Num(coste, "turnos"), "turno", "turnos")}
-"
+            return $"Nomos tardó {tiempo} en {NomosUI.Cuenta((int)Json.Num(coste, "turnos"), "turno", "turnos")}\n"
                 + $"{NomosUI.Tokens(entrada + salida)} tokens ({NomosUI.Tokens(entrada)} de entrada, {NomosUI.Tokens(salida)} de salida) · {NomosUI.Tokens(Json.Num(coste, "cache"))} de caché";
         }
 
