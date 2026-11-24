@@ -3,8 +3,9 @@
 Paquete `com.lozadaa.ui-base`: elementos de UI para Canvas (uGUI) con sistemas de diseño hechos de tokens. Los fondos los
 dibuja Trazo (`com.nomos.trazo`) y el texto es TextMesh Pro con las fuentes de `com.lozadaa.fuentes`. Úsala antes de
 escribir un botón o un panel a mano. Trae botón, casilla, interruptor, deslizador, campo de texto, pestañas, lista, tarjeta, modal, ayuda al pasar el
-ratón, menú de clic derecho, barras de progreso y de vida, contador, aviso, botón de mantener pulsado e indicación de
-tecla o botón del mando. La lista al día está en `sistemas.json` y los ejemplos en el `LEEME.md` del paquete.
+ratón, menú de clic derecho, barras de progreso y de vida, contador, aviso, botón de mantener pulsado, indicación de
+tecla o botón del mando, pasos encadenados, marca que se dibuja y árbol de habilidades. Todo entra, sale y cambia de
+estado con transición. La lista al día está en `sistemas.json` y los ejemplos en el `LEEME.md` del paquete.
 
 ## Instalar
 
