@@ -36,6 +36,7 @@ const ejemplos = (ids: {taskId: string; decisionId: string; approvalId: string})
   aprobacion: {approvalId: ids.approvalId},
   aviso: {nivel: 'atencion', texto: 'Nomos está en pausa', accion: {etiqueta: 'Seguir', orden: 'seguir'}},
   prueba: {titulo: 'Probar el tetris', objetivo: 'Haz una línea', rutaObjeto: '/Tetris3D'},
+  comparacion: {titulo: 'La cámara', antes: {ruta: 'Library/NomosVivo/capturas/p1-antes.png'}, despues: {ruta: 'Library/NomosVivo/capturas/p1-despues.png', pie: 'Más baja'}},
 });
 
 function datos(db: any) {
@@ -77,6 +78,14 @@ test('bloques: cada fallo dice qué bloque, por qué y los tipos válidos', t =>
   ];
   for (const [bloques, error] of casos) assert.throws(() => validarBloques(db, bloques), error, JSON.stringify(bloques).slice(0, 60));
   assert.throws(() => validarBloques(db, [{tipo: 'carrusel', id: 'b1'}]), /^Error: invalid_bloque: /);
+});
+
+test('comparacion: antes y después con rutas dentro del proyecto', t => {
+  const {db} = base(t);
+  const ok = {tipo: 'comparacion', id: 'c1', antes: {ruta: 'a.png'}, despues: {ruta: 'b.png'}};
+  assert.equal(validarBloques(db, [ok]).length, 1);
+  assert.throws(() => validarBloques(db, [{...ok, despues: {pie: 'x'}}]), /invalid_bloque: .*despues/);
+  assert.throws(() => validarBloques(db, [{...ok, antes: {ruta: '../x.png'}}]), /invalid_bloque: .*antes/);
 });
 
 test('POST /messages/<id>/reply con bloques: GET /messages los devuelve; inválidos dan 400 invalid_bloque', async t => {

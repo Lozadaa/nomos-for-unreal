@@ -4,7 +4,8 @@ import type { DatabaseSync } from 'node:sqlite';
  * Componentes en las respuestas de Nomos (docs/vivo-componentes.md): una respuesta es `text` y, si hace falta, de 1 a 6
  * bloques de un catálogo cerrado que valida el servicio. La IA elige entre lo que existe; no inventa componentes.
  */
-export const TIPOS = ['texto', 'tarea', 'pregunta', 'opciones', 'pasos', 'objeto', 'imagen', 'codigo', 'decision', 'aprobacion', 'aviso', 'prueba'] as const;
+export const TIPOS = ['texto', 'tarea', 'pregunta', 'opciones', 'pasos', 'objeto', 'imagen', 'codigo', 'decision', 'aprobacion', 'aviso', 'prueba',
+  'comparacion'] as const;
 export type TipoBloque = typeof TIPOS[number];
 export type Bloque = {tipo: TipoBloque; id: string; [campo: string]: unknown};
 export const MAX_BLOQUES = 6;
@@ -75,6 +76,16 @@ export function validarBloques(db: DatabaseSync, bloques: unknown): Bloque[] {
       case 'imagen':
         if (!texto(b.ruta) && !texto(b.artifactId)) mal(cual, 'necesita «ruta» (dentro del proyecto) o «artifactId»');
         if (texto(b.ruta) && (String(b.ruta).includes('..') || /^([a-z]:|[\\/])/i.test(String(b.ruta)))) mal(cual, '«ruta» va dentro del proyecto');
+        break;
+      // antes y después de un paso: dos capturas del proyecto con un divisor que se arrastra
+      case 'comparacion':
+        if (b.titulo !== undefined && !texto(b.titulo)) mal(cual, '«titulo» es un texto');
+        for (const lado of ['antes', 'despues']) {
+          const l = b[lado] as Record<string, unknown> | undefined;
+          if (!l || typeof l !== 'object' || !texto(l.ruta)) mal(cual, `necesita «${lado}.ruta»`);
+          if (String(l.ruta).includes('..') || /^([a-z]:|[\\/])/i.test(String(l.ruta))) mal(cual, `«${lado}.ruta» va dentro del proyecto`);
+          if (l.pie !== undefined && !texto(l.pie)) mal(cual, `«${lado}.pie» es un texto`);
+        }
         break;
       case 'codigo': if (!texto(b.texto) && !texto(b.ruta)) mal(cual, 'necesita «texto» o «ruta»'); break;
       case 'aviso':
