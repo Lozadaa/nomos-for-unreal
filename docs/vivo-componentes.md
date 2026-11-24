@@ -1,0 +1,78 @@
+# Componentes en las respuestas de Nomos
+
+Palabras de Richard (2026-11-24): «quiero que el chat de respuesta la IA pueda mandar componentes como respuesta; a veces un mensaje no es suficiente: también un preguntas y respuestas en radio button, un card tipo una tarea seleccionable que te lleve a la tarea, y pueden ser muchos más componentes».
+
+Una respuesta de Nomos deja de ser solo texto: es un texto corto y, si hace falta, una lista de **bloques**. Cada bloque es un componente que la ventana dibuja de forma nativa (Unity ahora, Unreal y el panel web después). El catálogo es cerrado y lo valida el servicio: la IA elige entre lo que existe, no inventa componentes.
+
+## Cómo viaja
+
+- La IA responde con `nomos reply <messageId> --bloques <archivo.json> -- '<texto>'`, o por `POST /messages/<id>/reply {text, bloques}`.
+- `text` es obligatorio siempre: una frase que se entiende sola. Es lo que enseña quien todavía no sabe dibujar bloques (el panel web, un plugin viejo) y lo que lee un lector de pantalla.
+- `bloques` es una lista de 1 a 6 objetos `{tipo, id, …}`. `id` es corto y único dentro de la respuesta (`"b1"`).
+- El servicio rechaza con `400 invalid_bloque` y un mensaje que dice cuál y por qué: tipo que no existe, campo que falta, una tarea o decisión que no existe, más de 6 bloques. La lista de tipos válidos va en el error, para que la IA corrija a la primera.
+- `GET /messages` devuelve cada respuesta como `{text, at, bloques}`; un bloque contestado trae además `respuesta`.
+- Un bloque que la ventana no conoce se dibuja como una línea en `faint`: «Esta versión no sabe mostrar esto», y debajo el `text` de la respuesta ya lo cubre.
+
+## Cómo se contesta un bloque
+
+Pulsar en un bloque que pide algo (`pregunta`, `opciones`) llama a `POST /messages/<id>/bloques/<bloqueId>/respuesta {elegidas: [ids], texto?}`. El servicio:
+
+1. guarda la respuesta en el bloque (queda contestado y bloqueado; no se contesta dos veces);
+2. crea un mensaje de la persona con el texto de lo elegido («Cámara fija») y `respondeA: {messageId, bloqueId, elegidas}`;
+3. ese mensaje despierta al director como cualquier otro, por evento.
+
+Nadie espera escuchando: la IA terminó su turno al preguntar y vuelve a arrancar cuando llega la respuesta, con la pregunta y lo elegido en su brief.
+
+## Catálogo, versión 1
+
+| Tipo | Para qué | Campos |
+|---|---|---|
+| `texto` | Un párrafo más, con Markdown, entre otros bloques | `md` |
+| `tarea` | Tarjeta viva de una tarea; un clic lleva a ella | `taskId` |
+| `pregunta` | Una pregunta con opciones de botón de radio, o casillas si se puede elegir varias | `pregunta`, `opciones: [{id, etiqueta, detalle?, recomendada?}]` (2 a 6), `varias?`, `libre?` (añade un campo «Otra cosa») |
+| `opciones` | Respuestas rápidas en chips: pulsar una la envía como mensaje | `opciones: [{id, etiqueta}]` (2 a 5) |
+| `pasos` | Un plan o un avance, como lista con marcas | `titulo?`, `pasos: [{texto, estado: 'hecho' \| 'ahora' \| 'pendiente'}]` (2 a 8) |
+| `objeto` | Algo de la escena o del nivel; un clic lo encuadra y lo selecciona | `ruta`, `etiqueta` |
+| `imagen` | Una captura o una imagen del proyecto, con pie; un clic la abre grande | `ruta` (dentro del proyecto) o `artifactId`, `pie?` |
+| `codigo` | Un trozo de código o un archivo; un clic lo abre en el editor de código | `texto?` y `lenguaje?`, o `ruta` y `linea?` |
+| `decision` | Una Decisión de Nomos, contestable ahí mismo | `decisionId` |
+| `aprobacion` | Algo listo para aprobar, con Aprobar y Pedir cambios | `approvalId` |
+| `aviso` | Algo que la persona tiene que saber o hacer | `nivel: 'info' \| 'atencion' \| 'error'`, `texto`, `accion?: {etiqueta, orden}` con `orden` entre `iniciar`, `seguir`, `recargar`, `reintentar` |
+
+Ejemplo, tras «hazme un tetris»:
+
+```json
+{
+  "text": "Antes de empezar, dime cómo quieres la cámara.",
+  "bloques": [
+    {"tipo": "pregunta", "id": "b1", "pregunta": "¿Cómo se ve el tablero?",
+     "opciones": [
+       {"id": "frente", "etiqueta": "De frente", "detalle": "Como el clásico, plano", "recomendada": true},
+       {"id": "tres-cuartos", "etiqueta": "En tres cuartos", "detalle": "Se nota que es 3D"},
+       {"id": "cenital", "etiqueta": "Desde arriba"}]},
+    {"tipo": "pasos", "id": "b2", "titulo": "Lo que voy a hacer",
+     "pasos": [{"texto": "Tablero y piezas", "estado": "ahora"}, {"texto": "Caída y giro", "estado": "pendiente"},
+               {"texto": "Filas y puntos", "estado": "pendiente"}]}
+  ]
+}
+```
+
+## Cuándo usa la IA cada uno
+
+Va en `skills/nomos/references/componentes.md`, que el director lee:
+
+- Si la respuesta cabe en una frase, solo texto. Un bloque tiene que ahorrarle algo a la persona: leer, escribir o buscar.
+- Para elegir entre pocas opciones conocidas, `pregunta`, no una lista escrita a la que hay que contestar tecleando. Una sola pregunta por respuesta.
+- Al crear o nombrar una tarea, su bloque `tarea`, no su título entre comillas.
+- Al tocar o nombrar algo de la escena, su bloque `objeto`.
+- Al proponer un plan de más de dos pasos, `pasos`; y al avanzar, la misma lista con las marcas al día.
+- Lo que solo puede resolver la persona (sin sesión, en pausa), `aviso` con su acción.
+
+## Cómo se añade un componente
+
+1. Una fila en la tabla de arriba y su validación en `service/src/vivo/bloques.ts`.
+2. Su dibujo en cada ventana (`unity/com.nomos.live/Editor/Bloques/`, `plugin/NomosLive/…/Bloques/`), un archivo por tipo.
+3. Una línea en «Cuándo usa la IA cada uno» y un ejemplo en `componentes.md`.
+4. Su captura en `docs/capturas/vivo/`.
+
+Candidatos para la versión 2, sin hacer: comparar dos variantes lado a lado, una perilla (deslizador de un valor del juego), una tabla corta, un botón «Probar ahora» que entra en Play.
