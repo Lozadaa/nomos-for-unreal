@@ -124,22 +124,119 @@ const poll = (db: DatabaseSync, runId: string, key = randomUUID()) =>
 
 /** Lo que escribe una persona (panel o ventana de un motor) despierta al director a los 5 s, también en modo `sesion`. */
 export const ESPERA_PERSONA_MS = 5_000;
-const persona = (e: EventRow) => e.type === 'message.received' && ['web', 'unreal', 'unity'].includes(String(e.payload.origin));
 
-/** Pasada del planificador, sin director en marcha. Un mensaje de una persona pendiente y nadie escuchando
- *  (`status().listener`) encola un despertar a los `ESPERA_PERSONA_MS`, en cualquier modo. Lo demás, solo con
- *  `director.mode: "evento"`: el primer evento pendiente con `debounceSeconds` cumplidos (los de la ventana van en el mismo). */
+/**
+ * Garantía en vivo: tras un mensaje de una persona hay un director en marcha en 15 s y el mensaje queda acusado en 90 s;
+ * si no, el servicio lo reintenta solo (a los 10, 30 y 60 s) y al final le dice a la persona por qué, en llano.
+ * Todo esto es el tick del planificador: ninguna IA espera escuchando.
+ */
+export const REINTENTOS_PERSONA_MS = [10_000, 30_000, 60_000];
+const ORIGENES_PERSONA = ['web', 'unreal', 'unity'];
+type SinAcusar = {id: string; createdAt: string};
+
+/** Mensajes de una persona que nadie acusó ni respondió y que el servicio no dio ya por perdidos. Se lee de la tabla, no de
+ *  `wake_seq`: un despertar fallido o un reinicio movían el cursor y el mensaje se quedaba atrás para siempre. */
+export function sinAcusar(db: DatabaseSync): SinAcusar[] {
+  return db.prepare(`select id, created_at createdAt from messages m where acked_at is null and replied_at is null
+    and origin in (${ORIGENES_PERSONA.map(() => '?').join(',')})
+    and not exists(select 1 from events e where e.message_id=m.id and e.type='director.wake_abandoned') order by created_at, rowid`)
+    .all(...ORIGENES_PERSONA) as SinAcusar[];
+}
+
+/** Un aviso del servicio en la conversación (no es una respuesta del director: no cambia el estado del mensaje). */
+export function avisar(db: DatabaseSync, messageId: string, tipo: string, text: string): void {
+  appendEvent(db, 'message.notice', messageId, {messageId, tipo, text});
+}
+const avisado = (db: DatabaseSync, messageId: string, tipo: string) =>
+  !!db.prepare("select 1 from events where message_id=? and type='message.notice' and json_extract(payload,'$.tipo')=?").get(messageId, tipo);
+
+/** Claude Code sin sesión: reintentar no lo arregla, así que se avisa a la primera. */
+export const SIN_SESION = 'Claude Code no tiene sesión iniciada en esta máquina. Abre una terminal, ejecuta `claude auth login` y vuelve a escribir.';
+export const sesionCaida = (texto: string) => /failed to authenticate|not logged in|claude auth login|claude setup-token|please run \/login|invalid api key/i.test(texto);
+
+/** El motivo de un fallo de arranque, en una frase que dice qué hacer (nunca el error crudo). */
+export function motivoLlano(motivo: string): string {
+  const m = motivo.toLowerCase();
+  if (sesionCaida(motivo)) return SIN_SESION;
+  if (/enoent|not recognized|no se reconoce|command not found|claude.*not found/.test(m))
+    return 'No encuentro Claude Code en esta máquina: instálalo y vuelve a escribir.';
+  if (/se cerró sin acusar|terminal ya no existe/.test(m))
+    return 'El director arrancó pero se cerró sin leer tu mensaje: vuelve a escribir y, si se repite, mira «nomos doctor».';
+  if (/timeout|tiempo agotado|tardó|no terminó/.test(m)) return 'Claude Code tardó demasiado en arrancar: vuelve a escribir en un minuto.';
+  if (/orca/.test(m)) return 'No pude abrir el terminal de Orca: ábrelo o pon «launcher: process» en la configuración y vuelve a escribir.';
+  return 'No pude arrancar al director: mira «nomos doctor» y vuelve a escribir.';
+}
+
+/** Un despertar por mensaje de persona: el primero a los `ESPERA_PERSONA_MS`; si termina sin que el mensaje quede acusado
+ *  (falló al lanzar, o la run murió), otro a los 10, 30 y 60 s; tras el tercer reintento, aviso con el motivo y se deja. */
+function atenderPersona(db: DatabaseSync, m: SinAcusar, now: number): void {
+  const clave = `director.wake:m:${m.id}`;
+  const intentos = db.prepare(`select state, error, created_at createdAt, finished_at finishedAt, updated_at updatedAt from commands
+    where type='director.wake' and idempotency_key like ? order by created_at, rowid`).all(`${clave}:%`);
+  if (!intentos.length) {
+    if (now - Date.parse(m.createdAt) >= ESPERA_PERSONA_MS) enqueue(db, 'director.wake', {messageId: m.id}, `${clave}:1`);
+    return;
+  }
+  const ultimo = intentos.at(-1)!;
+  if (ultimo.state === 'pending' || ultimo.state === 'running') return;
+  // terminó y no hay director vivo (directorTick ya lo miró) pero el mensaje sigue sin acusar: ese intento falló
+  // una run `done` que no acusó el mensaje tampoco cuenta como buena (caso real: «Failed to authenticate» y salida a los 17 s)
+  const run = db.prepare(`select state, summary, finished_at finishedAt, json_extract(metadata,'$.lastLines') lineas from runs
+    where role='director' and created_at>=? order by created_at desc, rowid desc limit 1`).get(String(ultimo.createdAt));
+  const salida = `${run?.summary ?? ''}
+${run?.lineas ?? ''}
+${ultimo.error ?? ''}`;
+  const motivo = sesionCaida(salida) ? salida
+    : String(run?.state === 'failed' ? run.summary : run ? 'el director se cerró sin acusar el mensaje' : ultimo.error ?? 'sin run');
+  if (intentos.length > REINTENTOS_PERSONA_MS.length || sesionCaida(salida)) {
+    appendEvent(db, 'director.wake_abandoned', m.id, {messageId: m.id, motivo});
+    avisar(db, m.id, 'fallo', motivoLlano(motivo));
+    return;
+  }
+  const desde = Date.parse(String(run?.finishedAt ?? ultimo.finishedAt ?? ultimo.updatedAt));
+  if (now - desde < REINTENTOS_PERSONA_MS[intentos.length - 1]) return;
+  enqueue(db, 'director.wake', {messageId: m.id}, `${clave}:${intentos.length + 1}`);
+}
+
+// tras un reinicio, la run de director que quedó «en marcha» se sondea enseguida (su terminal ya no existe y se cierra)
+const sondeadas = new WeakMap<DatabaseSync, Set<string>>();
+
+/** Pasada del planificador. Un mensaje de una persona sin acusar y nadie escuchando (`status().listener`) despierta al
+ *  director (`atenderPersona`) en cualquier modo; en pausa recibe un aviso y espera a Seguir. El disco no frena esto:
+ *  atender a alguien no gasta disco. Lo demás, solo con `director.mode: "evento"`. */
 export function directorTick(ctx: Pick<WorkerContext, 'db' | 'dataDir'>, now = Date.now()): void {
   const {mode, debounceSeconds} = directorConfig(readConfig(ctx.dataDir));
   const active = activeRun(ctx.db);
-  // si su sondeo se perdió (Orca sin responder), un sondeo pasado el plazo la cierra
-  if (active) { if (now > Date.parse(JSON.parse(active.metadata as string).deadlineAt)) poll(ctx.db, active.id as string, 'plazo'); return; }
-  const pending = pendingWake(ctx.db, ctx.dataDir);
-  // en modo sesion los eventos se acumulan (nadie mueve wake_seq): se busca el mensaje, no solo el primero
-  const message = status(ctx.db).listener ? undefined : pending.find(persona);
-  if (message && now - Date.parse(message.createdAt) >= ESPERA_PERSONA_MS) { enqueue(ctx.db, 'director.wake', {}, `director.wake:${message.seq}`); return; }
-  const first = pending[0];
-  if (mode === 'evento' && first && now - Date.parse(first.createdAt) >= debounceSeconds * 1000) enqueue(ctx.db, 'director.wake', {}, `director.wake:${first.seq}`);
+  if (active) {
+    const vistas = sondeadas.get(ctx.db) ?? new Set<string>();
+    sondeadas.set(ctx.db, vistas);
+    if (!vistas.has(active.id as string)) { vistas.add(active.id as string); poll(ctx.db, active.id as string, 'arranque'); }
+    // si su sondeo se perdió (Orca sin responder), un sondeo pasado el plazo la cierra
+    else if (now > Date.parse(JSON.parse(active.metadata as string).deadlineAt)) poll(ctx.db, active.id as string, 'plazo');
+    return;
+  }
+  const st = status(ctx.db);
+  const personas = st.listener ? [] : sinAcusar(ctx.db);
+  if (personas.length) {
+    if (!st.paused) { atenderPersona(ctx.db, personas[0], now); return; }
+    for (const m of personas) if (!avisado(ctx.db, m.id, 'pausa')) avisar(ctx.db, m.id, 'pausa', 'Nomos está en pausa. Pulsa Seguir y te atiendo.');
+  }
+  const pending = pendingWake(ctx.db, ctx.dataDir), first = pending[0];
+  if (mode === 'evento' && !st.paused && first && now - Date.parse(first.createdAt) >= debounceSeconds * 1000) despertar(ctx.db, first.seq, now);
+}
+
+/** Despertares por evento (modo «evento», no de persona): tres como mucho, y el siguiente solo si el anterior falló hace 30 s. */
+export const DESPERTARES_MAX = 3, REINTENTO_DESPERTAR_MS = 30_000;
+
+/** Antes la clave `director.wake:<seq>` era única: si ese despertar fallaba, ningún tick podía volver a intentarlo. */
+function despertar(db: DatabaseSync, seq: number, now: number): void {
+  const previos = db.prepare(`select state, finished_at, updated_at from commands where type='director.wake'
+    and (idempotency_key=? or idempotency_key like ?) order by created_at, rowid`).all(`director.wake:${seq}`, `director.wake:${seq}:%`);
+  if (!previos.length) { enqueue(db, 'director.wake', {}, `director.wake:${seq}`); return; }
+  const ultimo = previos.at(-1)!;
+  if (ultimo.state !== 'failed' || previos.length >= DESPERTARES_MAX) return;
+  if (now - Date.parse(String(ultimo.finished_at ?? ultimo.updated_at)) < REINTENTO_DESPERTAR_MS) return;
+  enqueue(db, 'director.wake', {}, `director.wake:${seq}:${previos.length + 1}`);
 }
 
 /** Lanza una sesión corta de Claude Code en la raíz del juego con el mismo lanzador que los workers (Orca o proceso). */
@@ -147,10 +244,11 @@ export const directorWake: Handler = async (_cmd, ctx) => {
   const {db, orca, dataDir, projectDir} = ctx;
   if (activeRun(db)) return {skipped: 'director en marcha'};
   const events = pendingWake(db, dataDir);
-  if (!events.length) return {skipped: 'sin eventos'};
+  // un mensaje de persona sin acusar despierta aunque el cursor `wake_seq` ya lo haya dejado atrás
+  if (!events.length && !sinAcusar(db).length) return {skipped: 'sin eventos'};
   const brief = renderDirectorBrief(db, dataDir), file = join(dataDir, 'director-brief.md');
   // el cursor avanza antes de lanzar: si el lanzamiento falla, el siguiente evento vuelve a lanzar
-  db.prepare('update director set wake_seq=? where id=1').run(events.at(-1)!.seq);
+  if (events.length) db.prepare('update director set wake_seq=? where id=1').run(events.at(-1)!.seq);
   writeAtomic(file, brief);
   const model = roleModel(readConfig(dataDir), 'director'), sessionId = randomUUID();
   const run = startRun(db, {taskId: 'director', role: 'director', provider: 'claude', model,
@@ -163,9 +261,7 @@ export const directorWake: Handler = async (_cmd, ctx) => {
   } catch (error) {
     const motivo = error instanceof Error ? error.message : String(error);
     finishRun(db, run.id, 'failed', motivo);
-    // Nomos en vivo: quien escribió no se queda mirando un «Enviado» mudo; el mensaje sigue pendiente para el siguiente despertar
-    for (const e of events) if (e.type === 'message.received' && e.messageId)
-      appendEvent(db, 'reply.published', e.messageId, {messageId: e.messageId, text: `No pude arrancar para atenderte (${motivo}). Tu mensaje sigue en cola.`});
+    // el mensaje sigue sin acusar: directorTick lo reintenta a los 10, 30 y 60 s y al final avisa a la persona en llano
     throw error;
   }
   poll(db, run.id);
@@ -185,7 +281,14 @@ export const directorPoll: Handler = async (cmd, ctx) => {
     await close('failed', `El director no terminó en ${maxMinutes} min`);
     throw new Error(`orca: el director no terminó en ${maxMinutes} min`);
   }
-  const page = await orca.terminalRead(run.sessionRef!, run.metadata.cursor);
+  let page;
+  try { page = await orca.terminalRead(run.sessionRef!, run.metadata.cursor); }
+  catch (error) {
+    // el terminal ya no existe (reinicio del servicio, proceso muerto): la run se cierra y el mensaje vuelve a atenderse
+    if (run.sessionRef && await orca.terminalAlive(run.sessionRef).catch(() => false)) throw error;
+    await close('failed', 'El director se cerró: su terminal ya no existe');
+    return {cerrada: 'terminal perdido'};
+  }
   const lastLines = [...run.metadata.lastLines ?? [], ...page.text.split('\n')].map(l => l.replace(/[│┃╭╮╰╯─━]/g, '').trim()).filter(Boolean).slice(-20);
   const idlePolls = lastLines.length && await orca.terminalIsIdle(run.sessionRef!) ? (run.metadata.idlePolls ?? 0) + 1 : 0;
   updateRun(db, run.id, {cursor: page.cursor, lastLines, idlePolls});

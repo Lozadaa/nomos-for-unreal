@@ -103,3 +103,26 @@ test('GET /messages da el texto limpio y el contexto del motor aparte', async t 
   assert.equal(lista[1].text, 'hola desde la web');
   assert.equal(lista[1].contexto, null);
 });
+
+test('reacción: un emoji por mensaje, la última sustituye a la anterior, y GET /messages la devuelve', async t => {
+  const {server, db} = await fixture(t);
+  const r = await requestJson(server, 'POST', '/messages', {text: 'baja la cámara', origin: 'unity'});
+  const {messageId} = await r.json();
+  assert.equal((await requestJson(server, 'POST', `/messages/${messageId}/reaccion`, {emoji: '👀'})).status, 201);
+  assert.equal((await requestJson(server, 'POST', `/messages/${messageId}/reaccion`, {emoji: '👍🏽'})).status, 201);
+  const mensajes = await (await requestJson(server, 'GET', '/messages')).json();
+  assert.equal(mensajes[0].reaccion, '👍🏽');
+  assert.equal(listEvents(db, 0).filter(e => e.type === 'message.reaction').length, 2);
+  for (const malo of ['hola', '', '👀 vale', 3])
+    assert.equal((await requestJson(server, 'POST', `/messages/${messageId}/reaccion`, {emoji: malo})).status, 400, String(malo));
+  assert.equal((await requestJson(server, 'POST', '/messages/no-existe/reaccion', {emoji: '👀'})).status, 404);
+});
+
+test('texto con tildes, signos, emoji y Markdown: se guarda y se devuelve tal cual', async t => {
+  const {server} = await fixture(t);
+  const texto = 'á ñ ¿ « » · … — 😞\n**negrita**, _cursiva_, `código`\n- uno\n- dos';
+  await requestJson(server, 'POST', '/messages', {text: texto, origin: 'unity', contexto: {nivel: 'Ring', seleccion: ['Cámara']}});
+  const [m] = await (await requestJson(server, 'GET', '/messages')).json();
+  assert.equal(m.text, texto);
+  assert.equal(m.contexto, 'escena: Ring · selección: Cámara');
+});

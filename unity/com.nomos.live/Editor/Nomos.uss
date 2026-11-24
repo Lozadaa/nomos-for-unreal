@@ -223,3 +223,57 @@
 .nomos .tarjeta.fila-tarea.dos-lineas { flex-direction: column; align-items: stretch; }
 .nomos .dos-lineas .titulo-tarea { margin-right: 0; }
 .nomos .dos-lineas .lado-tarea { margin-top: 4px; }
+
+/* ---- iconos de Lucide (Editor/Icons): 16 px junto a texto, 20 px solos; dim en reposo, fg al pasar el ratón ---- */
+.nomos .icono { width: 16px; height: 16px; -unity-background-image-tint-color: var(--dim); }
+.nomos .pulsable:hover .icono, .nomos .icono.activo { -unity-background-image-tint-color: var(--fg); }
+.nomos .solo-icono .icono { width: 20px; height: 20px; }
+.nomos .boton.solo-icono { padding: 0 4px; }
+.nomos .icono.i-bad { -unity-background-image-tint-color: var(--bad); }
+.nomos .icono.i-run { -unity-background-image-tint-color: var(--run); }
+.nomos .icono.i-faint { -unity-background-image-tint-color: var(--faint); }
+.nomos .principal .icono, .nomos .enviar .icono { -unity-background-image-tint-color: var(--inv); }
+
+/* ---- el ratón dice qué se puede pulsar: una sola regla ---- */
+.nomos .pulsable, .nomos .unity-foldout__toggle { cursor: link; }
+.nomos .pulsable:disabled { cursor: arrow; }
+
+/* ---- estados de una sección: recargar arriba, error con Reintentar ---- */
+.nomos .carga-cabecera { margin: 0 16px 4px 16px; min-height: 28px; }
+.nomos .linea-error { margin: 0 16px 8px 16px; padding: 8px 12px; border-radius: var(--r-card); background-color: var(--s1); border-width: 1px; border-color: var(--line); }
+.nomos .linea-error .aviso { margin: 0; }
+
+/* ---- confirmación con el estilo de Nomos ---- */
+.nomos.velo { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.6); justify-content: center; align-items: center; }
+.nomos .confirmar { background-color: var(--s1); border-width: 1px; border-color: var(--line2); border-radius: var(--r-detalle); padding: 24px; max-width: 420px; margin: 16px; }
+
+/* ---- conversación: marcas tipo WhatsApp dentro de la burbuja ---- */
+.nomos .burbuja.mia { margin-bottom: 4px; }
+.nomos .pie { flex-direction: row; align-self: flex-end; align-items: center; margin-top: 4px; }
+.nomos .pie .hora { color: var(--faint); font-size: var(--t-apoyo); -unity-font-definition: var(--font-mono); margin-right: 4px; }
+.nomos .marca { width: 14px; height: 14px; }
+.nomos .escribiendo { flex-direction: row; align-self: flex-start; padding: 12px; }
+.nomos .escribiendo .punto { width: 6px; height: 6px; margin-right: 4px; -unity-background-image-tint-color: var(--dim); transition-property: opacity; transition-duration: 0.3s; }
+.nomos .escribiendo .punto.apagado { opacity: 0.3; }
+.nomos .fallo { align-self: flex-end; align-items: flex-end; margin-top: 4px; }
+.nomos .demora { align-self: flex-end; color: var(--faint); font-size: var(--t-apoyo); margin-top: 4px; }
+.nomos .aviso-nomos { align-self: flex-start; color: var(--faint); font-size: var(--t-apoyo); margin-top: 8px; max-width: 80%; }
+.nomos .aviso-nomos.bad { color: var(--bad); }
+.nomos .reaccion {
+    position: absolute; left: -8px; bottom: -12px; height: 20px; padding: 0 4px; border-radius: 10px;
+    background-color: var(--s3); border-width: 1px; border-color: var(--bg); -unity-text-align: middle-center;
+    opacity: 0; scale: 0.6 0.6; transition-property: opacity, scale; transition-duration: 0.12s;
+}
+.nomos .reaccion.visible { opacity: 1; scale: 1 1; }
+.nomos .md Label, .nomos Label.md { white-space: normal; }
+
+/* ---- selección bajo la caja de escribir ---- */
+.nomos .seleccion { flex-direction: row; flex-wrap: wrap; align-items: center; margin: 0 16px 12px 16px; min-height: 24px; }
+.nomos .chip-sel { flex-direction: row; align-items: center; height: 24px; padding: 0 4px 0 8px; margin: 0 8px 4px 0; border-radius: var(--r-chip); background-color: var(--s2); border-width: 1px; border-color: var(--line2); }
+.nomos .chip-sel Label { font-size: var(--t-apoyo); }
+.nomos .chip-sel .quitar { width: 20px; height: 20px; min-width: 20px; padding: 0; margin: 0 0 0 4px; border-width: 0; background-color: rgba(0, 0, 0, 0); }
+.nomos .chip-sel .quitar .icono { width: 12px; height: 12px; }
+.nomos .escribir { margin-bottom: 4px; }
+
+/* ---- cursor del agente: mouse-pointer-2 de Lucide relleno de su color, con borde bg ---- */
+.nomos-cursor .flecha-fondo { --unity-image-tint-color: var(--bg); }

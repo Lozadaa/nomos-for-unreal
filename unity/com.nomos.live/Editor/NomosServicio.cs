@@ -180,28 +180,45 @@ namespace Nomos.Live
             catch (Exception) { return null; }
         }
 
-        public static void Get(string ruta, Action<bool, string> alTerminar, int timeout = 10) => Pedir("GET", ruta, null, timeout, alTerminar);
-        public static void Post(string ruta, object cuerpo, Action<bool, string> alTerminar = null, int timeout = 10) => Pedir("POST", ruta, cuerpo, timeout, alTerminar);
+        /// <summary>
+        /// Lo que vuelve de una petición. `SinServicio`: no se llegó a pedir (Nomos no está listo o no hay service.json):
+        /// la fila de estado ya lo dice y una sección no debe pintarlo como error. `Ok`: 2xx.
+        /// </summary>
+        public struct Respuesta
+        {
+            public bool SinServicio;
+            public long Codigo;
+            public string Texto;
+            public bool Ok => !SinServicio && Codigo >= 200 && Codigo < 300;
+        }
 
-        /// <summary>Solo con el servicio Listo; si no, responde (false, null) sin tocar la red.</summary>
-        static void Pedir(string metodo, string ruta, object cuerpo, int timeout, Action<bool, string> alTerminar)
+        public static void Get(string ruta, Action<Respuesta> alTerminar, int timeout = 10) => Pedir("GET", ruta, null, timeout, alTerminar);
+        public static void Post(string ruta, object cuerpo, Action<Respuesta> alTerminar, int timeout = 10) => Pedir("POST", ruta, cuerpo, timeout, alTerminar);
+        public static void Get(string ruta, Action<bool, string> alTerminar, int timeout = 10) => Pedir("GET", ruta, null, timeout, r => alTerminar?.Invoke(r.Ok, r.Texto));
+        public static void Post(string ruta, object cuerpo, Action<bool, string> alTerminar = null, int timeout = 10) => Pedir("POST", ruta, cuerpo, timeout, r => alTerminar?.Invoke(r.Ok, r.Texto));
+
+        /// <summary>Solo con el servicio Listo; si no, responde SinServicio sin tocar la red. El cuerpo va y vuelve en UTF-8.</summary>
+        static void Pedir(string metodo, string ruta, object cuerpo, int timeout, Action<Respuesta> alTerminar)
         {
             var conexion = Estado == NomosEstado.Listo ? LeerConexion() : null;
-            if (conexion == null) { alTerminar?.Invoke(false, null); return; }
+            if (conexion == null) { alTerminar?.Invoke(new Respuesta { SinServicio = true }); return; }
             var req = new UnityWebRequest(conexion.Value.url + ruta, metodo) { downloadHandler = new DownloadHandlerBuffer(), timeout = timeout };
             if (cuerpo != null)
             {
                 req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(Json.Write(cuerpo)));
-                req.SetRequestHeader("Content-Type", "application/json");
+                req.SetRequestHeader("Content-Type", "application/json; charset=utf-8");
             }
             req.SetRequestHeader("Authorization", "Bearer " + conexion.Value.token);
             req.SendWebRequest().completed += _ =>
             {
                 var resultado = req.result;
-                string texto = req.downloadHandler?.text;
+                long codigo = req.responseCode;
+                // los bytes, no downloadHandler.text: sin charset en la cabecera, .text puede no leerlos como UTF-8
+                var datos = req.downloadHandler?.data;
+                string texto = datos == null ? null : Encoding.UTF8.GetString(datos);
                 req.Dispose();
                 if (resultado == UnityWebRequest.Result.ConnectionError) MarcarCaido();
-                alTerminar?.Invoke(resultado == UnityWebRequest.Result.Success, texto);
+                alTerminar?.Invoke(new Respuesta { Codigo = resultado == UnityWebRequest.Result.ConnectionError ? 0 : codigo, Texto = texto });
             };
         }
 

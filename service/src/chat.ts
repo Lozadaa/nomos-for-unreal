@@ -10,10 +10,25 @@ export type MessageState = 'recibido' | 'leido' | 'respondiendo' | 'respondido';
 export type MessageLink = {kind: 'task' | 'decision' | 'correction'; taskId: string; decisionId?: string; at: string};
 export type ChatMessage = {id: string; text: string; createdAt: string; state: MessageState; readAt: string | null; typingAt: string | null;
   repliedAt: string | null; timedOut: boolean; /** hito 27: «Ana (UI)» si lo envió un compañero del equipo */ from: string | null;
-  /** Nomos en vivo: lo que la persona tenía delante en el motor («escena: X · selección: a, b»); va aparte del texto, que el chat enseña limpio */ contexto: string | null; replies: {text: string; at: string}[]; links: MessageLink[]};
+  /** Nomos en vivo: lo que la persona tenía delante en el motor («escena: X · selección: a, b»); va aparte del texto, que el chat enseña limpio */ contexto: string | null; replies: {text: string; at: string}[]; links: MessageLink[];
+  /** Garantía en vivo (docs/vivo-protocolo.md): hay un director arrancando o en marcha y aún no lo acusó */ entregado: boolean;
+  /** entregado hace más de 90 s sin acuse: «Nomos está arrancando, tarda más de lo normal» */ demora: boolean;
+  /** el servicio dejó de intentarlo: el motivo en llano, qué hacer (también está en `avisos`) */ fallo: string | null;
+  /** avisos del servicio en la conversación (pausa, fallo); no son respuestas y no cambian `state` */ avisos: {tipo: string; text: string; at: string}[];
+  /** reacción de Nomos al mensaje (un emoji) o null */ reaccion: string | null};
 
 const linkTypes: Record<string, MessageLink['kind']> = {'task.created': 'task', 'decision.opened': 'decision', 'worker.message_sent': 'correction'};
 const replyTypes = ['message.replied', 'reply.published'];
+
+/** Un emoji solo (con sus modificadores, banderas o secuencias con ZWJ), sin texto alrededor. */
+const unEmoji = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2})(?:\uFE0F|\p{Emoji_Modifier}|\u200D(?:\p{Extended_Pictographic})\uFE0F?)*$/u;
+
+/** Nomos en vivo: Nomos reacciona a un mensaje con un emoji (`message.reaction`); la última reacción sustituye a la anterior. */
+export function reaccionar(db: DatabaseSync, messageId: string, emoji: unknown): {seq: number; emoji: string} {
+  if (!getMessage(db, messageId)) throw new Error('unknown_message');
+  if (typeof emoji !== 'string' || !unEmoji.test(emoji.trim())) throw new Error('invalid_emoji');
+  return {...appendEvent(db, 'message.reaction', messageId, {messageId, emoji: emoji.trim()}), emoji: emoji.trim()};
+}
 
 /** El director empieza a redactar: `director.typing {messageId, since}`. */
 export function startTyping(db: DatabaseSync, messageId: string): {seq: number} {
@@ -47,6 +62,10 @@ export function linkedMessage(db: DatabaseSync, explicit: unknown, now = new Dat
 /** Los mensajes con su estado, sus respuestas (la primera corta y el cierre) y lo que se creó a partir de ellos. */
 export function listMessages(db: DatabaseSync, limit = 200): ChatMessage[] {
   const rows = db.prepare(`select id,text,origin,created_at,acked_at,typing_at,replied_at,timed_out_at from messages order by created_at desc limit ?`).all(limit).reverse();
+  // garantía en vivo: el director arrancando o en marcha (run de director viva o despertar pendiente)
+  const vivo = db.prepare("select started_at s from runs where role='director' and state='running' order by started_at desc limit 1").get();
+  const despertando = !!db.prepare("select 1 from commands where type='director.wake' and state in ('pending','running')").get();
+  const ahora = Date.now();
   return rows.map(row => {
     const id = row.id as string;
     const events = db.prepare('select type,payload,created_at from events where message_id=? order by seq').all(id);
@@ -65,7 +84,15 @@ export function listMessages(db: DatabaseSync, limit = 200): ChatMessage[] {
     // el texto guardado lleva la línea del motor para el director; el chat la recibe aparte
     const motor = /\n\[(?:Unreal|Unity)\] ([^\n]*)$/.exec(row.text as string);
     const limpio = motor ? (row.text as string).slice(0, motor.index) : row.text as string;
+    const avisos = events.filter(e => e.type === 'message.notice').map(e => { const p = JSON.parse(e.payload as string);
+      return {tipo: String(p.tipo ?? ''), text: String(p.text ?? ''), at: e.created_at as string}; });
+    const fallo = events.some(e => e.type === 'director.wake_abandoned') ? avisos.findLast(a => a.tipo === 'fallo' || a.tipo === 'sesion')?.text ?? null : null;
+    const reaccion = events.findLast(e => e.type === 'message.reaction');
+    const pendiente = !row.acked_at && !lastReply && !fallo && row.origin !== 'equipo';
+    const entregado = pendiente && (!!vivo || despertando);
+    const demora = entregado && !!vivo && ahora - Math.max(Date.parse(vivo.s as string), Date.parse(row.created_at as string)) > 90_000;
     return {id, text: peer ? peer[2] : limpio, contexto: motor ? motor[1] : null, from: peer ? peer[1] : null, createdAt: row.created_at as string, state, readAt: row.acked_at as string | null, typingAt,
-      repliedAt: lastReply, timedOut: !!row.timed_out_at, replies, links};
+      repliedAt: lastReply, timedOut: !!row.timed_out_at, replies, links, entregado, demora, fallo, avisos,
+      reaccion: reaccion ? String(JSON.parse(reaccion.payload as string).emoji ?? '') || null : null};
   });
 }

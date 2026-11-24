@@ -13,27 +13,29 @@ namespace Nomos.Live
     public class NomosTeEsperan
     {
         public const string ClaseRecomendada = "nomos-recomendada";
-        public readonly VisualElement Raiz = new ScrollView();
+        public readonly VisualElement Raiz = new VisualElement();
+        public readonly NomosCarga Carga;
+        readonly ScrollView lista = new ScrollView();
         readonly VisualElement decisiones = new VisualElement(), aprobaciones = new VisualElement(), vacio;
-        readonly Label aviso;
-        bool errorD, errorA;
+        bool errorD, errorA, leidasD, leidasA;
         string ultimoD, ultimoA;
         int version = -1;
         int nDecisiones, nAprobaciones;
-        bool leidas;
         public event Action<int> CuentaCambio;
 
         public NomosTeEsperan()
         {
-            Raiz.AddToClassList("lista");
-            aviso = NomosUI.Texto(NomosConversacion.NoPudeLeer, "aviso");
-            aviso.style.display = DisplayStyle.None;
-            Raiz.Add(aviso);
-            Raiz.Add(decisiones);
-            Raiz.Add(aprobaciones);
+            Raiz.style.flexGrow = 1;
+            Carga = new NomosCarga(Refrescar);
+            Raiz.Add(Carga.Cabecera);
+            Raiz.Add(Carga.LineaError);
+            lista.AddToClassList("lista");
+            Raiz.Add(lista);
+            lista.Add(decisiones);
+            lista.Add(aprobaciones);
             vacio = NomosUI.Vacio("Nada te espera.\nCuando Nomos necesite que decidas o apruebes algo, aparecerá aquí.");
             vacio.style.display = DisplayStyle.None;
-            Raiz.Add(vacio);
+            lista.Add(vacio);
             NomosUI.Fantasmas(decisiones, 3);
         }
 
@@ -41,8 +43,21 @@ namespace Nomos.Live
 
         public void Refrescar()
         {
-            NomosServicio.Get("/decisions?state=open", (ok, texto) => { if (ok) PintarDecisiones(texto); else { errorD = true; Contar(); } });
-            NomosServicio.Get("/approvals", (ok, texto) => { if (ok) PintarAprobaciones(texto); else { errorA = true; Contar(); } });
+            NomosServicio.Get("/decisions?state=open", RecibirDecisiones);
+            NomosServicio.Get("/approvals", RecibirAprobaciones);
+        }
+
+        /// <summary>Sin servicio no es un error; 2xx se pinta (lista vacía = vacío); lo demás, error.</summary>
+        public void RecibirDecisiones(NomosServicio.Respuesta r)
+        {
+            if (r.SinServicio) return;
+            if (r.Ok) PintarDecisiones(r.Texto); else { errorD = true; Contar(); }
+        }
+
+        public void RecibirAprobaciones(NomosServicio.Respuesta r)
+        {
+            if (r.SinServicio) return;
+            if (r.Ok) PintarAprobaciones(r.Texto); else { errorA = true; Contar(); }
         }
 
         public void PintarDecisiones(string json)
@@ -57,7 +72,7 @@ namespace Nomos.Live
             decisiones.Clear();
             nDecisiones = lista.Count;
             foreach (var d in lista) decisiones.Add(Decision(d));
-            leidas = true;
+            leidasD = true;
             Contar();
         }
 
@@ -72,13 +87,22 @@ namespace Nomos.Live
             var aviso = NomosUI.Texto("", "aviso");
             aviso.style.display = DisplayStyle.None;
             string id = Json.Str(d, "id");
-            foreach (var o in Json.Lista(Json.De(d, "options")))
+            var lasOpciones = Json.Lista(Json.De(d, "options"));
+            string laRecomendada = lasOpciones.Where(o => Json.Bool(o, "recommended")).Select(o => Json.Str(o, "label")).FirstOrDefault();
+            foreach (var o in lasOpciones)
             {
                 string optionId = Json.Str(o, "id");
                 bool recomendada = Json.Bool(o, "recommended");
                 var opcion = NomosUI.Caja("opcion");
                 Button b = null;
-                b = NomosUI.Boton(Json.Str(o, "label"), () => Resolver(id, optionId, opciones, opcion, aviso), principal: recomendada);
+                string etiqueta = Json.Str(o, "label");
+                b = NomosUI.Boton(etiqueta, () =>
+                {
+                    // elegir otra que la recomendada no tiene vuelta atrás: se confirma
+                    if (recomendada || laRecomendada == null) Resolver(id, optionId, opciones, opcion, aviso);
+                    else NomosConfirmar.Pedir(Contenedor(caja), $"Vas a elegir «{etiqueta}» en vez de la recomendada («{laRecomendada}»). Nomos seguirá por ahí.",
+                        "Elegir " + etiqueta, () => Resolver(id, optionId, opciones, opcion, aviso));
+                }, principal: recomendada);
                 b.tooltip = Json.Str(o, "description");
                 opcion.Add(b);
                 if (recomendada)
@@ -122,6 +146,7 @@ namespace Nomos.Live
             var pendientes = Json.Lista(Json.De(datos, "items")).Where(a => Json.Str(a, "state") == "pending").ToList();
             nAprobaciones = pendientes.Count;
             foreach (var a in pendientes) aprobaciones.Add(Aprobacion(a));
+            leidasA = true;
             Contar();
         }
 
@@ -158,7 +183,9 @@ namespace Nomos.Live
             {
                 cambios.Clear();
                 TextField campo = null;
-                campo = NomosUI.Campo("Qué hay que cambiar (Enter envía, Esc cancela)", t => hacer("changes", new Dictionary<string, object> { { "text", t } }), () => cambios.Clear(), varias: true);
+                campo = NomosUI.Campo("Qué hay que cambiar (Enter envía, Esc cancela)", t => NomosConfirmar.Pedir(Contenedor(caja),
+                    "La tarea vuelve a quien la hizo con tus cambios y deja de estar lista para aprobar.", "Pedir cambios",
+                    () => hacer("changes", new Dictionary<string, object> { { "text", t } })), () => cambios.Clear(), varias: true);
                 cambios.Add(campo);
                 campo.schedule.Execute(() => campo.Focus());
             };
@@ -188,12 +215,15 @@ namespace Nomos.Live
             return caja;
         }
 
+        /// <summary>Donde se abre una confirmación: la ventana entera si ya está en un panel.</summary>
+        internal static VisualElement Contenedor(VisualElement e) => e.panel?.visualTree ?? e;
+
         void Contar()
         {
             bool error = errorD || errorA;
-            aviso.style.display = error ? DisplayStyle.Flex : DisplayStyle.None;
-            if (error && !leidas) decisiones.Clear();
-            vacio.style.display = leidas && !error && Cuenta == 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            if (error) Carga.Error(); else if (leidasD && leidasA) Carga.Bien();
+            if (error && !(leidasD || leidasA)) decisiones.Clear();
+            vacio.style.display = leidasD && leidasA && !error && Cuenta == 0 ? DisplayStyle.Flex : DisplayStyle.None;
             CuentaCambio?.Invoke(Cuenta);
         }
     }

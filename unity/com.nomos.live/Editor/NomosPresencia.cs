@@ -97,7 +97,8 @@ namespace Nomos.Live
             var local = sv.rootVisualElement.WorldToLocal(GUIUtility.GUIToScreenPoint(punto) - sv.position.position);
             cursor.style.left = local.x;
             cursor.style.top = local.y;
-            float angulo = fuera ? Mathf.Atan2(gui.y - punto.y, gui.x - punto.x) * Mathf.Rad2Deg : -135f;
+            // mouse-pointer-2 ya apunta arriba a la izquierda (-135°); fuera de la vista se gira hacia el objeto
+            float angulo = fuera ? Mathf.Atan2(gui.y - punto.y, gui.x - punto.x) * Mathf.Rad2Deg + 135f : 0f;
             cursor.Q(className: "flechas").style.rotate = new Rotate(new Angle(angulo, AngleUnit.Degree));
             cursor.Q<Image>(className: "flecha").tintColor = a.color;
             cursor.Q(className: "etiqueta").style.backgroundColor = a.color;
@@ -110,7 +111,7 @@ namespace Nomos.Live
 
         static Image Flecha(string clase)
         {
-            var img = new Image { image = NomosIconos.Flecha(), scaleMode = ScaleMode.ScaleToFit };
+            var img = new Image { vectorImage = NomosIconos.Cursor(), scaleMode = ScaleMode.ScaleToFit };
             img.AddToClassList(clase);
             return img;
         }
@@ -120,6 +121,7 @@ namespace Nomos.Live
             if (cursores.TryGetValue(a.runId, out var c) && c.panel != null) return c;
             c = NomosUI.Aplicar(new VisualElement { pickingMode = PickingMode.Position });
             c.AddToClassList("nomos-cursor");
+            c.AddToClassList(NomosUI.Pulsable);
             var flechas = NomosUI.Caja("flechas");
             flechas.Add(Flecha("flecha-fondo"));
             flechas.Add(Flecha("flecha"));

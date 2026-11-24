@@ -186,9 +186,105 @@ namespace Nomos.Live.Tests
             var tareas = new NomosTareas();
             tareas.Pintar("{esto no es json");
             Assert.IsTrue(tareas.Raiz.Query<Label>().ToList().Any(l => l.text.StartsWith("No pude leer Nomos")));
+            Assert.IsTrue(tareas.Carga.HayError);
             var espera = new NomosTeEsperan();
             espera.PintarDecisiones(null);
-            Assert.IsTrue(espera.Raiz.Query<Label>().ToList().Any(l => l.text.StartsWith("No pude leer Nomos")));
+            Assert.IsTrue(espera.Carga.HayError);
+        }
+
+        // Las respuestas reales de un Nomos sin nada (comprobadas contra el servicio del dueño), tal cual: vacío, no error.
+        static NomosServicio.Respuesta R(string texto, long codigo = 200) => new NomosServicio.Respuesta { Codigo = codigo, Texto = texto };
+        static bool Dice(VisualElement e, string inicio) => e.Query<Label>().ToList().Any(l => l.text.StartsWith(inicio) && l.style.display != DisplayStyle.None);
+
+        [Test]
+        public void Estados_TareasVacias_EsVacioNoError()
+        {
+            var t = new NomosTareas();
+            t.Recibir(R("[]"));
+            Assert.IsFalse(t.Carga.HayError);
+            Assert.IsTrue(Dice(t.Raiz, "No hay tareas todavía"));
+        }
+
+        [Test]
+        public void Estados_TeEsperanVacio_EsVacioNoError()
+        {
+            var e = new NomosTeEsperan();
+            e.RecibirDecisiones(R("[]"));
+            e.RecibirAprobaciones(R("{\"pending\":0,\"items\":[],\"general\":[]}"));
+            Assert.IsFalse(e.Carga.HayError);
+            Assert.IsTrue(Dice(e.Raiz, "Nada te espera"));
+            Assert.AreEqual(0, e.Cuenta);
+        }
+
+        [Test]
+        public void Estados_ConversacionVacia_EsVacioNoError()
+        {
+            var c = new NomosConversacion(null);
+            c.Recibir(R("[]"));
+            Assert.IsFalse(c.Carga.HayError);
+            Assert.IsTrue(Dice(c.Raiz, "Todavía no le has pedido nada a Nomos"));
+        }
+
+        [Test]
+        public void Estados_AgentesVacios_SinAgentesNiError()
+        {
+            NomosVivo.Vaciar();
+            Assert.DoesNotThrow(() => NomosVivo.LeerAgentes("[]"));
+            Assert.AreEqual(0, NomosVivo.Agentes.Count);
+        }
+
+        [Test]
+        public void Estados_EquipoApagado_NoEsError()
+        {
+            var cabecera = new VisualElement();
+            var lista = new VisualElement();
+            NomosEquipo.Pintar(cabecera, lista, "{\"github\":false,\"me\":null,\"peers\":[]}", "[]", DateTime.UtcNow);
+            Assert.IsTrue(Dice(lista, NomosEquipo.Apagado));
+            Assert.IsFalse(Dice(cabecera, "No pude leer Nomos"));
+        }
+
+        [Test]
+        public void Estados_SinServicioNoPintaError_Un500OJsonRotoSi()
+        {
+            var t = new NomosTareas();
+            t.Recibir(new NomosServicio.Respuesta { SinServicio = true });
+            Assert.IsFalse(t.Carga.HayError, "sin servicio lo dice la fila de estado, no la sección");
+            Assert.IsTrue(t.Raiz.Query(className: "fantasma").ToList().Count > 0, "sigue cargando");
+            t.Recibir(R("{\"error\":\"boom\"}", 500));
+            Assert.IsTrue(t.Carga.HayError);
+            var c = new NomosConversacion(null);
+            c.Recibir(R("<html>502</html>"));
+            Assert.IsTrue(c.Carga.HayError);
+            t.Recibir(R("[]"));
+            Assert.IsFalse(t.Carga.HayError, "vuelve a la normalidad");
+        }
+
+        /// <summary>Todo lo que responde a un clic lleva la mano del ratón: botones y filas con foco, en las secciones y en Equipo.</summary>
+        [Test]
+        public void Raton_TodoLoPulsableLlevaLaMano()
+        {
+            var t = new NomosTareas();
+            t.Pintar("[{\"id\":\"a\",\"title\":\"Uno\",\"state\":\"implementando\"},{\"id\":\"b\",\"title\":\"Dos\",\"state\":\"done\"}]");
+            t.AbrirDetalle("a");
+            var e = new NomosTeEsperan();
+            e.RecibirDecisiones(R("[{\"id\":\"d\",\"taskId\":\"a\",\"reason\":\"¿?\",\"options\":[{\"id\":\"x\",\"label\":\"X\",\"recommended\":true},{\"id\":\"y\",\"label\":\"Y\"}]}]"));
+            e.RecibirAprobaciones(R("{\"pending\":1,\"items\":[{\"id\":\"p\",\"state\":\"pending\",\"type\":\"task\",\"title\":\"T\"}]}"));
+            var c = new NomosConversacion(null);
+            c.Pintar("[{\"id\":\"m\",\"text\":\"hola\",\"state\":\"respondido\",\"from\":null,\"replies\":[{\"text\":\"**sí**\"}],\"links\":[{\"kind\":\"task\",\"taskId\":\"a\"}],\"avisos\":[]}]");
+            var cab = new VisualElement(); var eq = new VisualElement();
+            NomosEquipo.Pintar(cab, eq, EquipoTests.Equipo, "[]", DateTime.UtcNow);
+            var faltan = new List<string>();
+            foreach (var raiz in new[] { t.Raiz, e.Raiz, c.Raiz, eq })
+                raiz.Query<VisualElement>().ForEach(x =>
+                {
+                    // las piezas internas de un control (el input de un Toggle, las barras de un ScrollView, el texto de un campo) no cuentan
+                    bool dentroDeCampo = x is TextField || x.GetFirstAncestorOfType<TextField>() != null
+                        || x.GetFirstAncestorOfType<Toggle>() != null || x.GetFirstAncestorOfType<Scroller>() != null || x is Scroller;
+                    bool pulsable = x is Button || x is Toggle || (x.focusable && x.tabIndex >= 0 && x.GetType() == typeof(VisualElement));
+                    if (pulsable && !dentroDeCampo && !x.ClassListContains(NomosUI.Pulsable)) faltan.Add(x.GetType().Name + " " + string.Join(".", x.GetClasses()));
+                });
+            CollectionAssert.IsEmpty(faltan, "sin la mano: " + string.Join(", ", faltan));
+            StringAssert.Contains("cursor: link", System.IO.File.ReadAllText("Packages/com.nomos.live/Editor/Nomos.uss"));
         }
     }
 }

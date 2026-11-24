@@ -228,7 +228,7 @@ namespace Nomos.Live
             m.AddItem(new GUIContent("Ir a lo que toca"), false, () => Enfocar(a));
             if (a.taskId.Length > 0 && a.taskId != "director") m.AddItem(new GUIContent("Abrir su tarea"), false, () => NomosVentana.AbrirTarea(a.taskId));
             else m.AddDisabledItem(new GUIContent("Abrir su tarea"));
-            m.AddItem(new GUIContent("Parar Nomos"), false, () => NomosServicio.Post("/director/pause", new Dictionary<string, object>()));
+            m.AddItem(new GUIContent("Parar Nomos"), false, NomosVentana.PararDesdeFuera);
         }
 
         /// <summary>Solo pruebas.</summary>

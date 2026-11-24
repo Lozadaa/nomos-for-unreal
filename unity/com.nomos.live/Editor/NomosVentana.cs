@@ -100,13 +100,13 @@ namespace Nomos.Live
             frase = NomosUI.Texto("", "titulo-ventana", "corta");
             iniciar = NomosUI.Boton("Iniciar", Iniciar, principal: true);
             iniciar.tooltip = "Arranca el servicio de Nomos de este proyecto.";
-            pausa = NomosUI.Boton("Parar", CambiarPausa);
+            pausa = NomosUI.BotonIcono("pause", "Parar", PedirPausa);
             fila.Add(punto); fila.Add(frase); fila.Add(NomosUI.Caja("hueco")); fila.Add(iniciar); fila.Add(pausa);
             cabecera.Add(fila);
             pista = NomosUI.Texto("", "dim", "abajo-4");
             cabecera.Add(pista);
             esperan = NomosUI.Texto("", "attn", "abajo-4");
-            esperan.RegisterCallback<ClickEvent>(_ => Mostrar(2));
+            NomosUI.AlPulsar(esperan, () => Mostrar(2));
             cabecera.Add(esperan);
             fichas = NomosUI.Caja("fichas");
             cabecera.Add(fichas);
@@ -129,6 +129,7 @@ namespace Nomos.Live
                 int indice = i;
                 var b = new Button(() => Mostrar(indice)) { text = "" };
                 b.AddToClassList("segmento");
+                b.AddToClassList(NomosUI.Pulsable);
                 b.Add(NomosUI.Texto(Segmentos[i]));
                 if (i == 2) { contador = NomosUI.Texto("", "contador"); b.Add(contador); }
                 segmentos[i] = b;
@@ -188,6 +189,7 @@ namespace Nomos.Live
             if (e == NomosEstado.Arrancando) return "Nomos está arrancando…";
             if (e == NomosEstado.Parado) return NomosServicio.Frase;
             if (pausado) return "Nomos está en pausa";
+            if (conversacion?.Sesion != null) return "Claude Code no tiene sesión";
             int tareasEnMarcha = NomosVivo.Agentes.Values.Select(a => a.taskId).Where(t => t.Length > 0 && t != "director").Distinct().Count();
             if (tareasEnMarcha > 0) return "Nomos está trabajando en " + NomosUI.Cuenta(tareasEnMarcha, "tarea", "tareas");
             return NomosVivo.Agentes.Count > 0 ? "Nomos está atendiendo tus mensajes" : "Nomos está listo";
@@ -206,12 +208,15 @@ namespace Nomos.Live
             frase.text = FraseEstado();
             frase.tooltip = frase.text;
             pista.text = e == NomosEstado.Parado ? "Pulsa Iniciar para arrancarlo. Tarda unos segundos."
-                : e == NomosEstado.Arrancando ? "Suele tardar menos de medio minuto." : "";
+                : e == NomosEstado.Arrancando ? "Suele tardar menos de medio minuto."
+                : e == NomosEstado.Listo && conversacion?.Sesion != null ? "Abre una terminal, ejecuta claude auth login y vuelve a escribir." : "";
             pista.style.display = pista.text.Length > 0 ? DisplayStyle.Flex : DisplayStyle.None;
             iniciar.style.display = e == NomosEstado.Parado ? DisplayStyle.Flex : DisplayStyle.None;
             iniciar.SetEnabled(true);
             pausa.style.display = e == NomosEstado.Listo ? DisplayStyle.Flex : DisplayStyle.None;
-            pausa.text = pausado ? "Seguir" : "Parar";
+            pausa.Q<Label>().text = pausado ? "Seguir" : "Parar";
+            var iconoPausa = pausa.Q(className: "icono");
+            iconoPausa.style.backgroundImage = new StyleBackground(NomosIconos.Lucide(pausado ? "play" : "pause"));
             pausa.tooltip = pausado ? "Nomos vuelve a repartir trabajo." : "Nomos termina lo que tiene entre manos y no empieza nada nuevo.";
             int n = e == NomosEstado.Listo && teEsperan != null ? teEsperan.Cuenta : 0;
             esperan.text = n == 0 ? "" : n == 1 ? "1 cosa te espera" : $"{n} cosas te esperan";
@@ -229,11 +234,25 @@ namespace Nomos.Live
             {
                 var ficha = NomosUI.ChipAgente(a, "ficha");
                 var agente = a;
-                ficha.RegisterCallback<ClickEvent>(_ => NomosVivo.Enfocar(agente));
+                NomosUI.AlPulsar(ficha, () => NomosVivo.Enfocar(agente));
                 NomosUI.Menu(ficha, m => NomosVivo.Menu(agente, m));
                 fichas.Add(ficha);
             }
             PintarEstado();
+        }
+
+        /// <summary>Parar se confirma (Nomos deja de repartir trabajo); Seguir, no.</summary>
+        void PedirPausa()
+        {
+            if (pausado) CambiarPausa();
+            else NomosConfirmar.Pedir(rootVisualElement, "Nomos termina lo que tiene entre manos y no empieza nada nuevo hasta que pulses Seguir.", "Parar", CambiarPausa);
+        }
+
+        /// <summary>«Parar Nomos» desde el menú del cursor de un agente: abre la ventana y confirma allí.</summary>
+        public static void PararDesdeFuera()
+        {
+            var w = Abrir();
+            if (w != null && !w.pausado) w.PedirPausa();
         }
 
         void CambiarPausa()
@@ -267,7 +286,7 @@ namespace Nomos.Live
             NomosServicio.Get("/status", (ok, texto) => { if (ok) LeerPausa(texto); });
             teEsperan.Refrescar();   // también es el contador
             tareas.Refrescar();   // también da los títulos a los chips de la conversación
-            if (seccion == 0) conversacion.Refrescar();
+            conversacion.Refrescar();   // también dice si Claude Code se quedó sin sesión (fila de estado)
         }
     }
 }
