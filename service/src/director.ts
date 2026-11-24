@@ -18,7 +18,7 @@ import { listPeers, teamConfig } from './team.ts';
 import { nomosSkills } from './skills-install.ts';
 import { listarPedidos } from './pedidos.ts';
 import { requiredTypes } from './watcher-cursors.ts';
-import { status, type EventRow } from './store.ts';
+import { appendEvent, status, type EventRow } from './store.ts';
 
 /** Hito 27: lo que despierta al director (SKILL.md paso 3, Decisiones y «Por aprobar», equipo y conflictos). */
 export const wakeTypes = [...new Set(['message.received', 'run.finished', 'worker.waiting', 'command.failed', 'review.finished', 'test.failed',
@@ -155,7 +155,11 @@ export const directorWake: Handler = async (_cmd, ctx) => {
     const handle = await orca.terminalCreate(projectDir, 'nomos-director', `${launchCommand('claude', model, 'nomos', sessionId)} "/nomos evento: lee ${path} y actúa solo con lo que dice"`);
     updateRun(db, run.id, {}, {sessionRef: handle});
   } catch (error) {
-    finishRun(db, run.id, 'failed', error instanceof Error ? error.message : String(error));
+    const motivo = error instanceof Error ? error.message : String(error);
+    finishRun(db, run.id, 'failed', motivo);
+    // Nomos en vivo: quien escribió no se queda mirando un «Enviado» mudo; el mensaje sigue pendiente para el siguiente despertar
+    for (const e of events) if (e.type === 'message.received' && e.messageId)
+      appendEvent(db, 'reply.published', e.messageId, {messageId: e.messageId, text: `No pude arrancar para atenderte (${motivo}). Tu mensaje sigue en cola.`});
     throw error;
   }
   poll(db, run.id);

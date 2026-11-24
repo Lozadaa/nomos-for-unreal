@@ -9,7 +9,8 @@ export const linkWindowMs = 15 * 60_000;
 export type MessageState = 'recibido' | 'leido' | 'respondiendo' | 'respondido';
 export type MessageLink = {kind: 'task' | 'decision' | 'correction'; taskId: string; decisionId?: string; at: string};
 export type ChatMessage = {id: string; text: string; createdAt: string; state: MessageState; readAt: string | null; typingAt: string | null;
-  repliedAt: string | null; timedOut: boolean; /** hito 27: «Ana (UI)» si lo envió un compañero del equipo */ from: string | null; replies: {text: string; at: string}[]; links: MessageLink[]};
+  repliedAt: string | null; timedOut: boolean; /** hito 27: «Ana (UI)» si lo envió un compañero del equipo */ from: string | null;
+  /** Nomos en vivo: lo que la persona tenía delante en el motor («escena: X · selección: a, b»); va aparte del texto, que el chat enseña limpio */ contexto: string | null; replies: {text: string; at: string}[]; links: MessageLink[]};
 
 const linkTypes: Record<string, MessageLink['kind']> = {'task.created': 'task', 'decision.opened': 'decision', 'worker.message_sent': 'correction'};
 const replyTypes = ['message.replied', 'reply.published'];
@@ -61,7 +62,10 @@ export function listMessages(db: DatabaseSync, limit = 200): ChatMessage[] {
     const state: MessageState = typing ? 'respondiendo' : lastReply ? 'respondido' : row.acked_at ? 'leido' : 'recibido';
     // hito 29 los firma «Nombre (frente): texto»; la firma va aparte para que el panel no diga «Tú»
     const peer = row.origin === 'equipo' ? /^(.+? \([^)]*\)): ([\s\S]*)$/.exec(row.text as string) : null;
-    return {id, text: peer ? peer[2] : row.text as string, from: peer ? peer[1] : null, createdAt: row.created_at as string, state, readAt: row.acked_at as string | null, typingAt,
+    // el texto guardado lleva la línea del motor para el director; el chat la recibe aparte
+    const motor = /\n\[(?:Unreal|Unity)\] ([^\n]*)$/.exec(row.text as string);
+    const limpio = motor ? (row.text as string).slice(0, motor.index) : row.text as string;
+    return {id, text: peer ? peer[2] : limpio, contexto: motor ? motor[1] : null, from: peer ? peer[1] : null, createdAt: row.created_at as string, state, readAt: row.acked_at as string | null, typingAt,
       repliedAt: lastReply, timedOut: !!row.timed_out_at, replies, links};
   });
 }

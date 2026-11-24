@@ -92,3 +92,14 @@ test('modo evento: el mensaje de una persona no espera los 60 s', t => {
   directorTick(f.ctx, f.creado(seq) + ESPERA_PERSONA_MS);
   assert.equal(f.wakes(), 1);
 });
+
+test('GET /messages da el texto limpio y el contexto del motor aparte', async t => {
+  const { server } = await fixture(t);
+  await requestJson(server, 'POST', '/messages', { text: 'bájala 40 cm', origin: 'unity', contexto: { nivel: 'Ring', seleccion: ['Main Camera'] } });
+  await requestJson(server, 'POST', '/messages', { text: 'hola desde la web' });
+  const lista = await (await requestJson(server, 'GET', '/messages')).json();
+  assert.equal(lista[0].text, 'bájala 40 cm');
+  assert.equal(lista[0].contexto, 'escena: Ring · selección: Main Camera');
+  assert.equal(lista[1].text, 'hola desde la web');
+  assert.equal(lista[1].contexto, null);
+});
