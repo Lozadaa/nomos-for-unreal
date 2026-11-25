@@ -99,7 +99,7 @@ test('asset: solo enlaces de la tienda; GET /messages trae descargado e importad
 test('el brief trae una línea de assets y no pasa de 60', async t => {
   const g = await juego(t);
   const brief = renderDirectorBrief(g.db, g.dataDir);
-  assert.match(brief, /Assets y paquetes: 2 assets descargados \(importados: Feel\), 7 paquetes instalables en el catálogo \(instalados: VContainer\); `nomos unity assets` \/ `nomos unity paquetes`\. Úsalos antes de escribir a mano lo que ya hacen; para instalar, pregunta\. Bibliotecas propias: Fuentes \(sin instalar\), Loro Kit · UI \(sin instalar\)\./);
+  assert.match(brief, /Assets y paquetes: 2 assets descargados \(importados: Feel\), 7 paquetes instalables en el catálogo \(instalados: VContainer\); `nomos unity assets` \/ `nomos unity paquetes`\. Úsalos antes de escribir a mano lo que ya hacen; para instalar, pregunta\. Bibliotecas propias: Loro Kit · Fuentes \(sin instalar\), Loro Kit · UI \(sin instalar\)\./);
   assert.equal(brief.match(/Assets y paquetes/g)!.length, 1, 'una sola línea');
   assert.ok(brief.split('\n').length <= 60);
 });
