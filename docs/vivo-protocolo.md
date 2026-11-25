@@ -308,10 +308,12 @@ al entrar en Play); si la persona sale antes, cierra con lo recogido. Termina si
 
 ## Tareas directas
 
-En un proyecto sin workers (Unity) toda tarea es **directa**: la lleva el director, nace en `implementando` con
-`directa: 1` (campo de `GET /tasks`; `0` en las demás) y el planificador no la toca; su `ahora` es «La lleva Nomos».
-En Unreal, `nomos task create --directa`. Al arrancar en Unity, las que esperaban worker (`pendiente`, `preparada`)
-pasan a directas; no se cierran solas.
+En un proyecto sin workers (Unity) toda tarea es **directa** (`directa: 1` en `GET /tasks`; `0` en las demás): nace
+**en cola** (`pendiente`) y la lleva su turno de tarea cuando alguien pulsa Empezar (ver «El chat de una tarea»); el
+planificador no la toca. En Unreal, `nomos task create --directa` la deja al director y nace en `implementando` («La lleva
+Nomos»). Al arrancar en Unity, las que esperaban worker (`pendiente`, `preparada`) pasan a directas en cola, y una directa
+en `implementando` sin ninguna run en marcha vuelve a la cola («Vuelve a la cola: nadie la está llevando ahora»). Nada se
+cierra solo.
 
 - `nomos task create` no crea una tarea si hay otra abierta con título parecido (mismas palabras, o unas contenidas en las
   otras, sin acentos ni palabras vacías): exit 1 y `{"ok": false, "error": "tarea_parecida", "tarea": {"id", "title", "state"}}`;
@@ -324,6 +326,73 @@ pasan a directas; no se cierran solas.
 tarea directa y, en Unity, para cualquiera que no esté hecha ni tenga una run en marcha. Pasa por `cerrando` a `done`
 (dos `task.moved`, con `reason` = el resumen o «Marcada como hecha (persona)», enlazados al mensaje del que salió).
 Respuesta `200` con la tarea. Ya hecha, de worker en Unreal o con una run viva: `409 {"error": "invalid_transition"}`.
+
+## El chat de una tarea
+
+Plan y palabras de Richard en `docs/plan-tarea-chat.md`: el chat general orquesta y cada tarea es un chat. Lo implementa
+`service/src/tarea-turno.ts`.
+
+### El turno de tarea
+
+- Una tarea directa la lleva un **turno de tarea**: una run con `role: "tarea"` y `taskId` de la tarea, lanzada con el mismo
+  lanzador que el director (`terminalCreate` en la raíz del juego, `claude --session-id <uuid> "Eres el agente de una tarea
+  de Nomos: lee .nomos/tareas/<id>.md y haz lo que dice"`) y sondeada con el mismo bucle (`sondearTurno` en `director.ts`,
+  cada 2,5 s). Su encargo sale de `skills/nomos/references/brief-tarea.md`: la spec, los criterios, lo ya hecho en esa tarea
+  (pasos, pruebas, archivos) y su chat.
+- **Uno a la vez**: hay un editor y una carpeta `Assets/`. Pedir otro con uno en marcha lo deja «siguiente»
+  (`tasks.siguiente_at`) y arranca al cerrarse el que está (el tick del planificador, sin IA). En pausa no arranca ninguno.
+- **Ninguna IA espera**: el agente termina su turno; un mensaje a su chat o Empezar lo relanzan.
+- **Tope propio**: `config.tarea.maxMinutos` (120 por defecto), no los 20 min del director. Al pasarlo, la run queda
+  `failed` y la tarea vuelve a la cola con «Se le acabó el tiempo de su turno (N min); iba por: …».
+- Al cerrarse sin `nomos task hecha`, la tarea vuelve a `pendiente` con una línea de por qué: «Parada por la persona; iba
+  por: …», «Terminó su turno sin cerrarla: <lo último que dijo>», y «. Dejó a medias en el editor: «paso»» si un paso suyo
+  quedó en `ahora`. Si lo último que dijo acaba en «?», la tarea **te espera**: `wait_reason` «Te pregunta: …», cuenta en
+  `teEsperan.preguntas` y `teEspera: true`; escribirle lo quita.
+- El chat general lo anuncia en el mensaje del que salió la tarea, con `avisos[].taskId`: `tarea_hecha` (««X» está
+  hecha.»), `tarea_pregunta` (««X» te pregunta algo en su chat.») y `tarea_cola` (««X» volvió a la cola: …»). Parar a mano
+  no avisa. `run.finished` de un turno de tarea lleva `rol: "tarea"` y no despierta al director.
+
+### Rutas
+
+| Ruta | Qué hace |
+|---|---|
+| `POST /tasks/<id>/empezar` `{por?}` | Pide su turno: `200 {"turno": "arrancando" \| "trabajando" \| "siguiente"}`. Hecha o no directa: `409 invalid_transition`. |
+| `POST /tasks/<id>/parar` `{por?}` | Trabajando: el siguiente sondeo (al momento) cierra su terminal; `200 {"turno": "trabajando", "parando": true}`. Siguiente: deja de esperar, `{"turno": null, "parando": false}`. |
+| `GET /tasks/<id>/chat` | `{taskId, turno, agente: {runId, nombre, color, desde} \| null, ahora, items}` |
+| `POST /tasks/<id>/mensajes` `{text, origin?}` | `201 {messageId, seq, turno}`. Con su agente trabajando, el siguiente sondeo se lo escribe en el terminal («Mensaje de la persona en el chat de esta tarea: …») y lo da por leído; si no, pide su turno. `origin`: `web`, `unreal`, `unity` o `director` (el orquestador reenvía). |
+
+- `GET /tasks` y `GET /tasks/<id>` traen `turno` (`trabajando`, `arrancando`, `siguiente` o `null`). Con su agente
+  trabajando, `ahora` es su línea viva; en cola, por qué volvió («Parada por la persona; iba por: …») o «En cola».
+- Los mensajes de una tarea van en `messages.task_id` (migración suave, `migrateTareaChat`): `GET /messages` no los trae,
+  no despiertan al director ni cuentan como pendientes.
+- CLI: `nomos task empezar <id>`, `nomos task parar <id>`, `nomos task escribir <id> --text "…"` (o `--file`).
+
+### `items` del chat, en orden
+
+```json
+{"at": "…", "tipo": "mensaje", "texto": "Más grande el título", "id": "…", "de": "persona", "leido": true}
+{"at": "…", "tipo": "agente", "texto": "Hago el menú con Loro Kit.", "nombre": "Nora", "color": "#4A90E2"}
+{"at": "…", "tipo": "archivo", "texto": "Nora escribió Assets/UI/Menu.cs", "archivo": "Assets/UI/Menu.cs", "nombre": "Nora", "color": "#4A90E2"}
+{"at": "…", "tipo": "paso", "texto": "coloco el menú", "paso": {Actividad: la misma de `actividad`, con capturas, prueba y errores}}
+{"at": "…", "tipo": "estado", "texto": "Parada por la persona; iba por: Leyendo Menu.cs"}
+```
+
+### La línea viva sale del servicio
+
+Cada sondeo lee lo nuevo de la **transcripción** de su sesión (`~/.claude/projects/<raíz del juego>/<sessionId>.jsonl`, la
+misma que da los tokens; `CLAUDE_CONFIG_DIR` la mueve), solo líneas completas y desde el último byte leído (`tByte`):
+
+- cada texto del agente → evento `tarea.dice {taskId, runId, texto}` (sale en su chat como `agente`);
+- cada `Write`/`Edit`/`MultiEdit` → `tarea.toca {taskId, runId, archivo, accion}`;
+- cada herramienta → la línea viva: «Leyendo X.cs», «Mirando la captura X.png», «Dando un paso en el editor: <texto>»,
+  «Probando el juego en Play», «Buscando «x» en el código», «Ejecutando: …»; al llegar su resultado o un bloque de
+  pensamiento, «Pensando · lo último: <lo anterior>».
+- Más de 10 s sin nada nuevo, la línea lleva su cuenta («Pensando · lo último: Leyendo X.cs · 14 s»; «Arrancando Claude
+  Code · 12 s» antes de la primera línea): nunca un «pensando» mudo. `GET /vivo/agentes` da esa misma línea en `ahora`.
+
+Por qué la transcripción y no el terminal: es JSON por líneas con cada texto y cada herramienta con sus argumentos, igual
+con Orca que con el lanzador por proceso; el terminal es una TUI con colores y marcos que habría que adivinar. Así el
+agente no tiene que narrar con órdenes extra.
 
 ## Te esperan
 

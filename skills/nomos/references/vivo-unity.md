@@ -48,12 +48,17 @@ public static class Paso
   hacerlo otra vez, `--repetir`.
 - Si el resultado de un paso trae `capturas` y el cambio se ve, cierra tu respuesta con un bloque `comparacion` con esas rutas (en `--bloques <archivo.json>`, nunca dentro del texto).
 
-## Tareas: las llevas tú
+## Tareas: cada una es un chat con su agente
 
-En Unity no hay workers: `nomos task create` crea la tarea ya en marcha y la llevas tú (si ya hay una parecida abierta,
-responde `tarea_parecida`: sigue en esa). Al terminar, antes de contestar «listo»:
-`nomos task hecha <id> --resumen "<qué quedó hecho y qué no se probó>"`, y la respuesta lleva el bloque `tarea`
-(y `prueba` si se puede jugar). Una tarea que dejes abierta sin nombrarla sale en el chat como «Nomos dejó … sin cerrar».
+En Unity no hay workers. El director orquesta: `nomos task create` crea la tarea **en cola** (si ya hay una parecida
+abierta, responde `tarea_parecida`: sigue en esa) y `nomos task empezar <id>` lanza su **turno de tarea**, una sesión de
+Claude Code solo para ella, con su encargo en `.nomos/tareas/<id>.md` (`references/brief-tarea.md`). Uno a la vez: con otra
+en marcha, la nueva queda «siguiente» y arranca sola al terminar aquella. `nomos task escribir <id> --text "…"` le reenvía
+algo a su agente; `nomos task parar <id>` lo para y la tarea vuelve a la cola con por dónde iba.
+
+El agente de la tarea es quien hace los pasos (`--tarea <id>`), prueba y cierra:
+`nomos task hecha <id> --resumen "<qué quedó hecho y qué no se probó>"`. Si necesita a la persona, termina su turno con
+una pregunta: la tarea queda en «Te esperan» y su respuesta, escrita en el chat de la tarea, la relanza.
 
 Antes de `nomos task hecha` en una tarea que cambia algo jugable, corre `nomos unity probar --objeto <lo que creaste>`
 (`--segundos N`, de 2 a 30; 5 por defecto). Unity entra en Play, recoge los errores de consola, mira los objetos y sale:
