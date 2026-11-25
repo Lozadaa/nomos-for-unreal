@@ -371,6 +371,9 @@
 .nomos .escribir #unity-text-input { padding: 4px 0; min-height: 24px; max-height: 200px; -unity-text-align: upper-left; white-space: normal; }
 .nomos .escribir #unity-text-input .unity-text-element { white-space: normal; }
 .nomos .escribir TextField { align-self: stretch; }
+/* el selector de modelo: discreto, junto al botón de enviar */
+.nomos .escribir .modelo { flex-shrink: 0; height: 28px; margin: 0 2px 0 8px; padding: 0 8px; border-radius: var(--r-chip); color: var(--dim); font-size: var(--t-apoyo); flex-direction: row-reverse; }
+.nomos .escribir .modelo:hover { background-color: var(--s3); color: var(--fg); }
 .nomos .enviar { width: 28px; height: 28px; min-width: 28px; border-radius: 14px; margin: 0 0 0 8px; align-self: center; }
 
 /* Recargar en la fila de los segmentos */

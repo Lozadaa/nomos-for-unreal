@@ -144,6 +144,30 @@ namespace Nomos.Live.Tests
         }
 
         [Test]
+        public void Modelo_CadaChatEnsenaElSuyoYElSelectorLoCambia()
+        {
+            NomosModelos.Vaciar();
+            try
+            {
+                var general = new NomosConversacion(null);
+                var deTarea = new NomosConversacion(null, "vivo");
+                Button Boton(NomosConversacion c) => c.Raiz.Q<Button>("modelo");
+                Assert.AreEqual(DisplayStyle.None, Boton(general).style.display.value, "sin dato del servicio no se inventa un modelo");
+                NomosModelos.Leer("{\"permitidos\":[\"sonnet\",\"opus\",\"fable\"],\"orquestador\":\"sonnet\",\"tarea\":\"opus\"}");
+                general.PintarModelo(); deTarea.PintarModelo();
+                Assert.AreEqual("Sonnet", Boton(general).Q<Label>().text, "el chat principal enseña el del orquestador");
+                Assert.AreEqual("Opus", Boton(deTarea).Q<Label>().text, "el de una tarea, el de sus agentes");
+                Assert.IsTrue(Boton(general).ClassListContains(NomosUI.Pulsable), "mano en lo pulsable");
+                CollectionAssert.AreEqual(new[] { "sonnet", "opus", "fable" }, NomosModelos.Permitidos);
+                NomosModelos.Leer("{\"permitidos\":[\"sonnet\",\"opus\",\"fable\"],\"orquestador\":\"fable\",\"tarea\":\"opus\"}");
+                general.PintarModelo();
+                Assert.AreEqual("Fable", Boton(general).Q<Label>().text, "lo que guarda el servicio se ve en el botón");
+                Assert.AreEqual("Opus", Boton(deTarea).Q<Label>().text);
+            }
+            finally { NomosModelos.Vaciar(); }
+        }
+
+        [Test]
         public void Campo_DoblaLineasYElBorradorSobreviveALaRecarga()
         {
             const string general = "nomos.borrador.general", deTarea = "nomos.borrador.vivo";

@@ -3,6 +3,7 @@ import { agentes } from '../vivo/agentes.ts';
 import { desde, ESPERA_MAX_MS, publicar, type ActorTocado } from '../vivo/toques.ts';
 import type { Context } from './context.ts';
 import { registrarDeshecho, registrarPaso } from '../vivo/pasos.ts';
+import { modelosDe, ponerModelos } from '../modelos.ts';
 
 /** `?espera=<s>` en milisegundos, acotada a 25 s; sin valor o ilegible, 0 (responde al momento). */
 export function esperaDe(valor: string | null): number {
@@ -21,8 +22,13 @@ function actores(v: unknown): ActorTocado[] {
 }
 
 /** Rutas `/vivo/*`: lo que leen y publican los plugins de motor (docs/vivo-protocolo.md). */
-export async function vivo({db, req, res, url}: Context): Promise<boolean> {
+export async function vivo({db, req, res, url, dataDir}: Context): Promise<boolean> {
   if (!url.pathname.startsWith('/vivo/')) return false;
+  // el selector de modelo de la ventana: con cuál arranca el próximo turno del orquestador y el de cada tarea
+  if (url.pathname === '/vivo/modelos' && dataDir) {
+    if (req.method === 'GET') { json(res, 200, modelosDe(dataDir)); return true; }
+    if (req.method === 'POST') { json(res, 200, ponerModelos(dataDir, await body(req))); return true; }
+  }
   if (req.method === 'GET' && url.pathname === '/vivo/agentes') { json(res, 200, agentes(db)); return true; }
   if (req.method === 'GET' && url.pathname === '/vivo/toques') {
     const n = Number(url.searchParams.get('desde') ?? 0);

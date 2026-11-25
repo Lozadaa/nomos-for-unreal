@@ -99,6 +99,13 @@ namespace Nomos.Live
             caja.SetValueWithoutNotify(SessionState.GetString(ClaveBorrador, ""));
             caja.RegisterValueChangedCallback(e => { SessionState.SetString(ClaveBorrador, e.newValue ?? ""); AlEscribir(e.newValue); });
             escribir.Add(caja);
+            // con qué modelo corre: el orquestador en el chat principal, el agente de la tarea en el suyo
+            modelo = NomosUI.BotonIcono("chevron-down", " ", AbrirModelos, "texto", "modelo");
+            modelo.name = "modelo";
+            modelo.style.display = DisplayStyle.None;
+            escribir.Add(modelo);
+            PintarModelo();
+            NomosModelos.Pedir();
             enviar = NomosUI.BotonIcono("arrow-up", null, () => { var t = caja.value?.Trim(); if (!string.IsNullOrEmpty(t)) Enviar(t); });
             enviar.RemoveFromClassList("boton");
             enviar.AddToClassList("enviar");
@@ -110,8 +117,8 @@ namespace Nomos.Live
             seleccion = NomosUI.Caja("seleccion");
             if (Tarea == null) Raiz.Add(seleccion);   // en el chat de una tarea no viaja la selección
             PintarSeleccion();
-            Raiz.RegisterCallback<AttachToPanelEvent>(_ => { Selection.selectionChanged += CambioSeleccion; NomosVivo.NuevoToque += AlTocar; });
-            Raiz.RegisterCallback<DetachFromPanelEvent>(_ => { Selection.selectionChanged -= CambioSeleccion; NomosVivo.NuevoToque -= AlTocar; });
+            Raiz.RegisterCallback<AttachToPanelEvent>(_ => { Selection.selectionChanged += CambioSeleccion; NomosVivo.NuevoToque += AlTocar; NomosModelos.Cambio += PintarModelo; PintarModelo(); });
+            Raiz.RegisterCallback<DetachFromPanelEvent>(_ => { Selection.selectionChanged -= CambioSeleccion; NomosVivo.NuevoToque -= AlTocar; NomosModelos.Cambio -= PintarModelo; });
         }
 
         public void Refrescar() => NomosServicio.Get(Tarea == null ? "/messages" : $"/tasks/{Uri.EscapeDataString(Tarea)}/chat", Recibir);
@@ -894,6 +901,30 @@ namespace Nomos.Live
 
         // ---------------- la caja: órdenes con / y botón que se enciende ----------------
 
+        readonly Button modelo;
+        string QuienModelo => Tarea == null ? "orquestador" : "tarea";
+
+        internal void PintarModelo()
+        {
+            string actual = NomosModelos.De(QuienModelo);
+            modelo.style.display = actual == null ? DisplayStyle.None : DisplayStyle.Flex;
+            if (actual == null) return;
+            modelo.Q<Label>().text = NomosModelos.Nombre(actual);
+            modelo.tooltip = (Tarea == null ? "Modelo del orquestador (este chat)." : "Modelo de los agentes de tarea.") + " El cambio vale desde su próximo turno.";
+        }
+
+        void AbrirModelos()
+        {
+            var menu = new GenericMenu();
+            string actual = NomosModelos.De(QuienModelo);
+            foreach (var m in NomosModelos.Permitidos)
+            {
+                string elegido = m;
+                menu.AddItem(new GUIContent(NomosModelos.Nombre(m)), m == actual, () => NomosModelos.Elegir(QuienModelo, elegido));
+            }
+            menu.DropDown(modelo.worldBound);
+        }
+
         string ClaveBorrador => "nomos.borrador." + (Tarea ?? "general");
 
         void AlEscribir(string texto)
@@ -1002,5 +1033,57 @@ namespace Nomos.Live
                 hilo.Add(fallo);
             });
         }
+    }
+
+    /// <summary>
+    /// El selector de modelo (GET y POST /vivo/modelos): con cuál arranca el próximo turno del orquestador y el de las tareas.
+    /// Una sola copia para todos los chats abiertos; quien la pinta se apunta a `Cambio`.
+    /// </summary>
+    public static class NomosModelos
+    {
+        public static event Action Cambio;
+        public static List<string> Permitidos { get; private set; } = new List<string>();
+        static readonly Dictionary<string, string> actual = new Dictionary<string, string>();
+
+        /// <summary>El modelo de "orquestador" o de "tarea"; null hasta que el servicio lo diga.</summary>
+        public static string De(string quien) => actual.TryGetValue(quien, out var m) ? m : null;
+
+        /// <summary>«opus» → «Opus»: como se lee en el botón y en el menú.</summary>
+        public static string Nombre(string modelo) => string.IsNullOrEmpty(modelo) ? "" : char.ToUpperInvariant(modelo[0]) + modelo.Substring(1);
+
+        public static void Pedir() => NomosServicio.Get("/vivo/modelos", (ok, texto) => { if (ok) Leer(texto); });
+
+        public static void Elegir(string quien, string modelo)
+        {
+            if (De(quien) == modelo) return;
+            string antes = De(quien);
+            actual[quien] = modelo;   // se ve ya; si el servicio no lo guarda, vuelve atrás
+            Cambio?.Invoke();
+            NomosServicio.Post("/vivo/modelos", new Dictionary<string, object> { { quien, modelo } }, (ok, texto) =>
+            {
+                if (ok) { Leer(texto); return; }
+                if (antes == null) actual.Remove(quien); else actual[quien] = antes;
+                Cambio?.Invoke();
+            });
+        }
+
+        public static void Leer(string json)
+        {
+            try
+            {
+                var datos = Json.Parse(json);
+                Permitidos = Json.Lista(Json.De(datos, "permitidos")).Select(x => x?.ToString()).Where(x => !string.IsNullOrEmpty(x)).ToList();
+                foreach (var quien in new[] { "orquestador", "tarea" })
+                {
+                    string m = Json.Str(datos, quien, null);
+                    if (m != null) actual[quien] = m;
+                }
+                Cambio?.Invoke();
+            }
+            catch (FormatException) { }
+        }
+
+        /// <summary>Solo pruebas.</summary>
+        internal static void Vaciar() { actual.Clear(); Permitidos = new List<string>(); }
     }
 }
