@@ -146,6 +146,7 @@ namespace Nomos.Live
                 case "siguiente": return ("e-cola", "Siguiente");
             }
             if (estado != "done" && Json.Str(t, "waitReason", "").StartsWith("Te pregunta")) return ("e-toca", "Te pregunta");
+            if (estado != "done" && Json.Str(t, "waitReason", "").StartsWith("Te espera:")) return ("e-toca", "Te espera");
             switch (estado)
             {
                 case "implementando": return ("e-run", "Implementando");

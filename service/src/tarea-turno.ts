@@ -12,6 +12,7 @@ import { finishRun, startRun } from './repo/runs.ts';
 import { updateRun } from './repo/worker.ts';
 import { getTask, moveTask, requireTask } from './repo/tasks.ts';
 import { launchCommand } from './handlers/worker-launch.ts';
+import { liftHold } from './hold.ts';
 import { nomosSkills } from './skills-install.ts';
 import { transcriptDir } from './transcript.ts';
 import { actividad, type Actividad } from './vivo/pasos.ts';
@@ -85,7 +86,7 @@ export function escribirATarea(db: DatabaseSync, taskId: string, text: string, o
   if (!text.trim()) throw new Error('empty_text');
   const m = createMessage(db, text, origin, {tarea: task.id});
   // la persona contestó: lo que esperaba de ella ya no espera
-  if (task.waitReason?.startsWith('Te pregunta')) db.prepare('update tasks set wait_reason=null where id=?').run(task.id);
+  if (teEsperaPorTurno(task.waitReason)) db.prepare('update tasks set wait_reason=null where id=?').run(task.id);
   if (task.state !== 'done' && task.directa && !turnoDe(db, task.id)) {
     db.prepare('update tasks set siguiente_at=? where id=?').run(new Date().toISOString(), task.id);
     tareaTick(db);
@@ -118,6 +119,8 @@ export const tareaWake: Handler = async (cmd, ctx) => {
   const task = getTask(db, taskId);
   if (!task || task.state === 'done' || !task.siguienteAt) return {skipped: 'ya no se pide'};
   db.prepare('update tasks set siguiente_at=null, wait_reason=null, blocked_reason=null where id=?').run(task.id);
+  // una espera puesta antes («En cola: va después de…») ya no vale: alguien la empezó, y taparía por qué vuelve a la cola
+  liftHold(db, task.id, 'Empezada');
   if (task.state !== 'implementando') moveTask(db, task.id, 'implementando', 'Empezada', origenDe(db, task.id));
   const leidos = sinLeer(db, task.id);
   const file = join(dataDir, 'tareas', `${task.id}.md`);
@@ -294,6 +297,9 @@ function aMedias(db: DatabaseSync, taskId: string, desde: string): string[] {
   return [...ultimo.values()].filter(p => p.estado === 'ahora').map(p => `«${p.texto}»`);
 }
 
+/** La tarea espera a la persona porque su agente acabó el turno pidiéndole algo (`wait_reason` que pone cerrarTurno). */
+export const teEsperaPorTurno = (waitReason?: string | null) => !!waitReason && /^Te (pregunta|espera):/.test(waitReason);
+
 /** Al cerrar su turno: hecha → lo dice el chat general; si no, vuelve a la cola con por dónde iba (y si pregunta, te espera). */
 export function cerrarTurno(db: DatabaseSync, run: Run, motivo: 'hecho' | 'tope' | 'perdido' | 'parada', maxMinutes = 0, projectDir?: string): void {
   const task = getTask(db, run.taskId);
@@ -310,18 +316,22 @@ export function cerrarTurno(db: DatabaseSync, run: Run, motivo: 'hecho' | 'tope'
   const dijo = db.prepare("select json_extract(payload,'$.texto') t from events where type='tarea.dice' and json_extract(payload,'$.runId')=? order by seq desc limit 1").get(run.id)?.t as string | undefined;
   const iba = run.metadata.ahora?.previo ?? run.metadata.ahora?.texto;
   const pregunta = motivo === 'hecho' && !!dijo && /[?？]\s*$/.test(dijo.trim());
+  // acabó su turno por su cuenta sin cerrarla y sin nada sin leer que la relance: se paró porque necesita a la persona,
+  // lo diga como pregunta («¿Pulsas…?») o no («Abre Unity y sigo.»). Las dos te esperan; no son cola.
+  const teEspera = motivo === 'hecho' && !!dijo && !perdidos;
   let reason = motivo === 'parada' ? `Parada por la persona${iba ? `; iba por: ${iba}` : ''}`
     : motivo === 'tope' ? `Se le acabó el tiempo de su turno (${maxMinutes} min)${iba ? `; iba por: ${iba}` : ''}`
     : motivo === 'perdido' ? 'Su sesión se cerró sola (el servicio se reinició o el proceso murió)'
     : pregunta ? `Te pregunta: ${cell(dijo, 200)}`
+    : teEspera ? `Te espera: ${cell(dijo, 200)}`
     : `Terminó su turno sin cerrarla${dijo ? `: ${cell(dijo, 160)}` : ''}`;
   const medias = aMedias(db, task.id, run.startedAt);
   if (medias.length) reason += `. Dejó a medias en el editor: ${medias.join(', ')}`;
   moveTask(db, task.id, 'pendiente', reason, origen);
-  if (pregunta) {
+  if (teEspera) {
     db.prepare('update tasks set wait_reason=?, updated_at=? where id=?').run(reason, new Date().toISOString(), task.id);
     appendEvent(db, 'task.waiting', null, {taskId: task.id, reason});
-    if (origen) avisar(db, origen, 'tarea_pregunta', `«${titulo}» te pregunta algo en su chat.`, {taskId: task.id});
+    if (origen) avisar(db, origen, 'tarea_pregunta', pregunta ? `«${titulo}» te pregunta algo en su chat.` : `«${titulo}» se paró y te espera en su chat.`, {taskId: task.id});
   } else if (motivo !== 'parada' && origen) avisar(db, origen, 'tarea_cola', `«${titulo}» volvió a la cola: ${reason}`, {taskId: task.id});
   tareaTick(db);
 }

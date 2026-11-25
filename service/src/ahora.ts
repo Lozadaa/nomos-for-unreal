@@ -87,7 +87,7 @@ export function teEsperan(db: DatabaseSync): {total: number; decisiones: number;
   const ultimas = new Map(db.prepare(`select message_id m, payload from events where type in ('message.replied','reply.published')
     and message_id is not null order by seq`).all().map(r => [r.m as string, r.payload as string]));
   // tarea-chat: el agente de una tarea terminó su turno con una pregunta (tarea-turno.ts, cerrarTurno)
-  const tareasPreguntan = db.prepare("select id t from tasks where state!='done' and wait_reason like 'Te pregunta:%'").all();
+  const tareasPreguntan = db.prepare("select id t from tasks where state!='done' and (wait_reason like 'Te pregunta:%' or wait_reason like 'Te espera:%')").all();
   let preguntas = tareasPreguntan.length;
   for (const [m, payload] of ultimas) {
     const bloques = (JSON.parse(payload).bloques ?? []) as {tipo: string; id: string}[];

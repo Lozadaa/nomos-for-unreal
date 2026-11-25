@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { holdTask } from '../../service/src/hold.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -202,6 +203,21 @@ test('si termina su turno con una pregunta, la tarea te espera y el chat general
   assert.equal(f.estado(a.id).w, null);
   await f.drain();
   assert.equal(f.terms.length, 2);
+});
+
+test('si se para sin cerrarla y sin preguntar, también te espera; y empezarla quita la espera vieja que la tapaba', async t => {
+  const f = setup(t), a = f.tarea('Personaje');
+  holdTask(f.db, a.id, 'En cola: va después de la otra');
+  empezarTarea(f.db, a.id); await f.drain();
+  assert.equal(f.db.prepare('select hold from tasks where id=?').get(a.id)!.hold, null, 'empezarla levanta la espera');
+  f.transcribe(f.runs()[0], dice('Unity no responde. Abre Unity y sigo.'));
+  f.terms[0].out.push('Abre Unity y sigo.'); f.terms[0].idle = true;
+  await f.drain(); await f.drain();
+  assert.equal(f.estado(a.id).w, 'Te espera: Unity no responde. Abre Unity y sigo.');
+  assert.ok(teEsperan(f.db).tareas.has(a.id), 'no es cola: te espera');
+  assert.ok(listMessages(f.db).some(m => m.avisos.some(x => x.tipo === 'tarea_pregunta' && x.taskId === a.id)));
+  escribirATarea(f.db, a.id, 'Ya está abierto', 'unity');
+  assert.equal(f.estado(a.id).w, null);
 });
 
 test('en pausa no arranca ningún turno; parar una que esperaba la saca de la cola sin lanzar nada', async t => {
