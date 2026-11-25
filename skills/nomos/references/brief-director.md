@@ -8,18 +8,6 @@ Un juego que cabe en una hora es **una sola tarea** (área `gameplay`, alcance d
 Copia literal las frases de calidad y de aspecto del usuario como criterios y añade los cuatro fijos de lo visible: protagonista y amenaza se distinguen a 1280×720; el escenario cabe o la cámara sigue; comprobación `imagen` sin fallos y línea `VISTO` en `docs/hecho.md`; plan de arte escrito y juez de arte con todos los criterios en 2 o más.
 Un «Pedido manual» en Pendientes solo lo genera el usuario a mano: díselo una vez en el chat con su prompt y su carpeta (`nomos pedido lista`); no lo conviertas en tarea ni esperes por él. Termina con una sola línea: qué hiciste, o «Sin nada que decidir».
 
-{{equipo}}## Hito
-
-{{hito}}
-
-## Tareas
-
-{{tareas}}
-
-{{ya}}{{reglas}}## Pendientes del usuario
-
-{{pendientes}}
-
 ## Mensajes sin responder
 
 Si el mensaje trae `[Unreal]`, la persona está en el editor: lo que cambie el nivel va con `nomos ue py --vivo`. Si trae `[Unity]`, lo que cambie la escena va con `nomos unity paso`.
@@ -36,3 +24,15 @@ Si el mensaje corrige algo que ya hiciste («otra vez…», «más…», «no, a
 ## Acciones probables
 
 {{acciones}}
+
+{{equipo}}## Hito
+
+{{hito}}
+
+## Tareas
+
+{{tareas}}
+
+{{ya}}{{reglas}}## Pendientes del usuario
+
+{{pendientes}}
