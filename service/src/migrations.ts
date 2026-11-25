@@ -175,3 +175,12 @@ export function migrateDirector(db: DatabaseSync): void {
   if (!db.prepare('pragma table_info(director)').all().some(row => row.name === 'wake_seq'))
     db.exec('alter table director add column wake_seq integer not null default 0');
 }
+
+/** tarea-chat: cada tarea tiene su chat (`messages.task_id`, nula en el chat general) y su turno pedido (`tasks.siguiente_at`). */
+export function migrateTareaChat(db: DatabaseSync): void {
+  transaction(db, () => {
+    if (!db.prepare('pragma table_info(messages)').all().some(row => row.name === 'task_id')) db.exec('alter table messages add column task_id text');
+    if (!db.prepare('pragma table_info(tasks)').all().some(row => row.name === 'siguiente_at')) db.exec('alter table tasks add column siguiente_at text');
+    db.exec('create index if not exists messages_task_id on messages(task_id)');
+  });
+}

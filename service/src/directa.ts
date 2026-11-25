@@ -24,7 +24,8 @@ export function marcarHecha(db: DatabaseSync, dataDir: string | undefined, taskI
     const task = requireTask(db, taskId);
     if (task.state === 'done') throw new Error('invalid_transition');
     if (!task.directa && !(sinWorkers(dataDir) && ['pendiente', 'preparada', 'implementando'].includes(task.state))) throw new Error('invalid_transition');
-    if (db.prepare("select 1 from runs where task_id=? and state='running'").get(task.id)) throw new Error('invalid_transition');
+    // su propio agente (turno de tarea) la cierra con `nomos task hecha` mientras trabaja; la persona, no: primero la para
+    if (db.prepare(`select 1 from runs where task_id=? and state='running' ${por === 'persona' ? '' : "and role!='tarea'"}`).get(task.id)) throw new Error('invalid_transition');
     const origen = origenDe(db, task.id), motivo = resumen?.trim() || `Marcada como hecha (${por})`;
     if (task.state !== 'cerrando') moveTask(db, task.id, 'cerrando', motivo, origen);
     db.prepare('update tasks set wait_reason=null,blocked_reason=null where id=?').run(task.id);
@@ -45,17 +46,21 @@ export function sinProbar(db: DatabaseSync, dataDir: string | undefined, taskId:
   return !!ultimo && !hechos.some(h => h.p.prueba && h.p.ok === true && h.seq > ultimo.seq);
 }
 
-/** Al arrancar en un proyecto sin workers: lo que esperaba un worker pasa a la lleva el director (no se cierra solo). */
+/** Al arrancar en un proyecto sin workers: lo que esperaba un worker pasa a directa y queda en cola para su turno de tarea;
+ *  una directa «en marcha» sin nadie que la lleve (de antes de los turnos de tarea) vuelve a la cola. No se cierra nada solo. */
 export function pasarADirectas(db: DatabaseSync, dataDir: string): number {
   if (!sinWorkers(dataDir)) return 0;
-  const esperando = db.prepare("select id from tasks where directa=0 and state in ('pendiente','preparada')").all();
+  const esperando = db.prepare("select id,state from tasks where directa=0 and state in ('pendiente','preparada')").all();
+  const huerfanas = db.prepare(`select id from tasks t where directa=1 and state='implementando'
+    and not exists(select 1 from runs r where r.task_id=t.id and r.state='running')`).all();
   transaction(db, () => {
     for (const t of esperando) {
       db.prepare('update tasks set directa=1,wait_reason=null where id=?').run(t.id as string);
-      moveTask(db, t.id as string, 'implementando', 'La lleva el director: aquí no hay workers', origenDe(db, t.id as string));
+      if (t.state !== 'pendiente') moveTask(db, t.id as string, 'pendiente', 'En cola: aquí no hay workers, la lleva su turno de tarea', origenDe(db, t.id as string));
     }
+    for (const t of huerfanas) moveTask(db, t.id as string, 'pendiente', 'Vuelve a la cola: nadie la está llevando ahora', origenDe(db, t.id as string));
   });
-  return esperando.length;
+  return esperando.length + huerfanas.length;
 }
 
 /** Red de seguridad sin modelo: al terminar una run del director, cada tarea directa abierta que no cerró ni nombró en una

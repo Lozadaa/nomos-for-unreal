@@ -16,7 +16,8 @@ export type Task = Entity & {
   /** hito 21: espera deliberada del director (`nomos task hold`) */ hold: Hold | null;
   /** hito 29: id de equipo de quien la creó (solo con equipo); nadie más la mueve */ owner?: string | null;
   /** panel de product owner: minutos previstos al crearla (`--minutes`); nula = sin previsión */ plannedMinutes?: number | null;
-  /** la lleva el propio director, sin worker (Unity, o `--directa`): nace en `implementando` y se cierra con `nomos task hecha` */ directa?: 0 | 1;
+  /** sin worker de worktree (Unity, o `--directa`): la lleva un turno de tarea (tarea-turno.ts) y se cierra con `nomos task hecha` */ directa?: 0 | 1;
+  /** tarea-chat: cuándo se pidió su turno (Empezar o un mensaje a su chat); nula = nadie lo pide */ siguienteAt?: string | null;
 };
 export type Hold = {reason: string; at: string; sinceSeq: number; until?: string; untilEvent?: string};
 /** Quién hizo qué en la tarea (hito 6): implemento, reviso, genero, integro, verifico. */
@@ -46,6 +47,8 @@ export type RunMetadata = {
   /** Modelo Claude con el que arrancó (workerModel); el relevo de terminal lo repite. */
   /** `sonnet`… para Claude; `opencode/…` para OpenCode (hito 12). */ model?: string;
   /** hito 24: `--session-id` de Claude Code; su transcripción da los tokens de la run. */ sessionId?: string;
+  /** tarea-chat: bytes ya leídos de la transcripción, qué hace ahora, la última herramienta y si la persona pidió parar */
+  tByte?: number; ahora?: {tipo: 'hace' | 'pensando'; texto: string; at: string; previo?: string}; parar?: boolean;
   // trabajo de assets (hito 4): orden que lo creó y, en Meshy, el job remoto
   commandId?: string; remoteId?: string; kind?: string; stage?: string; idempotencyKey?: string;
   prompt?: string; params?: JsonValue; budgetId?: string; estimatedCredits?: number; entryId?: string;

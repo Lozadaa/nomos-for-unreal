@@ -26,7 +26,7 @@ export function finishRun(db: DatabaseSync, id: string, state: Exclude<Run['stat
         db.prepare('update runs set state=?,summary=?,finished_at=?,updated_at=? where id=?').run(state, summary, now, now, id);
         release(db,id);
         queueTokens(db, run, now);
-        appendEvent(db, 'run.finished', null, { taskId: run.taskId, runId: id, provider: run.provider, state, summary });
+        appendEvent(db, 'run.finished', null, { taskId: run.taskId, runId: id, provider: run.provider, state, summary, ...(run.role === 'tarea' ? { rol: 'tarea' } : {}) });
         // tareas directas que esta run del director dejó abiertas sin nombrarlas: aviso en el chat (sin relanzarlo)
         if (run.role === 'director') avisarSinCerrar(db, run.startedAt);
         return read<Run>(db, 'runs', id)!;

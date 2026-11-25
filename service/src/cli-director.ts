@@ -123,7 +123,7 @@ export async function directorCli(argv: string[]): Promise<boolean> {
     await pedirTurno(info,positionals[2]);console.log(JSON.stringify({granted:true}));return true;
   }
   const flags: Record<string,string[]>={
-    'task.create':['title','area','spec-file','leases','depends','role','provider','message','priority','minutes','directa','aunque-exista'],'task.hecha':['resumen','message'],'task.priority':[],'task.spec':['spec-file'],'task.show':[],'task.review':[],'task.check':['run','acepta-nueva-base'],
+    'task.create':['title','area','spec-file','leases','depends','role','provider','message','priority','minutes','directa','aunque-exista'],'task.hecha':['resumen','message'],'task.empezar':[],'task.parar':[],'task.escribir':['text','file'],'task.priority':[],'task.spec':['spec-file'],'task.show':[],'task.review':[],'task.check':['run','acepta-nueva-base'],
     'task.integrate':[],'task.integrar-a-mano':[],'task.hold':['motivo','hasta'],'task.finalize':[],'task.reconcile':[],'task.continue':['file','text'],
     'worker.start':['provider','role','skills','attempt'],'worker.send':['file','text','idempotency-key','message'],'worker.stop':[],
     'run.diff':[],'run.output':['since'],'decision.open':['file','message'],'decision.list':['state'],'decision.resolve':['option','by']};
@@ -160,6 +160,12 @@ export async function directorCli(argv: string[]): Promise<boolean> {
     else if(action==='hecha') {
       result=await call('/tasks/'+id+'/hecha',{resumen:required(values.resumen,'--resumen'),por:'director'});
       if (result?.aviso==='sin_probar') console.error('Sin probar: no hay ninguna prueba después del último cambio');
+    }
+    // tarea-chat: el orquestador arranca, para y le escribe al turno de una tarea (docs/vivo-protocolo.md)
+    else if(action==='empezar' || action==='parar') result=await call('/tasks/'+id+'/'+action,{por:'director'});
+    else if(action==='escribir') {
+      if ((values.file===undefined)===(values.text===undefined)) throw new Error('Uso: elige --file o --text');
+      result=await call('/tasks/'+id+'/mensajes',{text:required(values.file===undefined ? values.text : readFileSync(values.file,'utf8'),'texto'),origin:'director'});
     }
     else if(action==='continue') {
       if ((values.file===undefined)===(values.text===undefined)) throw new Error('Uso: elige --file o --text');

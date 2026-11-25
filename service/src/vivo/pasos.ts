@@ -80,15 +80,21 @@ export function actividad(db: DatabaseSync, events: Ev[], taskIds: string[], now
     a.estado === 'ahora' && now - Date.parse(a.at) > limite ? {...a, estado: 'error', error: 'sin_respuesta'} : a);
   const ids = [...new Set(taskIds)];
   if (ids.length) {
-    const tareas = new Map(db.prepare(`select id,title,directa from tasks where id in (${ids.map(() => '?').join(',')})`).all(...ids).map(t => [t.id as string, t]));
+    const tareas = new Map(db.prepare(`select id,title,directa,state from tasks where id in (${ids.map(() => '?').join(',')})`).all(...ids).map(t => [t.id as string, t]));
     const tareaItems: Actividad[] = [];
+    const nacioEnMarcha = (t: Record<string, unknown>, id: string) => {
+      if (!t.directa) return false;
+      const primero = db.prepare("select json_extract(payload,'$.from') f from events where type='task.moved' and json_extract(payload,'$.taskId')=? order by seq limit 1").get(id);
+      return primero ? primero.f === 'implementando' : t.state === 'implementando';
+    };
     for (const e of db.prepare(`select type,payload,created_at at from events where type in ('task.created','task.moved','task.blocked')
       and json_extract(payload,'$.taskId') in (${ids.map(() => '?').join(',')}) order by seq`).all(...ids)) {
       const p = JSON.parse(e.payload as string), t = tareas.get(p.taskId);
       if (!t) continue;
       const nombre = `Tarea «${t.title}»`, item = (texto: string, estado: Actividad['estado']) =>
         tareaItems.push({at: e.at as string, tipo: 'tarea', texto, estado, taskId: p.taskId});
-      if (e.type === 'task.created') t.directa ? item(`${nombre} en marcha`, 'ahora') : item(`${nombre} creada`, 'hecho');
+      // una directa de Unreal nace en marcha; en Unity nace en cola y arranca con su turno de tarea (un task.moved)
+      if (e.type === 'task.created') nacioEnMarcha(t, p.taskId) ? item(`${nombre} en marcha`, 'ahora') : item(`${nombre} creada`, 'hecho');
       else if (e.type === 'task.blocked' && p.reason) item(`${nombre} atascada: ${p.reason}`, 'error');
       else if (e.type === 'task.moved' && p.state === 'implementando' && p.from !== 'implementando') item(`${nombre} en marcha`, 'ahora');
       else if (e.type === 'task.moved' && p.state === 'done') item(`${nombre} terminada`, 'hecho');

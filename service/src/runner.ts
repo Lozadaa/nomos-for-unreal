@@ -18,6 +18,7 @@ import { tick as schedule } from './scheduler.ts';
 import { readConfig } from './config.ts';
 import { jamSweep } from './approvals.ts';
 import { directorTick } from './director.ts';
+import { tareaTick } from './tarea-turno.ts';
 import type { MachineProbe } from './machine.ts';
 import { failureKind } from './failure-kind.ts';
 import { logEvent } from './log.ts';
@@ -144,6 +145,10 @@ export function startRunner(db: DatabaseSync, handlers: Record<string, Handler>,
         // hito 27: con director.mode «evento», los eventos agrupados lanzan una sesión corta de director
         if(handlers['director.wake']) try {directorTick(context);} catch(error) {
           appendEvent(db,'director.error',null,{reason:error instanceof Error ? error.message : String(error)});
+        }
+        // tarea-chat: el turno de tarea en marcha se vigila y el siguiente pedido arranca (uno a la vez)
+        if(handlers['tarea.wake']) try {tareaTick(db);} catch(error) {
+          appendEvent(db,'tarea.error',null,{reason:error instanceof Error ? error.message : String(error)});
         }
       }
       active[lane]=claim(db,owner,lane);

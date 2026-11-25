@@ -41,6 +41,8 @@ export type SchedulerConfig = {concurrency?: Partial<Quota>; defaultProvider?: W
   launcher?: 'auto' | 'orca' | 'process';
   /** Hito 27: `evento` lanza una sesión corta de director por evento (agrupados `debounceSeconds`); `sesion`, el director de siempre. */
   director?: {mode?: 'sesion' | 'evento'; debounceSeconds?: number};
+  /** tarea-chat: minutos que aguanta un turno de tarea antes de volver a la cola con lo hecho anotado (120). */
+  tarea?: {maxMinutos?: number};
   /** Hito 22: el PC aguanta un Unreal pesado a la vez y pide RAM libre para abrirlo. */
   scheduler?: {heavy?: {maxConcurrent?: number}; minFreeRamGb?: number; heavyRequiresNoEditor?: boolean};
   /** Modo rápido (`nomos rapido on`): velocidad antes que pulido; cambia los valores por defecto de abajo, lo explícito manda. */
@@ -91,6 +93,7 @@ export const demoConfig = (config: SchedulerConfig, name: string): {env: string;
   return {env: demo.env ?? `${name.toUpperCase()}_AUTO`, segundos: demo.segundos ?? [3, 20, 45]};
 };
 export const captureCvars = (config: SchedulerConfig): string[] => (config as {checks?: {captureCvars?: string[]}}).checks?.captureCvars ?? [];
+export const tareaConfig = (config: SchedulerConfig) => ({maxMinutes: config.tarea?.maxMinutos ?? 120});
 export const directorConfig = (config: SchedulerConfig) => ({mode: config.director?.mode ?? (rapido(config) ? 'evento' : 'sesion'), debounceSeconds: config.director?.debounceSeconds ?? 60});
 export const limits = (config: SchedulerConfig): Limits => {
   const n = rapido(config) ? 1 : 3, rounds = config.limits?.rounds;

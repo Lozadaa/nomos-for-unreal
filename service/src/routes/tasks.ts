@@ -13,6 +13,17 @@ import { holdTask, withHold } from '../hold.ts';
 import { identity, teamConfig, usuarioGithub } from '../team.ts';
 import { cierres, comienzos, conAhora, teEsperan, ultimasOrdenes } from '../ahora.ts';
 import { marcarHecha, sinWorkers } from '../directa.ts';
+import { ahoraDeTarea, chatDeTarea, empezarTarea, escribirATarea, motivoEnCola, pararTarea, turnoDe } from '../tarea-turno.ts';
+import type { DatabaseSync } from 'node:sqlite';
+
+/** tarea-chat: el turno de cada tarea y, si trabaja, su línea viva en `ahora`. */
+const conTurno = <T extends {id: string; ahora?: string; state: string; directa?: number; waitReason?: string | null}>(db: DatabaseSync, t: T) => {
+  const turno = turnoDe(db, t.id), viva = turno === 'trabajando' ? ahoraDeTarea(db, t.id) : null;
+  // en cola: por qué volvió (parada, sin tiempo…); lo que espera de la persona ya va en `ahora`
+  const cola = !turno && t.directa && t.state === 'pendiente' && !t.waitReason ? motivoEnCola(db, t.id) ?? 'En cola' : null;
+  return {...t, turno, ...(viva ? {ahora: viva} : turno === 'siguiente' ? {ahora: 'Siguiente: empieza al terminar la que está en marcha'} : turno === 'arrancando' ? {ahora: 'Arrancando a su agente'} : cola ? {ahora: cola} : {})};
+};
+const ORIGENES_TAREA = ['web', 'unreal', 'unity', 'director'];
 
 export async function tasks({db, req, res, url, dataDir}: Context): Promise<boolean> {
   const checks = /^\/tasks\/([^/]+)\/checks$/.exec(url.pathname);
@@ -27,11 +38,26 @@ export async function tasks({db, req, res, url, dataDir}: Context): Promise<bool
     json(res, 202, {commandId: command.id, state: command.state});
     return true;
   }
+  // tarea-chat (docs/vivo-protocolo.md, «El chat de una tarea»): empezar y parar su turno, leer y escribir su chat
+  const turno = /^\/tasks\/([^/]+)\/(empezar|parar|chat|mensajes)$/.exec(url.pathname);
+  if (turno) {
+    const taskId = requireTask(db, id(turno[1])).id;
+    if (req.method === 'GET' && turno[2] === 'chat') { json(res, 200, chatDeTarea(db, taskId)); return true; }
+    if (req.method !== 'POST' || turno[2] === 'chat') return false;
+    const data = await body(req), por = typeof data.por === 'string' ? data.por : 'persona';
+    if (turno[2] === 'empezar') { json(res, 200, empezarTarea(db, taskId, por)); return true; }
+    if (turno[2] === 'parar') { json(res, 200, pararTarea(db, taskId, por)); return true; }
+    if (typeof data.text !== 'string' || !data.text.trim()) throw new Error('empty_text');
+    const origin = data.origin === undefined ? 'web' : String(data.origin);
+    if (!ORIGENES_TAREA.includes(origin)) throw new Error('invalid_origin');
+    json(res, 201, escribirATarea(db, taskId, data.text, origin));
+    return true;
+  }
   const match = /^\/tasks\/([^/]+)$/.exec(url.pathname);
   if (req.method === 'GET' && match) {
     const task = requireTask(db, id(match[1])), failure = taskFailures(db).get(task.id);
     json(res, 200, {
-      task: conAhora(withHold(db, failure ? {...task, failure} : task), ultimasOrdenes(db), comienzos(db), cierres(db)),
+      task: conTurno(db, conAhora(withHold(db, failure ? {...task, failure} : task), ultimasOrdenes(db), comienzos(db), cierres(db))),
       runs: filtered(db, 'runs', {taskId: task.id}),
       events: eventsOf(db, 'taskId', task.id),
       artifacts: filtered(db, 'artifacts', {taskId: task.id}),
@@ -76,7 +102,7 @@ export async function tasks({db, req, res, url, dataDir}: Context): Promise<bool
     json(res, 200, listTasks(db, {
       area: choice(url.searchParams.get('area'), areas),
       state: choice(url.searchParams.get('state'), states)
-    }).map(task => conAhora(withHold(db, failures.has(task.id) ? {...task, failure: failures.get(task.id)} : task), ordenes, inicios, cerradas)).map(t => ({...t, ownerGithub: ownerGithub(t), teEspera: esperan.has(t.id)})));
+    }).map(task => conTurno(db, conAhora(withHold(db, failures.has(task.id) ? {...task, failure: failures.get(task.id)} : task), ordenes, inicios, cerradas))).map(t => ({...t, ownerGithub: ownerGithub(t), teEspera: esperan.has(t.id)})));
     return true;
   }
   if (req.method !== 'POST') return false;
@@ -93,10 +119,11 @@ export async function tasks({db, req, res, url, dataDir}: Context): Promise<bool
   if (data.plannedMinutes !== undefined && !(Number.isSafeInteger(data.plannedMinutes) && (data.plannedMinutes as number) > 0)) throw new Error('invalid_planned_minutes');
   // hito 29: en equipo la tarea lleva su dueño (el título parecido a uno de un peer se pregunta al prepararla, en /spec)
   const team = dataDir ? teamConfig(dataDir) : null;
-  // sin workers posibles (Unity) o `--directa`: la lleva el director y nace en marcha; el planificador no la ve
-  const directa = data.directa === true || sinWorkers(dataDir);
+  // sin workers posibles (Unity): nace en cola y la lleva su turno de tarea al pulsar Empezar (tarea-turno.ts);
+  // `--directa` en Unreal: la lleva el director y nace en marcha. El planificador no ve ninguna de las dos
+  const unity = sinWorkers(dataDir), directa = data.directa === true || unity;
   const task = createTask(db, {
-    ...(directa ? {directa: 1 as const, state: 'implementando' as const} : {}),
+    ...(directa ? {directa: 1 as const, state: unity ? 'pendiente' as const : 'implementando' as const} : {}),
     title: data.title, spec: data.spec, area: area!, acceptance: data.acceptance,
     assigneeRole: data.assigneeRole as string | undefined ?? null,
     assigneeProvider: data.assigneeProvider as string | undefined ?? null,

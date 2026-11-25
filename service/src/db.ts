@@ -6,7 +6,7 @@ import { migrateTeam } from './team.ts';
 import { migrateGithub } from './github-sync.ts';
 import { migrateFastVfx } from './fastvfx/cache.ts';
 import { migrateTalleres } from './talleres/modelo.ts';
-import { migrateWorker, migrateLeases,migrateWorkerProviders,migrateAreas,migrateAssets,migrateChecks,migrateClosing,migrateLanes,migrateEngineSource,migrateChat,migrateNomos,migratePriority,migrateIndexes,migrateDecisionRepeats,migrateHold,migrateDirector } from './migrations.ts';
+import { migrateWorker, migrateLeases,migrateWorkerProviders,migrateAreas,migrateAssets,migrateChecks,migrateClosing,migrateLanes,migrateEngineSource,migrateChat,migrateNomos,migratePriority,migrateIndexes,migrateDecisionRepeats,migrateHold,migrateDirector,migrateTareaChat } from './migrations.ts';
 
 export function openDb(file: string): DatabaseSync {
   const db = new DatabaseSync(file);
@@ -41,6 +41,7 @@ export function openDb(file: string): DatabaseSync {
   migrateDecisionRepeats(db);
   migrateHold(db);
   migrateDirector(db);
+  migrateTareaChat(db);
   migrateApprovals(db);
   migrateTeam(db);
   migrateGithub(db);

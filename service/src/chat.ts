@@ -106,7 +106,7 @@ export function startTyping(db: DatabaseSync, messageId: string): {seq: number} 
 /** Leído y sin respuesta en 3 min → `director.typing_timeout` (una vez por mensaje). */
 export function checkTyping(db: DatabaseSync, now = new Date()): void {
   const limit = new Date(now.getTime() - typingTimeoutMs).toISOString();
-  const late = db.prepare(`select id from messages where acked_at is not null and acked_at<=? and replied_at is null and timed_out_at is null`).all(limit);
+  const late = db.prepare(`select id from messages where acked_at is not null and acked_at<=? and replied_at is null and timed_out_at is null and task_id is null`).all(limit);
   for (const row of late) {
     db.prepare('update messages set timed_out_at=? where id=?').run(now.toISOString(), row.id as string);
     appendEvent(db, 'director.typing_timeout', row.id as string, {messageId: row.id});
@@ -120,7 +120,7 @@ export function linkedMessage(db: DatabaseSync, explicit: unknown, now = new Dat
     return explicit;
   }
   const since = new Date(now.getTime() - linkWindowMs).toISOString();
-  const row = db.prepare('select id from messages where acked_at is not null and acked_at>=? order by acked_at desc, rowid desc limit 1').get(since);
+  const row = db.prepare('select id from messages where acked_at is not null and acked_at>=? and task_id is null order by acked_at desc, rowid desc limit 1').get(since);
   return (row?.id as string | undefined) ?? null;
 }
 
@@ -129,7 +129,8 @@ export function listMessages(db: DatabaseSync, limit = 200, dataDir?: string): C
   // `asset`: la caché de la Asset Store se lee una vez por llamada y solo si algún bloque la necesita
   const projectDir = dataDir ? dirname(resolve(dataDir)) : undefined;
   let inventario: Asset[] | undefined;
-  const rows = db.prepare(`select id,text,origin,created_at,acked_at,typing_at,replied_at,timed_out_at from messages order by created_at desc limit ?`).all(limit).reverse();
+  // el chat de cada tarea va aparte (tarea-turno.ts, GET /tasks/<id>/chat)
+  const rows = db.prepare(`select id,text,origin,created_at,acked_at,typing_at,replied_at,timed_out_at from messages where task_id is null order by created_at desc limit ?`).all(limit).reverse();
   // garantía en vivo: el director arrancando o en marcha (run de director viva o despertar pendiente)
   const vivo = db.prepare("select started_at s from runs where role='director' and state='running' order by started_at desc limit 1").get();
   const despertando = !!db.prepare("select 1 from commands where type='director.wake' and state in ('pending','running')").get();

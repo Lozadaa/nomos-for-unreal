@@ -5,7 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { autonomous, directorConfig, readConfig, roleModel } from './config.ts';
 import { autoOption } from './decisiones-auto.ts';
 import { read } from './repo/rows.ts';
-import type { Decision } from './model.ts';
+import type { Decision, Run } from './model.ts';
 import type { Handler, WorkerContext } from './runner.ts';
 import { enqueue } from './commands.ts';
 import { writeAtomic } from './atomic.ts';
@@ -22,6 +22,7 @@ import { appendEvent, status, type EventRow } from './store.ts';
 import { motorDe } from './motor.ts';
 import { correccionesAnotadas, reglasActivas } from './reglas.ts';
 import { lineaAssets } from './unity/assets.ts';
+import { ahoraDeTarea, turnoDe } from './tarea-turno.ts';
 
 /** Hito 27: lo que despierta al director (SKILL.md paso 3, Decisiones y «Por aprobar», equipo y conflictos). */
 export const wakeTypes = [...new Set(['message.received', 'run.finished', 'worker.waiting', 'command.failed', 'review.finished', 'test.failed',
@@ -46,7 +47,7 @@ export function pendingWake(db: DatabaseSync, dataDir: string): EventRow[] {
   const since = Number(db.prepare('select wake_seq from director where id=1').get()!.wake_seq);
   return db.prepare(`select seq,id,type,message_id messageId,payload,created_at createdAt from events where seq>? and type in (${wakeTypes.map(() => '?').join(',')}) order by seq`)
     .all(since, ...wakeTypes).map(r => ({...r, payload: JSON.parse(r.payload as string)}) as EventRow)
-    .filter(e => e.payload.taskId !== 'director' && !String(e.payload.type ?? '').startsWith('director.') && !serviceHandles(db, dataDir, e));
+    .filter(e => e.payload.taskId !== 'director' && !String(e.payload.type ?? '').startsWith('director.') && !e.payload.tarea && !serviceHandles(db, dataDir, e));
 }
 
 /** Experimento metras 2026-11-08 (40 despertares, casi todos rutinarios): lo que el servicio ya mueve solo no despierta.
@@ -59,7 +60,8 @@ function serviceHandles(db: DatabaseSync, dataDir: string, e: EventRow): boolean
   switch (e.type) {
     // la revisión tras NOMOS_DONE, la integración tras aprobar y el cierre tras integrar los pide el servicio
     case 'task.moved': case 'integration.completed': return true;
-    case 'run.finished': return p.state === 'done';
+    // el cierre de un turno de tarea lo cuenta el servicio en el chat (tarea-turno.ts)
+    case 'run.finished': return p.state === 'done' || p.rol === 'tarea';
     case 'review.finished': return !p.stale && (p.approved || forwarded());
     case 'test.failed': return forwarded();
     case 'decision.opened': case 'decision.updated': {
@@ -90,6 +92,10 @@ function ajustesMovidos(db: DatabaseSync): string[] {
 /** `nomos brief director`: ≤ 60 líneas para decidir sin historial (plantilla en references/brief-director.md). */
 export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new Date()): string {
   const config = readConfig(dataDir) as {jam?: {enabled?: boolean; days?: number; start?: string}};
+  // tarea-chat: en Unity cada tarea la lleva su turno de tarea; el director orquesta
+  const unity = motorDe(dirname(resolve(dataDir))) === 'unity';
+  const turnoLinea = (id: string) => (t => t === 'trabajando' ? `su agente trabaja: ${ahoraDeTarea(db, id) ?? ''}` : t === 'siguiente' ? 'siguiente (espera a la que está en marcha)'
+    : t === 'arrancando' ? 'arrancando su agente' : 'en cola: arráncala con task empezar')(turnoDe(db, id));
   const title = (id: unknown) => cell((db.prepare('select title from tasks where id=?').get(String(id ?? ''))?.title as string) ?? id);
   const tasks = db.prepare("select id,title,state,blocked_reason blocked,wait_reason wait,directa from tasks where state!='done' order by updated_at desc").all();
   // último evento de cada tarea, entre los 5 000 más recientes (Block Kings tiene 100 000)
@@ -105,7 +111,7 @@ export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new
   const jam = config.jam?.enabled && config.jam.start ? ` · día ${Math.floor((now.getTime() - Date.parse(config.jam.start)) / 86_400_000) + 1} de ${config.jam.days}` : '';
   const approvals = db.prepare("select task_id t from approvals where state='pending' order by created_at").all();
   const messages = db.prepare(`select m.id,m.text,e.seq,json_extract(e.payload,'$.respondeA.pregunta') pregunta from messages m join events e on e.message_id=m.id and e.type='message.received'
-    where m.replied_at is null order by e.seq`).all();
+    where m.replied_at is null and m.task_id is null order by e.seq`).all();
   const events = pendingWake(db, dataDir), waiting = db.prepare("select id,task_id t from runs where state='running' and json_extract(metadata,'$.waiting')").all();
   const actions = [
     ...messages.map(m => `\`nomos ack ${m.seq} --session director\` y \`nomos reply ${m.id} -- '<respuesta>'\``),
@@ -116,7 +122,7 @@ export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new
   const values: Record<string, string> = {now: now.toISOString().slice(0, 16).replace('T', ' '), data: dataDir, equipo,
     nomos: `node "${join(nomosSkills, 'nomos', 'scripts', 'nomos.ts')}"`,
     hito: closing ? `${cell(closing.title)} (${short(closing.id)}, ${closing.state})${jam}` : `Sin tarea de cierre abierta${jam}`,
-    tareas: more(tasks.map(t => `- ${t.state} · ${cell(t.title)} (${short(t.id)}) · ${t.directa ? 'la llevas tú (ciérrala con task hecha)' :`último: ${last.get(t.id as string) ?? '—'}`}${t.blocked || t.wait ? ` · ${cell(t.blocked ?? t.wait)}` : ''}`), 8, 'Ninguna abierta.').join('\n'),
+    tareas: more(tasks.map(t => `- ${t.state} · ${cell(t.title)} (${short(t.id)}) · ${t.directa ? (unity ? turnoLinea(t.id as string) : 'la llevas tú (ciérrala con task hecha)') :`último: ${last.get(t.id as string) ?? '—'}`}${t.blocked || t.wait ? ` · ${cell(t.blocked ?? t.wait)}` : ''}`), 8, 'Ninguna abierta.').join('\n'),
     pendientes: more([...listDecisions(db, 'open').map(d => `- Decisión ${short(d.id)} · ${title(d.taskId)}: ${cell(d.reason)}`),
       ...approvals.map(a => `- Por aprobar: ${title(a.t)}`),
       // lo que solo puede hacer el usuario a mano (PBRGen en el navegador): docs/pedidos/ del juego, ya integrado
@@ -141,12 +147,11 @@ export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new
     reglas: [...(r => r.length ? ['## Reglas de esta persona', '', ...r.map(x => `- ${cell(x.texto)}`), '', ''] : [])(reglasActivas(db)),
       ...(c => c.length ? ['## Correcciones anotadas', '', ...more(c.map(x => `- ${x.id} · ${cell(x.texto)} · ${x.veces === 1 ? '1 vez' : `${x.veces} veces`}`), 5, ''), '', ''] : [])(correccionesAnotadas(db))].join('\n'),
     // Nomos en vivo: en Unity no hay workers de worktree; las tareas son directas (directa.ts) y las cierra el director
-    motor: motorDe(dirname(resolve(dataDir))) === 'unity' ? [
-      'Unity: no hay workers; las tareas las llevas tú y nacen en marcha. Haz el trabajo en `Assets/` y la escena con `nomos unity paso` (`references/vivo-unity.md`), en pasos chicos que se vean.',
-      'Aquí «sesión corta» no es motivo para no empezar. Si la persona dice que sigas o que empieces («sigue», «dale», «go», «empieza X»), empieza ya la tarea que nombra o la primera de la cola, sin pedir confirmación ni que repita la orden; contesta qué empezaste. Pregunta solo antes de gastar dinero, borrar trabajo o instalar algo. Si no terminas en este turno, deja dicho en la respuesta qué quedó hecho y por dónde sigues.',
-      'Lo que empiezas lo cierras con `nomos task hecha <id> --resumen "<qué quedó y qué no se probó>"` antes de contestar «listo», y la respuesta lleva el bloque `tarea`.',
-      'Si el resultado de un paso trae `capturas` y el cambio se ve, cierra tu respuesta con un bloque `comparacion` con esas rutas (en `--bloques <archivo.json>`, nunca dentro del texto). Antes de contestar abre con Read la captura `despues` y mira que se ve lo que te pidieron: si no (un objeto magenta es un material roto), arréglalo primero.',
-      'Antes de `nomos task hecha` en una tarea que cambia algo jugable, corre `nomos unity probar --objeto <lo que creaste>`. Si sale con errores, arréglalos o dilo en tu respuesta; no cierres la tarea callando un error.',
+    motor: unity ? [
+      'Unity: eres el orquestador. No haces el trabajo ni tocas la escena: cada tarea la lleva su propio agente en el chat de esa tarea (un turno de tarea, uno a la vez); tú repartes y contestas en corto.',
+      'Algo nuevo: `nomos task create` (nace en cola) y enseguida `nomos task empezar <id>`. Si la persona dice que sigas o que empieces («sigue», «dale», «go», «empieza X»), `nomos task empezar` la que nombra o la primera de la cola, ya, sin pedir confirmación ni que repita la orden, y contesta en una línea qué empezaste con el bloque `tarea`. Si otra está en marcha, la nueva queda «siguiente»: dilo.',
+      'Lo que pida sobre una tarea concreta («en la del personaje, que corra más») se lo reenvías a su agente con `nomos task escribir <id> --text "<lo que pide>"` y contestas que se lo pasaste. Parar una: `nomos task parar <id>`.',
+      'Lo que pasa dentro de una tarea (pasos, pruebas, sus preguntas) ya se ve en su chat: no lo repitas. Pregunta solo antes de gastar dinero, borrar trabajo o instalar algo.',
       // los assets que ya tiene la persona (unity/assets.ts): una línea, solo si hay alguno descargado
       ...(l => l ? [l] : [])(lineaAssets(dirname(resolve(dataDir)), db)), ''].join('\n') : ''};
   const template = readFileSync(join(nomosSkills, 'nomos', 'references', 'brief-director.md'), 'utf8');
@@ -155,8 +160,7 @@ export function renderDirectorBrief(db: DatabaseSync, dataDir: string, now = new
 
 const maxMinutes = 20, pollMs = 5000;
 const activeRun = (db: DatabaseSync) => db.prepare("select id,metadata from runs where role='director' and state='running'").get();
-const poll = (db: DatabaseSync, runId: string, key = randomUUID()) =>
-  enqueue(db, 'director.poll', {runId}, `director.poll:${runId}:${key}`, {notBefore: new Date(Date.now() + pollMs).toISOString()});
+const poll = (db: DatabaseSync, runId: string, key = randomUUID()) => reprogramar(db, {tipo: 'director.poll', pollMs}, runId, key);
 
 /** Lo que escribe una persona (panel o ventana de un motor) despierta al director a los 5 s, también en modo `sesion`. */
 export const ESPERA_PERSONA_MS = 5_000;
@@ -173,15 +177,16 @@ type SinAcusar = {id: string; createdAt: string};
 /** Mensajes de una persona que nadie acusó ni respondió y que el servicio no dio ya por perdidos. Se lee de la tabla, no de
  *  `wake_seq`: un despertar fallido o un reinicio movían el cursor y el mensaje se quedaba atrás para siempre. */
 export function sinAcusar(db: DatabaseSync): SinAcusar[] {
-  return db.prepare(`select id, created_at createdAt from messages m where acked_at is null and replied_at is null
+  // los mensajes al chat de una tarea los atiende su turno (tarea-turno.ts), no el director
+  return db.prepare(`select id, created_at createdAt from messages m where acked_at is null and replied_at is null and task_id is null
     and origin in (${ORIGENES_PERSONA.map(() => '?').join(',')})
     and not exists(select 1 from events e where e.message_id=m.id and e.type='director.wake_abandoned') order by created_at, rowid`)
     .all(...ORIGENES_PERSONA) as SinAcusar[];
 }
 
 /** Un aviso del servicio en la conversación (no es una respuesta del director: no cambia el estado del mensaje). */
-export function avisar(db: DatabaseSync, messageId: string, tipo: string, text: string): void {
-  appendEvent(db, 'message.notice', messageId, {messageId, tipo, text});
+export function avisar(db: DatabaseSync, messageId: string, tipo: string, text: string, extra: Record<string, unknown> = {}): void {
+  appendEvent(db, 'message.notice', messageId, {messageId, tipo, text, ...extra});
 }
 const avisado = (db: DatabaseSync, messageId: string, tipo: string) =>
   !!db.prepare("select 1 from events where message_id=? and type='message.notice' and json_extract(payload,'$.tipo')=?").get(messageId, tipo);
@@ -304,30 +309,48 @@ export const directorWake: Handler = async (_cmd, ctx) => {
   return {runId: run.id, events: events.length};
 };
 
+/** Cómo se sondea un turno de agente corto (director, o turno de tarea en tarea-turno.ts): el mismo bucle, otros datos. */
+export type Turno = {
+  /** tipo de la orden de sondeo y cada cuánto */ tipo: string; pollMs: number;
+  /** «El director» / «El agente de la tarea»: sale en el resumen al cerrar */ quien: string; maxMinutes: number;
+  /** tras cada lectura (con la run al día): la tarea lee su transcripción y entrega los mensajes nuevos */ alLeer?: (run: Run) => Promise<void> | void;
+  /** al cerrar, ya con la run terminada */ alCerrar?: (run: Run, motivo: 'hecho' | 'tope' | 'perdido' | 'parada') => void;
+};
+export const reprogramar = (db: DatabaseSync, t: Pick<Turno, 'tipo' | 'pollMs'>, runId: string, key = randomUUID(), now = Date.now()) =>
+  enqueue(db, t.tipo, {runId}, `${t.tipo}:${runId}:${key}`, {notBefore: new Date(now + t.pollMs).toISOString()});
+
 /** Terminada = hubo salida y el terminal está en reposo dos sondeos seguidos (proceso salido o TUI quieta). */
-export const directorPoll: Handler = async (cmd, ctx) => {
-  const {db, orca} = ctx, run = requireRun(db, (cmd.payload as {runId: string}).runId);
+export async function sondearTurno(runId: string, ctx: Pick<WorkerContext, 'db' | 'orca'>, t: Turno) {
+  const {db, orca} = ctx, run = requireRun(db, runId);
   if (run.state !== 'running') return;
-  const close = async (state: 'done' | 'failed', summary: string) => {
+  const close = async (state: 'done' | 'failed' | 'cancelled', summary: string, motivo: 'hecho' | 'tope' | 'perdido' | 'parada') => {
+    // lo último que dejó escrito antes de cerrar (la transcripción va unos segundos por detrás del terminal)
+    try { await t.alLeer?.(requireRun(db, run.id)); } catch { /* cerrar no depende de leer */ }
     finishRun(db, run.id, state, summary);
     try { await orca.terminalClose(run.sessionRef!); } catch { /* ya cerrado */ }
     updateRun(db, run.id, {phase: 'finished', terminalClosed: true});
+    t.alCerrar?.(requireRun(db, run.id), motivo);
   };
+  if (run.metadata.parar) { await close('cancelled', `${t.quien} se paró a petición de la persona`, 'parada'); return {parada: true}; }
   if (Date.now() >= Date.parse(run.metadata.deadlineAt!)) {
-    await close('failed', `El director no terminó en ${maxMinutes} min`);
-    throw new Error(`orca: el director no terminó en ${maxMinutes} min`);
+    await close('failed', `${t.quien} no terminó en ${t.maxMinutes} min`, 'tope');
+    throw new Error(`orca: ${t.quien.toLowerCase()} no terminó en ${t.maxMinutes} min`);
   }
   let page;
   try { page = await orca.terminalRead(run.sessionRef!, run.metadata.cursor); }
   catch (error) {
     // el terminal ya no existe (reinicio del servicio, proceso muerto): la run se cierra y el mensaje vuelve a atenderse
     if (run.sessionRef && await orca.terminalAlive(run.sessionRef).catch(() => false)) throw error;
-    await close('failed', 'El director se cerró: su terminal ya no existe');
+    await close('failed', `${t.quien} se cerró: su terminal ya no existe`, 'perdido');
     return {cerrada: 'terminal perdido'};
   }
   const lastLines = [...run.metadata.lastLines ?? [], ...page.text.split('\n')].map(l => l.replace(/[│┃╭╮╰╯─━]/g, '').trim()).filter(Boolean).slice(-20);
   const idlePolls = lastLines.length && await orca.terminalIsIdle(run.sessionRef!) ? (run.metadata.idlePolls ?? 0) + 1 : 0;
   updateRun(db, run.id, {cursor: page.cursor, lastLines, idlePolls});
-  if (idlePolls >= 2) { await close('done', (lastLines.at(-1) ?? '').slice(0, 280)); return {done: true}; }
-  poll(db, run.id);
-};
+  if (idlePolls >= 2) { await close('done', (lastLines.at(-1) ?? '').slice(0, 280), 'hecho'); return {done: true}; }
+  await t.alLeer?.(requireRun(db, run.id));
+  reprogramar(db, t, run.id);
+}
+
+const turnoDirector: Turno = {tipo: 'director.poll', pollMs, quien: 'El director', maxMinutes};
+export const directorPoll: Handler = (cmd, ctx) => sondearTurno((cmd.payload as {runId: string}).runId, ctx, turnoDirector);

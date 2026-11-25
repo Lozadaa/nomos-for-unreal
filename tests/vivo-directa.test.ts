@@ -54,20 +54,20 @@ test('parecida: mismas palabras o unas dentro de otras, sin acentos ni palabras 
   assert.equal(parecida('el de la', tareas), undefined);
 });
 
-test('Unity: la tarea nace directa y en marcha, el planificador y el detector de atascos no la ven, la spec no la pone en cola', async t => {
+test('Unity: la tarea nace directa y en cola (la lleva su turno de tarea), el planificador y el detector de atascos no la ven', async t => {
   const g = await juego(t), messageId = g.leido('hazme un tetris en 3D');
   const r = await g.call('POST', '/tasks', tarea);
   assert.equal(r.status, 201);
-  assert.equal(r.body.state, 'implementando');
+  assert.equal(r.body.state, 'pendiente');
   assert.equal(r.body.directa, 1);
   assert.equal(listEvents(g.db, 0).find(e => e.type === 'task.created')!.messageId, messageId);
   const spec = await g.call('POST', `/tasks/${r.body.id}/spec`, {spec: 'Un tetris', acceptance: ['cae'], area: 'gameplay', scope: ['Assets/Scripts']});
   assert.equal(spec.status, 200);
-  assert.equal(spec.body.state, 'implementando');
+  assert.equal(spec.body.state, 'pendiente');
   assert.deepEqual(plan(g.db, {} as any).filter(p => p.taskId === r.body.id), []);
   assert.deepEqual(stalledTasks(g.db, Date.now() + 3_600_000).filter(s => s.taskId === r.body.id), []);
   const lista = await g.call('GET', '/tasks');
-  assert.equal(lista.body.find((x: any) => x.id === r.body.id).ahora, 'La lleva Nomos');
+  assert.equal(lista.body.find((x: any) => x.id === r.body.id).turno, null, 'nadie la lleva hasta Empezar');
 });
 
 test('Unreal: sin --directa la tarea espera worker; con directa nace en marcha y task hecha la cierra sin revisión', async t => {
@@ -86,13 +86,15 @@ test('Unreal: sin --directa la tarea espera worker; con directa nace en marcha y
   assert.equal((await g.call('POST', `/tasks/${d.id}/hecha`, {})).status, 409, 'no se cierra dos veces');
 });
 
-test('migración suave: al arrancar en Unity, lo que esperaba worker pasa a directa y en marcha (no se cierra); y se puede cerrar con hecha', async t => {
+test('migración suave: al arrancar en Unity, lo que esperaba worker pasa a directa y en cola; una directa en marcha sin nadie vuelve a la cola; nada se cierra', async t => {
   const g = await juego(t), messageId = g.leido('tetris');
   const vieja = createTask(g.db, {title: 'Tetris 3D simple', area: 'gameplay', state: 'preparada'}, messageId);
   const cerrada = createTask(g.db, {title: 'Hecha antes', area: 'gameplay', state: 'done'});
-  assert.equal(pasarADirectas(g.db, g.dataDir), 1);
+  const huerfana = createTask(g.db, {title: 'Menú de pausa', area: 'ui', state: 'implementando', directa: 1});
+  assert.equal(pasarADirectas(g.db, g.dataDir), 2);
   const ahora = g.db.prepare('select state,directa from tasks where id=?').get(vieja.id)!;
-  assert.deepEqual({...ahora}, {state: 'implementando', directa: 1});
+  assert.deepEqual({...ahora}, {state: 'pendiente', directa: 1});
+  assert.equal(g.db.prepare('select state from tasks where id=?').get(huerfana.id)!.state, 'pendiente');
   assert.equal(g.db.prepare('select state from tasks where id=?').get(cerrada.id)!.state, 'done');
   // también una que quedó `preparada` sin marca (servicio sin migrar): en Unity no hay worker posible
   const otra = createTask(g.db, {title: 'Menú', area: 'ui', state: 'preparada'});
@@ -225,16 +227,16 @@ test('componentes: prueba se valida; pasos con taskId se marcan con el estado de
   assert.deepEqual(tareas.filter((x: any) => x.teEspera).map((x: any) => x.id), [b.id]);
 });
 
-test('brief del director en Unity: dice que las tareas las lleva él, la regla de cierre, mirar antes de crear y lo que ya hay', async t => {
+test('brief del director en Unity: orquesta (empezar, reenviar, parar), mirar antes de crear y lo que ya hay', async t => {
   const g = await juego(t), messageId = g.leido('tetris');
   await g.call('POST', '/tasks', tarea);
   appendEvent(g.db, 'vivo.paso', messageId, {id: 'p', texto: 'creo el tablero', estado: 'hecho', hash: 'h', cambios: {creados: ['Tetris3D'], modificados: [], borrados: []}});
   const brief = renderDirectorBrief(g.db, g.dataDir);
-  assert.match(brief, /Tetris 3D simple .*la llevas tú/);
-  assert.match(brief, /nomos task hecha/);
+  assert.match(brief, /Tetris 3D simple .*en cola: arráncala con task empezar/);
+  assert.match(brief, /eres el orquestador/);
+  assert.match(brief, /`nomos task empezar` la que nombra .*sin pedir confirmación/);
+  assert.match(brief, /nomos task escribir <id>/);
   assert.match(brief, /nomos existe/);
-  assert.match(brief, /trae `capturas`.*bloque `comparacion`/);
-  assert.match(brief, /nomos unity probar --objeto/);
   assert.match(brief, /--bloques <archivo\.json>.*nunca escritos dentro del texto/);
   assert.match(brief, /## Lo que ya hay\n\n- \d\d:\d\d hecho: creo el tablero · creados Tetris3D/);
   assert.doesNotMatch(brief, /no crees tareas/);
@@ -284,10 +286,10 @@ test('caso de anoche de punta a punta: Unity → task create directa → paso co
   const creada = await nomos('task', 'create', '--title', 'Tetris 3D simple', '--area', 'gameplay');
   assert.equal(creada.code, 0, creada.stderr);
   const task = JSON.parse(creada.stdout);
-  assert.deepEqual([task.state, task.directa], ['implementando', 1]);
+  assert.deepEqual([task.state, task.directa], ['pendiente', 1]);
   const doble = await nomos('task', 'create', '--title', 'tetris 3d', '--area', 'gameplay');
   assert.equal(doble.code, 1);
-  assert.deepEqual(JSON.parse(doble.stdout.trim().split('\n').at(-1)!), {ok: false, error: 'tarea_parecida', tarea: {id: task.id, title: 'Tetris 3D simple', state: 'implementando'}});
+  assert.deepEqual(JSON.parse(doble.stdout.trim().split('\n').at(-1)!), {ok: false, error: 'tarea_parecida', tarea: {id: task.id, title: 'Tetris 3D simple', state: 'pendiente'}});
   assert.match(doble.stderr, /--aunque-exista/);
 
   writeFileSync(join(u, 'paso.cs'), pasoCs);
@@ -316,7 +318,7 @@ test('caso de anoche de punta a punta: Unity → task create directa → paso co
 
   const m = (await call('/messages')).find((x: any) => x.id === messageId);
   assert.deepEqual(m.actividad.map((a: any) => [a.tipo, a.texto, a.estado]), [
-    ['tarea', 'Tarea «Tetris 3D simple» en marcha', 'hecho'],
+    ['tarea', 'Tarea «Tetris 3D simple» creada', 'hecho'],
     ['paso', 'creo el tetris', 'hecho'],
     ['tarea', 'Tarea «Tetris 3D simple» terminada', 'hecho']]);
   assert.deepEqual(m.actividad[1].capturas, capturas, 'la actividad del paso trae sus capturas');

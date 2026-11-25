@@ -86,12 +86,14 @@ export function teEsperan(db: DatabaseSync): {total: number; decisiones: number;
   const aprobaciones = db.prepare("select task_id t from approvals where state='pending'").all();
   const ultimas = new Map(db.prepare(`select message_id m, payload from events where type in ('message.replied','reply.published')
     and message_id is not null order by seq`).all().map(r => [r.m as string, r.payload as string]));
-  let preguntas = 0;
+  // tarea-chat: el agente de una tarea terminó su turno con una pregunta (tarea-turno.ts, cerrarTurno)
+  const tareasPreguntan = db.prepare("select id t from tasks where state!='done' and wait_reason like 'Te pregunta:%'").all();
+  let preguntas = tareasPreguntan.length;
   for (const [m, payload] of ultimas) {
     const bloques = (JSON.parse(payload).bloques ?? []) as {tipo: string; id: string}[];
     for (const b of bloques.filter(b => b.tipo === 'pregunta'))
       if (!db.prepare("select 1 from events where message_id=? and type='message.block_answered' and json_extract(payload,'$.bloqueId')=?").get(m, b.id)) preguntas++;
   }
   return {total: decisiones.length + aprobaciones.length + preguntas, decisiones: decisiones.length, aprobaciones: aprobaciones.length, preguntas,
-    tareas: new Set([...decisiones, ...aprobaciones].map(r => r.t as string).filter(Boolean))};
+    tareas: new Set([...decisiones, ...aprobaciones, ...tareasPreguntan].map(r => r.t as string).filter(Boolean))};
 }

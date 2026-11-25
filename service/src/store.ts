@@ -22,11 +22,12 @@ export function appendEvent(db: DatabaseSync, type: string, messageId: string | 
 }
 
 /** `extra` viaja en el evento (p. ej. `respondeA` cuando la persona contesta un bloque de una respuesta de Nomos). */
+/** `extra.tarea`: el mensaje va al chat de esa tarea (`messages.task_id`) y no al general. */
 export function createMessage(db: DatabaseSync, text: string, origin: string, extra: Record<string, unknown> = {}): { messageId: string; seq: number } {
   return transaction(db, () => {
     const messageId = randomUUID();
-    db.prepare("insert into messages(id,text,origin,created_at) values (?,?,?,?)")
-      .run(messageId, text, origin, new Date().toISOString());
+    db.prepare("insert into messages(id,text,origin,created_at,task_id) values (?,?,?,?,?)")
+      .run(messageId, text, origin, new Date().toISOString(), typeof extra.tarea === "string" ? extra.tarea : null);
     return { messageId, ...appendEvent(db, "message.received", messageId, { text, origin, ...extra }) };
   });
 }
@@ -53,7 +54,7 @@ export function pendingEvents(db: DatabaseSync): EventRow[] {
   const director = db.prepare("select last_ack_seq from director where id=1").get()!;
   // hito 18: filtra en SQL; leer y parsear todo lo posterior al último ack (48 000 eventos en Block Kings) costaba 0,2 s por /status
   const rows = db.prepare(`select seq,id,type,message_id as messageId,payload,created_at as createdAt from events
-    where seq>? and type='message.received' order by seq`).all(Number(director.last_ack_seq));
+    where seq>? and type='message.received' and json_extract(payload,'$.tarea') is null order by seq`).all(Number(director.last_ack_seq));
   return rows.map(row => ({ ...row, payload: JSON.parse(row.payload as string) })) as EventRow[];
 }
 

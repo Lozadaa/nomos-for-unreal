@@ -56,7 +56,8 @@ export const runTokens: Handler = async (command, ctx) => {
   if (!run?.metadata.sessionId) return {skipped: true};
   const tree = run.metadata.worktreeId ? read<Worktree>(ctx.db, 'worktrees', run.metadata.worktreeId) : undefined;
   // hito 27: el director por evento corre en la raíz del juego y su gasto va al presupuesto del workspace
-  const path = tree?.path ?? (run.role === 'director' ? ctx.projectDir : undefined);
+  // tarea-chat: el turno de una tarea (Unity) también corre en la raíz del juego
+  const path = tree?.path ?? (run.role === 'director' || run.role === 'tarea' ? ctx.projectDir : undefined);
   const usage = path ? readUsage(join(transcriptDir(path), `${run.metadata.sessionId}.jsonl`)) : undefined;
   const old = ctx.db.prepare("select id from spends where run_id=? and kind='tokens'").get(runId);
   if (old) {
