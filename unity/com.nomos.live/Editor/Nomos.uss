@@ -217,12 +217,9 @@
 .nomos .estado-mensaje.a-la-izquierda { align-self: flex-start; }
 .nomos .icono, .nomos .punto { -unity-background-scale-mode: scale-to-fit; }
 .nomos .sep-derecha { margin-right: 8px; }
-/* fila de tarea: el título manda; estado y agente bajan a otra línea antes que cortarlo */
-.nomos .titulo-tarea { flex-grow: 1; flex-shrink: 1; margin-right: 8px; }
+/* fila de tarea: una sola línea; el título se recorta con «…» (entero en el tooltip) y el estado no se mueve */
+.nomos .titulo-tarea { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; margin-right: 8px; }
 .nomos .lado-tarea { flex-shrink: 0; flex-grow: 0; }
-.nomos .tarjeta.fila-tarea.dos-lineas { flex-direction: column; align-items: stretch; }
-.nomos .dos-lineas .titulo-tarea { margin-right: 0; }
-.nomos .dos-lineas .lado-tarea { margin-top: 4px; }
 
 /* ---- iconos de Lucide (Editor/Icons): 16 px junto a texto, 20 px solos; dim en reposo, fg al pasar el ratón ---- */
 .nomos .icono { width: 16px; height: 16px; -unity-background-image-tint-color: var(--dim); }
