@@ -79,7 +79,12 @@ namespace Nomos.Live
             caja.tooltip = Tarea == null ? "Enter envía, Mayús+Enter salta de línea. Escribe / para órdenes: parar, seguir, estado, recargar."
                 : "Enter envía, Mayús+Enter salta de línea. Le llega a su agente; si está parada, la arranca.";
             caja.RemoveFromClassList("campo");
-            caja.RegisterValueChangedCallback(e => AlEscribir(e.newValue));
+            // crece con lo que escribes (las líneas largas doblan) hasta su tope y desde ahí desliza
+            caja.style.whiteSpace = WhiteSpace.Normal;
+            caja.verticalScrollerVisibility = ScrollerVisibility.Auto;
+            // lo que estabas escribiendo sobrevive a la recarga de scripts (compilar vacía la ventana)
+            caja.SetValueWithoutNotify(SessionState.GetString(ClaveBorrador, ""));
+            caja.RegisterValueChangedCallback(e => { SessionState.SetString(ClaveBorrador, e.newValue ?? ""); AlEscribir(e.newValue); });
             escribir.Add(caja);
             enviar = NomosUI.BotonIcono("arrow-up", null, () => { var t = caja.value?.Trim(); if (!string.IsNullOrEmpty(t)) Enviar(t); });
             enviar.RemoveFromClassList("boton");
@@ -87,6 +92,7 @@ namespace Nomos.Live
             enviar.tooltip = "Enviar (Enter). Mayús+Enter salta de línea.";
             escribir.Add(enviar);
             Raiz.Add(escribir);
+            AlEscribir(caja.value);
 
             seleccion = NomosUI.Caja("seleccion");
             if (Tarea == null) Raiz.Add(seleccion);   // en el chat de una tarea no viaja la selección
@@ -864,6 +870,8 @@ namespace Nomos.Live
         }
 
         // ---------------- la caja: órdenes con / y botón que se enciende ----------------
+
+        string ClaveBorrador => "nomos.borrador." + (Tarea ?? "general");
 
         void AlEscribir(string texto)
         {

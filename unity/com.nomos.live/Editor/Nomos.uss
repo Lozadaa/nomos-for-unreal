@@ -366,9 +366,11 @@
 .nomos .unity-scroller--vertical .unity-base-slider__dragger-border { display: none; }
 
 /* la caja de escribir: 40 px, 12 px dentro, texto centrado, el botón redondo dentro a la derecha */
-.nomos .escribir { min-height: 40px; padding: 8px 8px 8px 12px; align-items: center; }
-.nomos .escribir #unity-text-input { padding: 4px 0; min-height: 24px; -unity-text-align: middle-left; }
-.nomos .escribir TextField { align-self: center; }
+.nomos .escribir { min-height: 40px; padding: 8px 8px 8px 12px; align-items: flex-end; }
+/* crece con el texto: las líneas doblan, hasta 200 px; desde ahí desliza. El botón se queda abajo. */
+.nomos .escribir #unity-text-input { padding: 4px 0; min-height: 24px; max-height: 200px; -unity-text-align: upper-left; white-space: normal; }
+.nomos .escribir #unity-text-input .unity-text-element { white-space: normal; }
+.nomos .escribir TextField { align-self: stretch; }
 .nomos .enviar { width: 28px; height: 28px; min-width: 28px; border-radius: 14px; margin: 0 0 0 8px; align-self: center; }
 
 /* Recargar en la fila de los segmentos */

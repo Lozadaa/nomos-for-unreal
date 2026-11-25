@@ -121,5 +121,26 @@ namespace Nomos.Live.Tests
             reloj += NomosVivo.Apagado + 1;
             Assert.IsFalse(NomosVivo.Activo(vuelto), "y se apaga unos segundos después");
         }
+
+        [Test]
+        public void Campo_DoblaLineasYElBorradorSobreviveALaRecarga()
+        {
+            const string general = "nomos.borrador.general", deTarea = "nomos.borrador.vivo";
+            UnityEditor.SessionState.SetString(general, "a medio escribir");
+            UnityEditor.SessionState.SetString(deTarea, "esto era para la tarea");
+            try
+            {
+                var campo = new NomosConversacion(null).Raiz.Q<TextField>();
+                Assert.IsTrue(campo.multiline, "varias líneas");
+                Assert.AreEqual(WhiteSpace.Normal, campo.style.whiteSpace.value, "las líneas largas doblan y la caja crece");
+                Assert.AreEqual("a medio escribir", campo.value, "lo que escribías vuelve tras la recarga");
+                Assert.AreEqual("esto era para la tarea", new NomosConversacion(null, "vivo").Raiz.Q<TextField>().value, "cada chat guarda el suyo");
+            }
+            finally
+            {
+                UnityEditor.SessionState.EraseString(general);
+                UnityEditor.SessionState.EraseString(deTarea);
+            }
+        }
     }
 }
