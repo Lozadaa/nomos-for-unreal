@@ -99,7 +99,7 @@ test('asset: solo enlaces de la tienda; GET /messages trae descargado e importad
 test('el brief trae una línea de assets y no pasa de 60', async t => {
   const g = await juego(t);
   const brief = renderDirectorBrief(g.db, g.dataDir);
-  assert.match(brief, /Assets y paquetes: 2 assets descargados \(importados: Feel\), 7 paquetes instalables en el catálogo \(instalados: VContainer\); `nomos unity assets` \/ `nomos unity paquetes`\. Úsalos antes de escribir a mano lo que ya hacen; para instalar, pregunta\. Bibliotecas propias: Loro Kit · Fuentes \(sin instalar\), Loro Kit · UI \(sin instalar\)\./);
+  assert.match(brief, /Assets y paquetes: 2 assets descargados \(importados: Feel\), 9 paquetes instalables en el catálogo \(instalados: VContainer\); `nomos unity assets` \/ `nomos unity paquetes`\. Úsalos antes de escribir a mano lo que ya hacen; para instalar, pregunta\. Bibliotecas propias: Loro Kit · Fuentes \(sin instalar\), Loro Kit · UI \(sin instalar\)\./);
   assert.equal(brief.match(/Assets y paquetes/g)!.length, 1, 'una sola línea');
   assert.ok(brief.split('\n').length <= 60);
 });
@@ -111,7 +111,7 @@ test('paquetes: el catálogo marca lo instalado; instalar pide permiso, solo lo 
   const filas = JSON.parse(lista.stdout);
   assert.deepEqual(filas.filter((p: any) => p.instalado).map((p: any) => p.nombre), ['VContainer']);
   assert.deepEqual(filas.filter((p: any) => p.instalable).map((p: any) => p.nombre).sort(),
-    ['LitMotion', 'LiteNetLib', 'Loro Kit · Fuentes', 'My-Hierarchy', 'Reflex', 'ScriptableObjectCollection', 'VContainer']);
+    ['LitMotion', 'LiteNetLib', 'Loro Kit · Fuentes', 'Loro Kit · Trazo', 'Loro Kit · UI', 'My-Hierarchy', 'Reflex', 'ScriptableObjectCollection', 'VContainer']);
   assert.ok(filas.find((p: any) => p.nombre === 'UniRx').estado.startsWith('no usar'));
   const manifest = () => JSON.parse(readFileSync(join(g.proyecto, 'Packages', 'manifest.json'), 'utf8')).dependencies;
 
@@ -136,8 +136,8 @@ test('paquetes: el catálogo marca lo instalado; instalar pide permiso, solo lo 
 function catalogoPropio(t: TestContext, g: {root: string}) {
   const archivo = join(g.root, 'paquetes.md'), antes = process.env.NOMOS_PAQUETES;
   writeFileSync(archivo, ['| Nombre | Para qué | Paquete | URL de git (UPM) | Licencia | Último cambio | Estado | Requiere |', '|---|---|---|---|---|---|---|---|',
-    '| Loro Kit · Fuentes | Fuentes libres con Font Assets; propia | com.loro.kit.fuentes | https://github.com/Lozadaa/unity-fuentes.git?path=Packages/com.loro.kit.fuentes#v0.1.0 | OFL-1.1 | 2026-11-24 | instalable | — |',
-    '| Loro Kit · UI | Elementos de UI Toolkit por tokens; propia | com.loro.kit.ui | https://github.com/Lozadaa/unity-ui-base.git?path=Packages/com.loro.kit.ui#v0.1.0 | propia | 2026-11-24 | instalable | Loro Kit · Fuentes |',
+    '| Loro Kit · Fuentes | Fuentes libres con Font Assets; propia | com.loro.kit.fuentes | https://github.com/Lozadaa/loro-kit.git?path=paquetes/com.loro.kit.fuentes#fuentes/v0.2.0 | OFL-1.1 | 2026-11-24 | instalable | — |',
+    '| Loro Kit · UI | Elementos de UI Toolkit por tokens; propia | com.loro.kit.ui | https://github.com/Lozadaa/loro-kit.git?path=paquetes/com.loro.kit.ui#ui/v0.3.0 | propia | 2026-11-24 | instalable | Loro Kit · Fuentes |',
     '| LitMotion | Tweens | com.annulusgames.lit-motion | https://github.com/annulusgames/LitMotion.git | MIT | 2026-11-22 | instalable |', ''].join('\n'));
   process.env.NOMOS_PAQUETES = archivo;
   t.after(() => { if (antes === undefined) delete process.env.NOMOS_PAQUETES; else process.env.NOMOS_PAQUETES = antes; });
@@ -153,13 +153,13 @@ test('paquetes: instalar una fila instala también lo que requiere; quitarla no 
   const si = await g.nomos('paquete', 'Loro Kit · UI', '--si');
   assert.equal(si.code, 0, si.stderr);
   assert.deepEqual(ultima(si.stdout).requiere, ['Loro Kit · Fuentes']);
-  assert.match(manifest()['com.loro.kit.ui'], /unity-ui-base\.git/);
-  assert.match(manifest()['com.loro.kit.fuentes'], /unity-fuentes\.git/);
+  assert.match(manifest()['com.loro.kit.ui'], /loro-kit\.git\?path=paquetes\/com\.loro\.kit\.ui/);
+  assert.match(manifest()['com.loro.kit.fuentes'], /loro-kit\.git\?path=paquetes\/com\.loro\.kit\.fuentes/);
   assert.equal(ultima((await g.nomos('paquete', 'Loro Kit · UI', '--si')).stdout).ya, true, 'con las dos puestas no hay nada que hacer');
 
   assert.equal((await g.nomos('paquete', 'Loro Kit · UI', '--quitar', '--si')).code, 0);
   assert.equal(manifest()['com.loro.kit.ui'], undefined);
-  assert.match(manifest()['com.loro.kit.fuentes'], /unity-fuentes\.git/, 'Fuentes se queda');
+  assert.match(manifest()['com.loro.kit.fuentes'], /loro-kit\.git\?path=paquetes\/com\.loro\.kit\.fuentes/, 'Fuentes se queda');
   const otra = await g.nomos('paquete', 'Loro Kit · UI', '--si');
   assert.equal(ultima(otra.stdout).requiere, undefined, 'Fuentes ya estaba: no se reescribe');
 });
@@ -168,7 +168,7 @@ test('el brief nombra las bibliotecas propias y dice si están instaladas', asyn
   const g = await juego(t);
   catalogoPropio(t, g);
   const manifest = join(g.proyecto, 'Packages', 'manifest.json'), m = JSON.parse(readFileSync(manifest, 'utf8'));
-  m.dependencies['com.loro.kit.fuentes'] = 'https://github.com/Lozadaa/unity-fuentes.git';
+  m.dependencies['com.loro.kit.fuentes'] = 'https://github.com/Lozadaa/loro-kit.git?path=paquetes/com.loro.kit.fuentes';
   writeFileSync(manifest, JSON.stringify(m));
   const brief = renderDirectorBrief(g.db, g.dataDir);
   assert.ok(brief.includes('Bibliotecas propias: Loro Kit · Fuentes (instalada), Loro Kit · UI (sin instalar). Antes de elegir una fuente o escribir UI, instálalas (pregunta)'

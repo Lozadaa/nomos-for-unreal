@@ -6,15 +6,15 @@ escribir un botón o un panel a mano. Trae botón, casilla, interruptor, desliza
 ratón, menú de clic derecho, barras de progreso y de vida, contador, aviso, botón de mantener pulsado, indicación de
 tecla o botón del mando, pasos encadenados, marca que se dibuja, árbol de habilidades, selectores con flechas, mensajes de
 juego, rejilla de inventario (ranuras con rareza y avisos de clic, doble clic, clic derecho y hover), anillo de
-enfriamiento, barra por segmentos, fila de opción y caja de diálogo. Todo entra, sale y cambia de
+enfriamiento, barra por segmentos, fila de opción, caja de diálogo, velo a pantalla completa y columna de botones del mismo ancho. Todo entra, sale y cambia de
 estado con transición. La lista al día está en `sistemas.json` y los ejemplos en el `LEEME.md` del paquete.
 
 ## Instalar
 
-Hoy es manual: necesita tres paquetes y Trazo (`com.loro.kit.trazo`) aún no está en GitHub. Con permiso de la persona (bloque
-`opciones`): `nomos unity paquete "Loro Kit · Fuentes" --si`, y después añade a `Packages/manifest.json` la línea de «Loro Kit · UI» que da
-`nomos unity paquetes --json` y una línea `file:` a la carpeta de Trazo de su equipo. El proyecto tiene que estar en URP
-y espacio de color lineal, y con los recursos de TextMesh Pro importados.
+`nomos unity paquetes` dice si está. Si no, pregunta a la persona (bloque `opciones`) y `nomos unity paquete "Loro Kit · UI" --si`:
+instala también Loro Kit · Trazo y Loro Kit · Fuentes, de los que depende. Los tres salen del mismo repositorio
+(`Lozadaa/loro-kit`, privado: hace falta acceso de git). El proyecto tiene que estar en URP y espacio de color lineal, y con
+los recursos de TextMesh Pro importados.
 
 ## Elegir
 
