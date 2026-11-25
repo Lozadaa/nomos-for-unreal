@@ -1,7 +1,7 @@
 # Biblioteca de Loro Kit · UI (propia)
 
 Paquete `com.loro.kit.ui`: elementos de UI para Canvas (uGUI) con sistemas de diseño hechos de tokens. Los fondos los
-dibuja Trazo (`com.nomos.trazo`) y el texto es TextMesh Pro con las fuentes de `com.loro.kit.fuentes`. Úsala antes de
+dibuja Trazo (`com.loro.kit.trazo`) y el texto es TextMesh Pro con las fuentes de `com.loro.kit.fuentes`. Úsala antes de
 escribir un botón o un panel a mano. Trae botón, casilla, interruptor, deslizador, campo de texto, pestañas, lista, tarjeta, modal, ayuda al pasar el
 ratón, menú de clic derecho, barras de progreso y de vida, contador, aviso, botón de mantener pulsado, indicación de
 tecla o botón del mando, pasos encadenados, marca que se dibuja, árbol de habilidades, selectores con flechas, mensajes de
@@ -11,7 +11,7 @@ estado con transición. La lista al día está en `sistemas.json` y los ejemplos
 
 ## Instalar
 
-Hoy es manual: necesita tres paquetes y Trazo (`com.nomos.trazo`) aún no está en GitHub. Con permiso de la persona (bloque
+Hoy es manual: necesita tres paquetes y Trazo (`com.loro.kit.trazo`) aún no está en GitHub. Con permiso de la persona (bloque
 `opciones`): `nomos unity paquete "Loro Kit · Fuentes" --si`, y después añade a `Packages/manifest.json` la línea de «Loro Kit · UI» que da
 `nomos unity paquetes --json` y una línea `file:` a la carpeta de Trazo de su equipo. El proyecto tiene que estar en URP
 y espacio de color lineal, y con los recursos de TextMesh Pro importados.
