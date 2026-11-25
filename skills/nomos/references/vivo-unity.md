@@ -75,7 +75,8 @@ Instalar es `nomos unity paquete "<nombre>" --si`, solo después de preguntar a 
 sin `--si` devuelve `pide_permiso`. Se deshace con `--quitar`. Las filas `manual` se explican a la persona, no se instalan.
 
 Bibliotecas propias: si el catálogo trae «Loro Kit · Fuentes» y «Loro Kit · UI», el brief dice si están instaladas. Antes de elegir una
-fuente o escribir UI, instálalas (preguntando) y lee `references/biblioteca-loro-kit-fuentes.md` y `references/biblioteca-loro-kit-ui.md`.
+fuente o escribir UI, instálalas (preguntando) y lee `references/biblioteca-loro-kit-fuentes.md` y `references/biblioteca-loro-kit-ui.md`. Si el juego necesita menú, pausa, opciones o
+cambiar de escena, está «Loro Kit · Base»: `references/biblioteca-loro-kit-base.md`.
 Una fila con `Requiere` instala también lo que nombra.
 
 ## Cada paso recompila

@@ -99,7 +99,7 @@ test('asset: solo enlaces de la tienda; GET /messages trae descargado e importad
 test('el brief trae una línea de assets y no pasa de 60', async t => {
   const g = await juego(t);
   const brief = renderDirectorBrief(g.db, g.dataDir);
-  assert.match(brief, /Assets y paquetes: 2 assets descargados \(importados: Feel\), 9 paquetes instalables en el catálogo \(instalados: VContainer\); `nomos unity assets` \/ `nomos unity paquetes`\. Úsalos antes de escribir a mano lo que ya hacen; para instalar, pregunta\. Bibliotecas propias: Loro Kit · Fuentes \(sin instalar\), Loro Kit · UI \(sin instalar\)\./);
+  assert.match(brief, /Assets y paquetes: 2 assets descargados \(importados: Feel\), 10 paquetes instalables en el catálogo \(instalados: VContainer\); `nomos unity assets` \/ `nomos unity paquetes`\. Úsalos antes de escribir a mano lo que ya hacen; para instalar, pregunta\. Bibliotecas propias: Loro Kit · Fuentes \(sin instalar\), Loro Kit · UI \(sin instalar\), Loro Kit · Base \(sin instalar\)\./);
   assert.equal(brief.match(/Assets y paquetes/g)!.length, 1, 'una sola línea');
   assert.ok(brief.split('\n').length <= 60);
 });
@@ -111,7 +111,7 @@ test('paquetes: el catálogo marca lo instalado; instalar pide permiso, solo lo 
   const filas = JSON.parse(lista.stdout);
   assert.deepEqual(filas.filter((p: any) => p.instalado).map((p: any) => p.nombre), ['VContainer']);
   assert.deepEqual(filas.filter((p: any) => p.instalable).map((p: any) => p.nombre).sort(),
-    ['LitMotion', 'LiteNetLib', 'Loro Kit · Fuentes', 'Loro Kit · Trazo', 'Loro Kit · UI', 'My-Hierarchy', 'Reflex', 'ScriptableObjectCollection', 'VContainer']);
+    ['LitMotion', 'LiteNetLib', 'Loro Kit · Base', 'Loro Kit · Fuentes', 'Loro Kit · Trazo', 'Loro Kit · UI', 'My-Hierarchy', 'Reflex', 'ScriptableObjectCollection', 'VContainer']);
   assert.ok(filas.find((p: any) => p.nombre === 'UniRx').estado.startsWith('no usar'));
   const manifest = () => JSON.parse(readFileSync(join(g.proyecto, 'Packages', 'manifest.json'), 'utf8')).dependencies;
 
