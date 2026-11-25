@@ -32,7 +32,8 @@ export function registrarPaso(db: DatabaseSync, data: Record<string, unknown>): 
   const tarea = texto(data.tarea) ? db.prepare("select id from tasks where id=? or id like ? || '%' order by id=? desc limit 1").get(data.tarea, data.tarea, data.tarea)?.id as string | undefined : undefined;
   const inicio = data.estado === 'ahora' ? undefined
     : db.prepare("select message_id m from events where type='vivo.paso' and json_extract(payload,'$.id')=? order by seq limit 1").get(data.id);
-  const messageId = inicio ? inicio.m as string | null : linkedMessage(db, undefined) ?? (tarea ? origenDe(db, tarea) : null);
+  // con tarea, el mensaje del que salió esa tarea (tarea-chat: su detalle va en su chat; no se cuelga del último que leyó el director)
+  const messageId = inicio ? inicio.m as string | null : tarea ? origenDe(db, tarea) : linkedMessage(db, undefined);
   const opcional = (k: string, ok: (v: unknown) => boolean) => data[k] !== undefined && ok(data[k]) ? {[k]: data[k]} : {};
   const payload = {id: data.id, texto: String(data.texto).slice(0, 120), estado: data.estado, hash: data.hash, ...(tarea ? {taskId: tarea} : {}),
     ...opcional('ms', v => typeof v === 'number'), ...opcional('limiteMs', v => typeof v === 'number'),

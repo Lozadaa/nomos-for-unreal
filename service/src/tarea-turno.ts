@@ -153,15 +153,37 @@ function turnoTarea(ctx?: Pick<WorkerContext, 'db' | 'orca' | 'dataDir' | 'proje
       leerTranscripcion(ctx.db, ctx.projectDir, run);
       await entregar(ctx, run);
     },
-    alCerrar: (run, motivo) => { if (ctx) cerrarTurno(ctx.db, run, motivo, tareaConfig(readConfig(ctx.dataDir)).maxMinutes); }};
+    alCerrar: (run, motivo) => { if (ctx) cerrarTurno(ctx.db, run, motivo, tareaConfig(readConfig(ctx.dataDir)).maxMinutes, ctx.projectDir); }};
 }
 
 /** Mensajes de su chat que su agente aún no recibió. */
 const sinLeer = (db: DatabaseSync, taskId: string) =>
   db.prepare('select id, text from messages where task_id=? and acked_at is null order by created_at, rowid').all(taskId) as {id: string; text: string}[];
-function acusar(db: DatabaseSync, id: string): void {
+function acusar(db: DatabaseSync, id: string, runId?: string): void {
   db.prepare('update messages set acked_at=? where id=? and acked_at is null').run(new Date().toISOString(), id);
-  appendEvent(db, 'message.read', id, {session: ROL_TAREA, tarea: true});
+  appendEvent(db, 'message.read', id, {session: ROL_TAREA, tarea: true, ...(runId ? {runId} : {})});
+}
+
+/** Lo entregado a mitad de turno que su sesión nunca llegó a leer vuelve a «sin leer». Con el lanzador por proceso
+ *  (sin TTY) un envío espera a que acabe el `claude -p` en curso: si el turno se cierra antes, se perdía marcado como leído. */
+function noRecibidos(db: DatabaseSync, projectDir: string, run: Run): number {
+  const entregados = db.prepare(`select m.id, m.text from messages m join events e on e.message_id=m.id and e.type='message.read'
+    and json_extract(e.payload,'$.runId')=? where m.task_id=?`).all(run.id, run.taskId) as {id: string; text: string}[];
+  if (!entregados.length) return 0;
+  const file = run.metadata.sessionId ? join(transcriptDir(projectDir), `${run.metadata.sessionId}.jsonl`) : '';
+  // lo que le llegó como mensaje de usuario, en una sola línea
+  const plano = (s: string) => s.replace(/\s+/g, ' ').trim();
+  const leido = plano((file && existsSync(file) ? readFileSync(file, 'utf8') : '').split('\n').map(l => {
+    try { const c = JSON.parse(l)?.message?.content; return l.includes('"type":"user"') ? (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b: any) => b?.text ?? '').join(' ') : '') : ''; }
+    catch { return ''; }
+  }).join(' '));
+  let n = 0;
+  for (const m of entregados) {
+    if (leido.includes(plano(m.text))) continue;
+    db.prepare('update messages set acked_at=null where id=?').run(m.id);
+    n++;
+  }
+  return n;
 }
 
 /** Lo que la persona escribe mientras trabaja le llega como un mensaje más (Claude Code lo encola tras lo que está haciendo). */
@@ -169,7 +191,7 @@ async function entregar(ctx: Pick<WorkerContext, 'db' | 'orca'>, run: Run): Prom
   if (!run.sessionRef) return;
   for (const m of sinLeer(ctx.db, run.taskId)) {
     await ctx.orca.terminalSend(run.sessionRef, `Mensaje de la persona en el chat de esta tarea: ${m.text.replace(/\s+/g, ' ').trim()}`);
-    acusar(ctx.db, m.id);
+    acusar(ctx.db, m.id, run.id);
   }
 }
 
@@ -273,9 +295,12 @@ function aMedias(db: DatabaseSync, taskId: string, desde: string): string[] {
 }
 
 /** Al cerrar su turno: hecha → lo dice el chat general; si no, vuelve a la cola con por dónde iba (y si pregunta, te espera). */
-export function cerrarTurno(db: DatabaseSync, run: Run, motivo: 'hecho' | 'tope' | 'perdido' | 'parada', maxMinutes = 0): void {
+export function cerrarTurno(db: DatabaseSync, run: Run, motivo: 'hecho' | 'tope' | 'perdido' | 'parada', maxMinutes = 0, projectDir?: string): void {
   const task = getTask(db, run.taskId);
   if (!task) return;
+  // lo que no llegó a leer lo relanza (salvo que la persona la parara: entonces espera a Empezar, con el mensaje en su encargo)
+  const perdidos = projectDir ? noRecibidos(db, projectDir, run) : 0;
+  if (perdidos && motivo !== 'parada' && task.state !== 'done') db.prepare('update tasks set siguiente_at=? where id=?').run(new Date().toISOString(), task.id);
   const origen = origenDe(db, task.id), titulo = cell(task.title, 80);
   if (task.state === 'done') {
     if (origen) avisar(db, origen, 'tarea_hecha', `«${titulo}» está hecha.`, {taskId: task.id});

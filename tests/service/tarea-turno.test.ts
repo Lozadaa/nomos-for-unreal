@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openDb } from '../../service/src/db.ts';
 import { claim, complete, fail } from '../../service/src/commands.ts';
-import { appendEvent, createMessage, listEvents } from '../../service/src/store.ts';
+import { ackEvent, appendEvent, createMessage, listEvents } from '../../service/src/store.ts';
+import { registrarPaso } from '../../service/src/vivo/pasos.ts';
 import { createTask } from '../../service/src/repo/tasks.ts';
 import { read } from '../../service/src/repo/rows.ts';
 import { listMessages } from '../../service/src/chat.ts';
@@ -137,6 +138,24 @@ test('un mensaje a una tarea parada la relanza con el mensaje en su encargo; con
   assert.equal(sinAcusar(f.db).filter(x => x.id === otro.messageId).length, 0);
 });
 
+test('un mensaje entregado que su sesión no llegó a leer (lanzador por proceso) vuelve a sin leer y relanza la tarea', async t => {
+  const f = setup(t), a = f.tarea('Luz');
+  empezarTarea(f.db, a.id); await f.drain();
+  const leido = escribirATarea(f.db, a.id, 'Más cálida', 'unity'), perdido = escribirATarea(f.db, a.id, 'Y apunta al cubo', 'unity');
+  await f.drain();
+  assert.equal(f.terms[0].sent.length, 2);
+  // solo el primero llegó a su sesión (está en su transcripción como mensaje de usuario)
+  f.transcribe(f.runs()[0], {type: 'user', message: {content: 'Mensaje de la persona en el chat de esta tarea: Más cálida'}}, dice('Hecho a medias.'));
+  f.terms[0].out.push('Hecho a medias.'); f.terms[0].idle = true;
+  await f.drain(); await f.drain();
+  const acked = (id: string) => !!f.db.prepare('select acked_at a from messages where id=?').get(id)!.a;
+  assert.equal(acked(leido.messageId), true);
+  tareaTick(f.db); await f.drain();
+  assert.equal(f.terms.length, 2, 'el que no llegó la relanza');
+  assert.equal(acked(perdido.messageId), true, 'y ahora sí lo lleva su encargo');
+  assert.match(readFileSync(join(f.dataDir, 'tareas', `${a.id}.md`), 'utf8'), /La persona \(nuevo\): «Y apunta al cubo»/);
+});
+
 test('el turno de tarea tiene su propio tope: al pasarlo vuelve a la cola con lo que iba haciendo', async t => {
   const f = setup(t, {tarea: {maxMinutos: 45}}), a = f.tarea('Nivel entero');
   empezarTarea(f.db, a.id); await f.drain();
@@ -211,4 +230,13 @@ test('migración sobre una base antigua: messages sin task_id y tasks sin siguie
   db.close();
   const otra = openDb(file);   // abrir dos veces no falla
   otra.close();
+});
+
+test('un paso de una tarea va al mensaje del que salió la tarea, no al último que leyó el director', t => {
+  const f = setup(t), a = f.tarea('Cielo');
+  const otro = createMessage(f.db, 'otra cosa', 'unity');
+  ackEvent(f.db, otro.seq, 'director');
+  const r = registrarPaso(f.db, {id: 'p1', texto: 'pinto el cielo', hash: 'h', estado: 'ahora', tarea: a.id}) as {messageId: string | null};
+  assert.notEqual(r.messageId, otro.messageId);
+  assert.equal(r.messageId, f.db.prepare("select message_id m from events where type='task.created' and json_extract(payload,'$.taskId')=?").get(a.id)!.m);
 });
