@@ -68,7 +68,20 @@ namespace Nomos.Live
             zona.Add(nuevos);
             Raiz.Add(zona);
             NomosUI.Fantasmas(hilo, 3);
-            lista.verticalScroller.valueChanged += _ => { if (CercaDelFinal()) { sinVer = 0; nuevos.style.display = DisplayStyle.None; } };
+            lista.verticalScroller.valueChanged += _ =>
+            {
+                // solo lo que mueves tú decide si sigues pegado al final; nuestra bajada animada pasa por valores intermedios
+                if (!Bajando) pegado = CercaDelFinal();
+                if (CercaDelFinal()) { sinVer = 0; nuevos.style.display = DisplayStyle.None; }
+            };
+            // pegado al final: si crece lo de dentro (la burbuja de «escribiendo», una captura que carga, un mensaje que entra)
+            // o encoge el hueco (la caja de escribir crece), sigues viendo lo último. Si subiste a leer, no se mueve nada.
+            EventCallback<GeometryChangedEvent> seguir = e =>
+            {
+                if (pegado && !Bajando && !Mathf.Approximately(e.oldRect.height, e.newRect.height)) lista.scrollOffset = new Vector2(0, float.MaxValue);
+            };
+            lista.contentContainer.RegisterCallback(seguir);
+            lista.contentViewport.RegisterCallback(seguir);
 
             ordenes = NomosUI.Caja("ordenes");
             ordenes.style.display = DisplayStyle.None;
@@ -193,7 +206,7 @@ namespace Nomos.Live
         void Reconciliar()
         {
             var items = Items();
-            bool abajo = primera || CercaDelFinal();
+            bool abajo = primera || pegado;
             var claves = new HashSet<string>(items.Select(i => i.Clave));
             foreach (var k in enPantalla.Keys.Where(k => !claves.Contains(k)).ToList()) { enPantalla[k].RemoveFromHierarchy(); enPantalla.Remove(k); firmas.Remove(k); }
             hilo.Query(className: "sugerencias").ForEach(f => f.RemoveFromHierarchy());
@@ -229,8 +242,18 @@ namespace Nomos.Live
 
         bool CercaDelFinal() => lista.verticalScroller.highValue - lista.verticalScroller.value < 40;
 
+        /// <summary>Estás viendo lo último (true al abrir). Lo cambia tu rueda o tu barra, no lo que llega.</summary>
+        bool pegado = true;
+        double bajandoHasta;
+        bool Bajando => EditorApplication.timeSinceStartup < bajandoHasta;
+
+        /// <summary>Para las pruebas: como si la persona hubiera subido a leer (false) o vuelto al final (true).</summary>
+        internal bool Pegado { get => pegado; set => pegado = value; }
+
         void Bajar(bool ya)
         {
+            pegado = true;
+            bajandoHasta = EditorApplication.timeSinceStartup + 0.3;
             sinVer = 0;
             nuevos.style.display = DisplayStyle.None;
             if (ya) { lista.schedule.Execute(() => lista.scrollOffset = new Vector2(0, float.MaxValue)); return; }

@@ -123,6 +123,27 @@ namespace Nomos.Live.Tests
         }
 
         [Test]
+        public void Chat_SigueLoNuevoSoloSiEstabasAlFinal()
+        {
+            string Con(string extra) => Chat.Replace("]}", extra + "]}");
+            const string Otro = ",{\"at\":\"2026-11-25T10:01:00Z\",\"tipo\":\"agente\",\"texto\":\"Listo el menú.\",\"nombre\":\"Nora\",\"color\":\"#4A90E2\"}";
+            const string YOtro = ",{\"at\":\"2026-11-25T10:02:00Z\",\"tipo\":\"agente\",\"texto\":\"Y probado.\",\"nombre\":\"Nora\",\"color\":\"#4A90E2\"}";
+            var c = new NomosConversacion(null, "vivo");
+            var pastilla = c.Raiz.Q(className: "pastilla-nuevos");
+            c.Pintar(Chat);
+            Assert.IsTrue(c.Pegado, "al abrir estás viendo lo último");
+
+            c.Pintar(Con(Otro));
+            Assert.IsTrue(c.Pegado, "al final: lo nuevo te lleva con él");
+            Assert.AreEqual(DisplayStyle.None, pastilla.style.display.value, "y no hace falta avisar");
+
+            c.Pegado = false;   // subiste a leer
+            c.Pintar(Con(Otro + YOtro));
+            Assert.IsFalse(c.Pegado, "si subiste, lo nuevo no te mueve");
+            Assert.AreEqual(DisplayStyle.Flex, pastilla.style.display.value, "te avisa con la pastilla de novedades");
+        }
+
+        [Test]
         public void Campo_DoblaLineasYElBorradorSobreviveALaRecarga()
         {
             const string general = "nomos.borrador.general", deTarea = "nomos.borrador.vivo";
