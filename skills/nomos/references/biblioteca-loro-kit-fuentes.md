@@ -1,15 +1,15 @@
 # Biblioteca de fuentes (propia)
 
-Paquete `com.lozadaa.fuentes`: fuentes libres para juegos con su licencia al lado, Font Assets ya generados (español
+Paquete `com.loro.kit.fuentes`: fuentes libres para juegos con su licencia al lado, Font Assets ya generados (español
 completo horneado, respaldo para símbolos) y Lucide como fuente de iconos. Úsala antes de elegir o bajar una fuente.
 
 ## Instalar
 
-`nomos unity paquetes` dice si está. Si no, pregunta a la persona (bloque `opciones`) y `nomos unity paquete "Fuentes" --si`.
+`nomos unity paquetes` dice si está. Si no, pregunta a la persona (bloque `opciones`) y `nomos unity paquete "Loro Kit · Fuentes" --si`.
 
 ## Elegir
 
-El catálogo vivo es `fuentes.json` dentro del paquete instalado: `Library/PackageCache/com.lozadaa.fuentes@*/fuentes.json`.
+El catálogo vivo es `fuentes.json` dentro del paquete instalado: `Library/PackageCache/com.loro.kit.fuentes@*/fuentes.json`.
 Cada familia trae `papeles` (titulos, texto, cifras, mono, pixel, manuscrita, respaldo, iconos), `tonos` (sobrio, fantasia,
 ciencia-ficcion, casual, terror, retro…), `pesos` con la ruta de cada asset, `cifrasTabulares` y `tamanoNativo`.
 
@@ -20,7 +20,7 @@ ciencia-ficcion, casual, terror, retro…), `pesos` con la ruta de cada asset, `
 
 ## Usar
 
-- USS: `-unity-font-definition: url("project://database/Packages/com.lozadaa.fuentes/<pesos[].asset>");`
+- USS: `-unity-font-definition: url("project://database/Packages/com.loro.kit.fuentes/<pesos[].asset>");`
 - Iconos: la fuente `Iconos/lucide.asset` y las constantes de `Lucide` (`Lucide.ArrowRight`).
 
 ## No hacer

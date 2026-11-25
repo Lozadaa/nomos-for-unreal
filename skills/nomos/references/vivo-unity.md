@@ -74,8 +74,8 @@ instalados. Para inyección de dependencias, VContainer; para programación reac
 Instalar es `nomos unity paquete "<nombre>" --si`, solo después de preguntar a la persona con un bloque `opciones`;
 sin `--si` devuelve `pide_permiso`. Se deshace con `--quitar`. Las filas `manual` se explican a la persona, no se instalan.
 
-Bibliotecas propias: si el catálogo trae «Fuentes» y «UI base», el brief dice si están instaladas. Antes de elegir una
-fuente o escribir UI, instálalas (preguntando) y lee `references/biblioteca-fuentes.md` y `references/biblioteca-ui-base.md`.
+Bibliotecas propias: si el catálogo trae «Loro Kit · Fuentes» y «Loro Kit · UI», el brief dice si están instaladas. Antes de elegir una
+fuente o escribir UI, instálalas (preguntando) y lee `references/biblioteca-loro-kit-fuentes.md` y `references/biblioteca-loro-kit-ui.md`.
 Una fila con `Requiere` instala también lo que nombra.
 
 ## Cada paso recompila

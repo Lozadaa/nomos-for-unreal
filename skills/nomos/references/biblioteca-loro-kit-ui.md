@@ -1,22 +1,24 @@
-# Biblioteca de UI base (propia)
+# Biblioteca de Loro Kit · UI (propia)
 
-Paquete `com.lozadaa.ui-base`: elementos de UI para Canvas (uGUI) con sistemas de diseño hechos de tokens. Los fondos los
-dibuja Trazo (`com.nomos.trazo`) y el texto es TextMesh Pro con las fuentes de `com.lozadaa.fuentes`. Úsala antes de
+Paquete `com.loro.kit.ui`: elementos de UI para Canvas (uGUI) con sistemas de diseño hechos de tokens. Los fondos los
+dibuja Trazo (`com.nomos.trazo`) y el texto es TextMesh Pro con las fuentes de `com.loro.kit.fuentes`. Úsala antes de
 escribir un botón o un panel a mano. Trae botón, casilla, interruptor, deslizador, campo de texto, pestañas, lista, tarjeta, modal, ayuda al pasar el
 ratón, menú de clic derecho, barras de progreso y de vida, contador, aviso, botón de mantener pulsado, indicación de
-tecla o botón del mando, pasos encadenados, marca que se dibuja y árbol de habilidades. Todo entra, sale y cambia de
+tecla o botón del mando, pasos encadenados, marca que se dibuja, árbol de habilidades, selectores con flechas, mensajes de
+juego, rejilla de inventario (ranuras con rareza y avisos de clic, doble clic, clic derecho y hover), anillo de
+enfriamiento, barra por segmentos, fila de opción y caja de diálogo. Todo entra, sale y cambia de
 estado con transición. La lista al día está en `sistemas.json` y los ejemplos en el `LEEME.md` del paquete.
 
 ## Instalar
 
 Hoy es manual: necesita tres paquetes y Trazo (`com.nomos.trazo`) aún no está en GitHub. Con permiso de la persona (bloque
-`opciones`): `nomos unity paquete "Fuentes" --si`, y después añade a `Packages/manifest.json` la línea de «UI base» que da
+`opciones`): `nomos unity paquete "Loro Kit · Fuentes" --si`, y después añade a `Packages/manifest.json` la línea de «Loro Kit · UI» que da
 `nomos unity paquetes --json` y una línea `file:` a la carpeta de Trazo de su equipo. El proyecto tiene que estar en URP
 y espacio de color lineal, y con los recursos de TextMesh Pro importados.
 
 ## Elegir
 
-El catálogo vivo es `Library/PackageCache/com.lozadaa.ui-base@*/sistemas.json`: sistemas, sus variantes, los assets de
+El catálogo vivo es `Library/PackageCache/com.loro.kit.ui@*/sistemas.json`: sistemas, sus variantes, los assets de
 tema y los elementos que hay.
 
 - Sistemas: `sobrio-oscuro` (variante `tinta`), `fantasia` (variante `pergamino`, clara) y `ciencia-ficcion` (variante
