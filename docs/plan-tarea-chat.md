@@ -8,6 +8,14 @@ Fecha: 2026-11-25. Pedido por Richard tras usar la ventana `Window > Nomos` en P
 
 > «Si tiene el título largo se rompe el status y se va abajo en vez de recortar el texto (pantalla de tareas).»
 
+Y al ver este plan (2026-11-25): «Orquestado el chat principal y luego cada tarea un chat».
+
+## La forma: un orquestador y un chat por tarea
+
+- **Chat principal = orquestador.** Es con quien habla Richard para pedir, preguntar y decidir. No programa ni toca la escena: convierte lo que le piden en tareas, decide el orden, arranca y para los turnos de tarea, y contesta en corto qué puso en marcha. Cuando una tarea termina, se atasca o necesita a Richard, es el orquestador quien lo dice en el chat principal, con el chip de esa tarea para saltar a su chat.
+- **Cada tarea = su chat.** Ahí vive el agente que hace el trabajo y ahí se ve todo lo suyo. Lo que Richard escribe en el chat de una tarea va a ese agente, no al orquestador.
+- **Dónde contesta cada cosa.** Una pregunta de un agente de tarea se hace en su chat y además cuenta en «Te esperan»; el chat principal solo la anuncia en una línea. Lo que Richard pide en el chat principal sobre una tarea concreta («en la del personaje, que corra más») el orquestador lo reenvía a esa tarea y lo dice.
+
 ## Lo que pasó de verdad (chat del 2026-11-25 en PowerAndChaos)
 
 Richard escribió «Lo vi cool, sigue entonces», «ya», «Dale go con todo» y «Empieza la del personaje». Tres veces la respuesta fue «escribe "empieza TH.5" y la arranco». Una respuesta tardó 9 minutos y marcó `TIMEOUT`. Entre mensaje y respuesta no vio nada.
