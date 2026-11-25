@@ -1,10 +1,10 @@
 # Biblioteca de Loro Kit · Base (propia)
 
 Paquete `com.loro.kit.base`: el armazón del juego ya hecho. Trae menú principal, pausa, opciones (sonido por canal,
-vídeo y controles reasignables), pantalla de carga, esperas cortas dentro de una pantalla y paso entre escenas con
-fundido y vuelta al menú, todo con teclado, ratón y mando. Se dibuja con los elementos y el tema de Loro Kit · UI.
+vídeo y controles reasignables), pantalla de carga, esperas cortas dentro de una pantalla, guardado y carga de
+partidas con ranuras y su pantalla, y paso entre escenas con fundido y vuelta al menú, todo con teclado, ratón y mando. Se dibuja con los elementos y el tema de Loro Kit · UI.
 Úsala en cuanto un juego de Unity necesite menú, pausa, opciones o cambiar de escena: no escribas esas pantallas a mano
-ni un gestor de escenas propio. Guardado de partida y créditos todavía no los trae.
+ni un gestor de escenas propio. Créditos todavía no los trae.
 
 ## Instalar
 

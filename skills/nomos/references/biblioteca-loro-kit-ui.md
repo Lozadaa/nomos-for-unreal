@@ -7,7 +7,8 @@ ratón, menú de clic derecho, barras de progreso y de vida, contador, aviso, bo
 tecla o botón del mando, pasos encadenados, marca que se dibuja, árbol de habilidades, selectores con flechas, mensajes de
 juego, rejilla de inventario (ranuras con rareza y avisos de clic, doble clic, clic derecho y hover), anillo de
 enfriamiento, barra por segmentos, fila de opción, caja de diálogo, velo a pantalla completa, columna de botones del mismo ancho, diez
-indicadores de carga (`UI.Cargador`; cada sistema trae el suyo) y esqueleto para contenido que aún no llegó. Todo entra, sale y cambia de
+indicadores de carga (`UI.Cargador`; cada sistema trae el suyo) y esqueleto para contenido que aún no llegó. Un botón puede quedar
+`bloqueado` (enfocable con mando, con su ayuda y su menú, pero sin acción) y la barra puede llevar su cifra de porcentaje. Todo entra, sale y cambia de
 estado con transición. La lista al día está en `sistemas.json` y los ejemplos en el `LEEME.md` del paquete.
 
 ## Instalar

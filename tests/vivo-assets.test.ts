@@ -137,7 +137,7 @@ function catalogoPropio(t: TestContext, g: {root: string}) {
   const archivo = join(g.root, 'paquetes.md'), antes = process.env.NOMOS_PAQUETES;
   writeFileSync(archivo, ['| Nombre | Para qué | Paquete | URL de git (UPM) | Licencia | Último cambio | Estado | Requiere |', '|---|---|---|---|---|---|---|---|',
     '| Loro Kit · Fuentes | Fuentes libres con Font Assets; propia | com.loro.kit.fuentes | https://github.com/Lozadaa/loro-kit.git?path=paquetes/com.loro.kit.fuentes#fuentes/v0.2.0 | OFL-1.1 | 2026-11-24 | instalable | — |',
-    '| Loro Kit · UI | Elementos de UI Toolkit por tokens; propia | com.loro.kit.ui | https://github.com/Lozadaa/loro-kit.git?path=paquetes/com.loro.kit.ui#ui/v0.4.1 | propia | 2026-11-24 | instalable | Loro Kit · Fuentes |',
+    '| Loro Kit · UI | Elementos de UI Toolkit por tokens; propia | com.loro.kit.ui | https://github.com/Lozadaa/loro-kit.git?path=paquetes/com.loro.kit.ui#ui/v0.4.3 | propia | 2026-11-24 | instalable | Loro Kit · Fuentes |',
     '| LitMotion | Tweens | com.annulusgames.lit-motion | https://github.com/annulusgames/LitMotion.git | MIT | 2026-11-22 | instalable |', ''].join('\n'));
   process.env.NOMOS_PAQUETES = archivo;
   t.after(() => { if (antes === undefined) delete process.env.NOMOS_PAQUETES; else process.env.NOMOS_PAQUETES = antes; });
