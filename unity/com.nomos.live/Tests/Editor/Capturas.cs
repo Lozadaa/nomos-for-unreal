@@ -18,7 +18,7 @@ namespace Nomos.Live.Tests
     /// </summary>
     public static class Capturas
     {
-        static string carpeta;
+        internal static string carpeta;
         static IEnumerator pasos;
         static double espera;
         static ServicioFalso falso;
@@ -922,7 +922,7 @@ namespace Nomos.Live.Tests
 
 
         // ---------------- leer los píxeles de una ventana ----------------
-        static void Capturar(EditorWindow w, string nombre)
+        internal static void Capturar(EditorWindow w, string nombre)
         {
             w.Repaint();
             float ppp = EditorGUIUtility.pixelsPerPoint;

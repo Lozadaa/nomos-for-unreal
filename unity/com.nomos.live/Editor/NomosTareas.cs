@@ -240,7 +240,8 @@ namespace Nomos.Live
             estado.Add(NomosUI.Punto(clase));
             estado.Add(NomosUI.Texto(palabra, "estado-palabra"));
             lado.Add(estado);
-            var agente = NomosVivo.Agentes.Values.FirstOrDefault(a => a.taskId == id);
+            // su agente solo mientras tiene turno (la ficha de /vivo/agentes va unos segundos por detrás al parar)
+            var agente = string.IsNullOrEmpty(Json.Str(t, "turno", null)) ? null : NomosVivo.Agentes.Values.FirstOrDefault(a => a.taskId == id);
             if (agente != null) lado.Add(NomosUI.ChipAgente(agente));
             if (AccionDe(t) != null) lado.Add(BotonAccion(t, false));
             fila.Add(lado);
@@ -269,8 +270,19 @@ namespace Nomos.Live
 
         // ---------------- el chat de una tarea ----------------
 
+        // el chat abierto sobrevive a la recarga de scripts que sigue a cada paso de un agente (si no, se cerraba solo)
+        const string KAbierta = "nomos.tareas.abierta";
+
+        /// <summary>Tras una recarga: vuelve a abrir el chat que estaba abierto.</summary>
+        public void Restaurar()
+        {
+            string id = SessionState.GetString(KAbierta, "");
+            if (id.Length > 0) AbrirDetalle(id);
+        }
+
         public void AbrirDetalle(string taskId)
         {
+            SessionState.SetString(KAbierta, taskId ?? "");
             if (abierta != taskId || Chat == null)
             {
                 Chat?.Raiz.RemoveFromHierarchy();
@@ -290,6 +302,7 @@ namespace Nomos.Live
         {
             if (abierta == null) return false;
             abierta = null;
+            SessionState.EraseString(KAbierta);
             detalle.RemoveFromClassList("abierto");
             Chat?.Raiz.RemoveFromHierarchy();
             Chat = null;
@@ -315,7 +328,7 @@ namespace Nomos.Live
             var estado = NomosUI.Fila("abajo-8");
             estado.Add(NomosUI.Punto(clase));
             estado.Add(NomosUI.Texto(palabra, "dim", "sep-8"));
-            var agente = NomosVivo.Agentes.Values.FirstOrDefault(a => a.taskId == abierta);
+            var agente = string.IsNullOrEmpty(Json.Str(t, "turno", null)) ? null : NomosVivo.Agentes.Values.FirstOrDefault(a => a.taskId == abierta);
             if (agente != null) { var chip = NomosUI.ChipAgente(agente); chip.AddToClassList("sep-8"); estado.Add(chip); }
             cabeza.Add(estado);
             // por qué está en cola (parada, se le acabó el tiempo, te pregunta): una línea, entera al pasar el ratón

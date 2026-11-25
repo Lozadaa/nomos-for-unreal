@@ -163,6 +163,7 @@ namespace Nomos.Live
             });
 
             Mostrar(Mathf.Clamp(EditorPrefs.GetInt(KSeccion, 0), 0, 2));
+            if (seccion == 1) tareas.Restaurar();
             PintarFichas();
             NomosServicio.Comprobar();
         }
