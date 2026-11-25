@@ -158,6 +158,51 @@ namespace Nomos.Live.Tests
             }
         }
 
+        [UnityTest]
+        public IEnumerator Servicio_UnaLecturaQueCaducaSeRepiteSolaYNomosSigueListo()
+        {
+            using (var falso = new ServicioFalso())
+            {
+                falso.Respuestas["/health"] = "{\"ok\":true}";
+                falso.Respuestas["/tasks"] = "[1]";
+                EscribirServicio(raiz, falso.Puerto);
+                NomosEstado? estado = null;
+                NomosServicio.Comprobar(e => estado = e);
+                yield return Esperar(() => estado.HasValue, 5);
+                // el editor estuvo parado: la primera petición caduca (tarda 3 s con un plazo de 1); la repetida ya no tarda
+                lock (falso.Respuestas) falso.Retrasos["/tasks"] = 3000;
+                int antes = NomosServicio.Recuperadas;
+                string respuesta = null;
+                NomosServicio.Get("/tasks", (ok, texto) => respuesta = ok ? texto : "fallo", 1);
+                yield return Esperar(() => { lock (falso.Pedidas) return falso.Pedidas.Contains("GET /tasks"); }, 5);
+                lock (falso.Respuestas) falso.Retrasos.Remove("/tasks");
+                yield return Esperar(() => respuesta != null, 8);
+                Assert.AreEqual("[1]", respuesta, "quien pidió recibe los datos, no un error");
+                Assert.AreEqual(antes + 1, NomosServicio.Recuperadas);
+                Assert.AreEqual(NomosEstado.Listo, NomosServicio.Estado, "un fallo suelto no da a Nomos por caído");
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Servicio_LaMismaLecturaEnVueloNoSeRepite()
+        {
+            using (var falso = new ServicioFalso())
+            {
+                falso.Respuestas["/health"] = "{\"ok\":true}";
+                falso.Respuestas["/tasks"] = "[2]";
+                lock (falso.Respuestas) falso.Retrasos["/tasks"] = 400;
+                EscribirServicio(raiz, falso.Puerto);
+                NomosEstado? estado = null;
+                NomosServicio.Comprobar(e => estado = e);
+                yield return Esperar(() => estado.HasValue, 5);
+                var respuestas = new List<string>();
+                for (int i = 0; i < 3; i++) NomosServicio.Get("/tasks", (ok, texto) => respuestas.Add(ok ? texto : "fallo"));
+                yield return Esperar(() => respuestas.Count == 3, 5);
+                CollectionAssert.AreEqual(new[] { "[2]", "[2]", "[2]" }, respuestas, "los tres reciben la respuesta");
+                lock (falso.Pedidas) Assert.AreEqual(1, falso.Pedidas.Count(p => p == "GET /tasks"), "pero al servicio solo llegó una");
+            }
+        }
+
         [Test]
         public void Hilo_real_una_tarjeta_por_tarea_que_carga_y_la_que_no_esta_lo_dice()
         {

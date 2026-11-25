@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -12,13 +13,13 @@ namespace Nomos.Live
 
     /// <summary>
     /// Encontrar, arrancar y llamar al servicio de Nomos del proyecto. Todo HTTP es asíncrono (UnityWebRequest):
-    /// nada congela el editor. Con el servicio caído reintenta a los 2, 5 y 15 s y luego cada 15 s.
+    /// nada congela el editor. Una lectura que falla por conexión se repite una vez; con el servicio caído reintenta a los 0,5, 2, 5 y 15 s y luego cada 15 s.
     /// Lo que debe sobrevivir a una recarga de scripts va en SessionState.
     /// </summary>
     [InitializeOnLoad]
     public static class NomosServicio
     {
-        static readonly double[] Reintentos = { 2, 5, 15 };
+        static readonly double[] Reintentos = { 0.5, 2, 5, 15 };
         const double PlazoArranque = 60, CadaListo = 15;
         const string KEstado = "nomos.estado", KFrase = "nomos.frase", KIntento = "nomos.intento",
             KProximo = "nomos.proximo", KLimite = "nomos.limiteArranque";
@@ -42,7 +43,7 @@ namespace Nomos.Live
             private set
             {
                 if (Estado == value) return;
-                if (Estado == NomosEstado.Listo && value == NomosEstado.Parado) UnityEngine.Debug.Log("Nomos: el servicio no responde; reintento a los 2, 5 y 15 s.");
+                if (Estado == NomosEstado.Listo && value == NomosEstado.Parado) UnityEngine.Debug.Log("Nomos: el servicio no responde; reintento enseguida y luego a los 2, 5 y 15 s.");
                 SessionState.SetInt(KEstado, (int)value);
                 Cambio?.Invoke();
             }
@@ -202,13 +203,35 @@ namespace Nomos.Live
         {
             var conexion = Estado == NomosEstado.Listo ? LeerConexion() : null;
             if (conexion == null) { alTerminar?.Invoke(new Respuesta { SinServicio = true }); return; }
-            var req = new UnityWebRequest(conexion.Value.url + ruta, metodo) { downloadHandler = new DownloadHandlerBuffer(), timeout = timeout };
+            // una lectura que ya está en vuelo no se repite: quien la pide otra vez recibe la misma respuesta. Así el sondeo
+            // (cada 3 s, varias rutas) no se amontona cuando el editor se queda parado compilando o importando.
+            if (metodo == "GET")
+            {
+                if (enVuelo.TryGetValue(ruta, out var esperan)) { esperan.Add(alTerminar); return; }
+                enVuelo[ruta] = new List<Action<Respuesta>> { alTerminar };
+            }
+            Enviar(metodo, ruta, cuerpo, timeout, conexion.Value, 0, r =>
+            {
+                if (metodo != "GET") { alTerminar?.Invoke(r); return; }
+                var todos = enVuelo[ruta];
+                enVuelo.Remove(ruta);
+                foreach (var a in todos) a?.Invoke(r);
+            });
+        }
+
+        static readonly Dictionary<string, List<Action<Respuesta>>> enVuelo = new Dictionary<string, List<Action<Respuesta>>>();
+        /// <summary>Peticiones que fallaron por conexión y salieron bien al repetirlas (para las pruebas y para diagnosticar).</summary>
+        public static int Recuperadas { get; private set; }
+
+        static void Enviar(string metodo, string ruta, object cuerpo, int timeout, Conexion conexion, int intento, Action<Respuesta> fin)
+        {
+            var req = new UnityWebRequest(conexion.url + ruta, metodo) { downloadHandler = new DownloadHandlerBuffer(), timeout = timeout };
             if (cuerpo != null)
             {
                 req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(Json.Write(cuerpo)));
                 req.SetRequestHeader("Content-Type", "application/json; charset=utf-8");
             }
-            req.SetRequestHeader("Authorization", "Bearer " + conexion.Value.token);
+            req.SetRequestHeader("Authorization", "Bearer " + conexion.token);
             req.SendWebRequest().completed += _ =>
             {
                 var resultado = req.result;
@@ -217,8 +240,17 @@ namespace Nomos.Live
                 var datos = req.downloadHandler?.data;
                 string texto = datos == null ? null : Encoding.UTF8.GetString(datos);
                 req.Dispose();
-                if (resultado == UnityWebRequest.Result.ConnectionError) MarcarCaido();
-                alTerminar?.Invoke(new Respuesta { Codigo = resultado == UnityWebRequest.Result.ConnectionError ? 0 : codigo, Texto = texto });
+                bool sinConexion = resultado == UnityWebRequest.Result.ConnectionError;
+                // un fallo de conexión suelto casi nunca es el servicio: es el editor, que estuvo parado (compilar, importar,
+                // un diálogo) y al volver da la petición por caducada. Las lecturas se repiten una vez antes de dar a Nomos por
+                // caído; lo que escribe (POST) no, para no mandarlo dos veces.
+                if (sinConexion && intento == 0 && metodo == "GET")
+                {
+                    Enviar(metodo, ruta, cuerpo, timeout, LeerConexion() ?? conexion, 1, r => { if (r.Ok) Recuperadas++; fin(r); });
+                    return;
+                }
+                if (sinConexion) MarcarCaido();
+                fin(new Respuesta { Codigo = sinConexion ? 0 : codigo, Texto = texto });
             };
         }
 
