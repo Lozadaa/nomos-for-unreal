@@ -56,7 +56,8 @@ Capturas en `docs/capturas/tarea-chat/`:
 
 ## Pruebas
 
-- `npm test`: ver el resumen final de la entrega. Nuevas en `tests/service/tarea-turno.test.ts` (10): empezar y parar,
+- `npm test`: 1248 de 1250. Los 2 que fallan cambian en cada tanda (esta vez `stall-review` y `worker-opencode`; en la
+  anterior, `cli-worker` y `robustness`), son de plazos bajo carga y pasan corridos solos. Nuevas en `tests/service/tarea-turno.test.ts` (10): empezar y parar,
   segunda tarea «siguiente», mensaje a una tarea parada que la relanza y mensaje a mitad, mensaje entregado que no llegó a
   leer (lanzador por proceso), tope de tiempo, transcripción → chat y línea viva, pregunta → te espera, pausa, migración sobre
   una base antigua, y paso enlazado al mensaje de su tarea. `tests/vivo-directa.test.ts` actualizado (nacen en cola).
