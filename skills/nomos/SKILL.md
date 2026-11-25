@@ -1,6 +1,6 @@
 ---
 name: nomos
-description: 'Dirige producción de videojuegos Unreal con workers Claude Code (Codex solo con cupo): recibe mensajes del panel, reparte tareas verificables con dependencias y reservas, pide revisión independiente y correcciones al mismo responsable. Triggers: /nomos, "nomos", "Nomos", "Nomos for Unreal", "panel de producción", "director", "levanta el entorno", /nomos estado o /nomos cerrar. No usar para programar gameplay directamente ni fuera de la carpeta de un juego.'
+description: 'Dirige producción de videojuegos Unreal o Unity con workers Claude Code (Codex solo con cupo): recibe mensajes del panel, reparte tareas verificables con dependencias y reservas, pide revisión independiente y correcciones al mismo responsable. Triggers: /nomos, "nomos", "Nomos", "Nomos for Unreal", "Nomos en Unity", "ventana Nomos de Unity", "nomos unity", "paquetes de Unity", "Loro Kit", "panel de producción", "director", "levanta el entorno", /nomos estado o /nomos cerrar. No usar para programar gameplay directamente ni fuera de la carpeta de un juego.'
 license: MIT
 metadata:
   version: 0.7.0
@@ -50,6 +50,8 @@ Procesa los eventos (los del brief de evento o, en sesión, los del vigilante) p
    Si el texto acaba en `[Unreal] nivel: …`, la persona está en el editor: lo que cambie el nivel o valores va con
    `nomos ue py <script> --vivo --texto '<qué hace>'`, un paso por llamada; con `editor_cerrado`, responde «Abre el editor
    y te lo hago» y termina ([en vivo](references/vivo.md)).
+   Si acaba en `[Unity] nivel: … · selección: …`, la persona está en la ventana Nomos de Unity: la escena se cambia con
+   `nomos unity paso <archivo.cs> --texto '<qué hace>'` y se mira la captura `despues` antes de contestar ([en vivo en Unity](references/vivo-unity.md)).
 2. **Pregunta**: responde con `nomos reply <messageId> --data .nomos -- '<texto>'`.
    Máximo 600 caracteres; lo largo va a `.nomos/respuestas/` y reply enlaza la ruta.
 3. **Petición de trabajo**: escribe .nomos/specs/ID.md con los cinco encabezados
@@ -249,6 +251,14 @@ ese archivo ni el token al chat. El servicio solo escucha en `127.0.0.1` y sus r
 
 - [Contrato de eventos y recuperación](references/contrato-eventos.md); [modo completo (`rapido: false`)](references/modo-completo.md).
 - [En vivo: pasos en el editor de la persona con el plugin NomosLive](references/vivo.md).
+- Unity: [en vivo en Unity](references/vivo-unity.md) (`nomos unity paso`, `probar`, deshacer, capturas antes y después, `nomos regla`);
+  [bloques de las respuestas](references/componentes.md); [paquetes gratis que Nomos instala](references/paquetes-unity.md)
+  (`nomos unity paquetes`, `nomos unity paquete "<nombre>" --si`); assets que la persona ya tiene en su caché
+  (`nomos unity assets`, `nomos unity importar "<nombre>"`, p. ej. [Feel](references/assets/feel.md)). La tienda de Unity no se
+  automatiza: solo se lee la caché local y se abre la URL en el navegador de la persona.
+- Bibliotecas propias para Unity (Loro Kit, se usan antes de escribir algo a mano): Trazo (skills `trazo-ui` y `trazo-formas`),
+  [Fuentes](references/biblioteca-loro-kit-fuentes.md), [UI](references/biblioteca-loro-kit-ui.md) y
+  [Base](references/biblioteca-loro-kit-base.md) (menús, opciones, guardado; skill `loro-kit-base`).
 - [Assets: política, niveles de Fab y Meshy](references/assets.md); [personajes y animación](references/personajes.md); [VFX y materiales por receta](references/fastvfx.md).
 - [Ciclo, especificación y Decisiones](references/ciclo-tarea.md); [equipo: varios Nomos sobre el mismo juego](references/equipo.md).
 - [Galería grabada en Unreal](references/galeria.md), [talleres que paran en cada paso](references/talleres.md) y [tableros del Estudio](references/tableros.md).
