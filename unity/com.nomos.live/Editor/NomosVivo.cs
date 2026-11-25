@@ -28,6 +28,8 @@ namespace Nomos.Live
         public DateTime? desde;
         public List<string> archivos = new List<string>();
         public Toque ultimo;
+        /// <summary>El toque tal como llegó del servicio: se guarda en SessionState para sobrevivir a la recarga de scripts.</summary>
+        public object crudo;
         public double toqueEn = double.NegativeInfinity;
         public Vector3? anterior;   // centro del toque anterior, para el viaje del cursor
         public double viajeEn;
@@ -53,7 +55,47 @@ namespace Nomos.Live
 
         static NomosVivo()
         {
-            if (NomosServicio.EsEditorDePersona) EditorApplication.update += Tick;
+            if (!NomosServicio.EsEditorDePersona) return;
+            Restaurar();
+            EditorApplication.update += Tick;
+        }
+
+        // ---- el último toque sobrevive a la recarga de scripts ----
+        // Por qué Richard no veía cursores (PowerAndChaos, 2026-11-25): cada paso de Unity termina borrando su script
+        // (Assets/Editor/NomosPasos/Paso_<id>.cs), eso recompila y recarga el dominio, y la recarga vaciaba `Agentes`:
+        // el cursor y las cajas desaparecían uno o dos segundos después del toque, a menudo antes de llegar a pintarse.
+        const string KUltimos = "nomos.vivo.ultimos";
+        /// <summary>Un toque más viejo que esto no se restaura tras una recarga.</summary>
+        public const double Recuerdo = 60;
+
+        static void Guardar()
+        {
+            var lista = Agentes.Values.Where(a => a.crudo != null && Reloj() - a.toqueEn < Recuerdo).Select(a => (object)new Dictionary<string, object>
+            {
+                { "runId", a.runId }, { "nombre", a.nombre }, { "rol", a.rol }, { "taskId", a.taskId }, { "titulo", a.titulo }, { "ahora", a.ahora },
+                { "color", "#" + ColorUtility.ToHtmlStringRGB(a.color) }, { "en", a.toqueEn }, { "toque", a.crudo },
+            }).ToList();
+            SessionState.SetString(KUltimos, Json.Write(lista));
+        }
+
+        /// <summary>Tras una recarga: los agentes con un toque reciente vuelven con él, y sus «unos segundos» empiezan de nuevo
+        /// (la recarga tarda varios segundos en los que el editor no pinta).</summary>
+        internal static void Restaurar()
+        {
+            List<object> lista;
+            try { lista = Json.Parse(SessionState.GetString(KUltimos, "[]")) as List<object>; }
+            catch (FormatException) { return; }
+            foreach (var g in lista ?? new List<object>())
+            {
+                string runId = Json.Str(g, "runId");
+                if (runId.Length == 0 || Reloj() - Json.Num(g, "en") > Recuerdo || Agentes.ContainsKey(runId)) continue;
+                var ag = new Agente { runId = runId, nombre = Json.Str(g, "nombre", "Agente"), rol = Json.Str(g, "rol"), taskId = Json.Str(g, "taskId"),
+                    titulo = Json.Str(g, "titulo"), ahora = Json.Str(g, "ahora") };
+                if (ColorUtility.TryParseHtmlString(Json.Str(g, "color"), out var c)) ag.color = c;
+                Agentes[runId] = ag;
+                Aplicar(ag, Json.De(g, "toque"));
+                ag.anterior = null;
+            }
         }
 
         static void Tick()
@@ -109,11 +151,27 @@ namespace Nomos.Live
                 if (ColorUtility.TryParseHtmlString(Json.Str(a, "color"), out var c)) ag.color = c;
             }
             foreach (var id in Agentes.Keys.Where(id => !vivos.Contains(id) && !Activo(Agentes[id])).ToList()) Agentes.Remove(id);
+            Guardar();
             Cambio?.Invoke();
         }
 
         /// <summary>Un toque del servicio (ya leído de JSON). Un runId desconocido pide la lista de agentes enseguida.</summary>
         public static void Recibir(object t)
+        {
+            string runId = Json.Str(t, "runId");
+            if (runId.Length == 0) return;
+            if (!Agentes.TryGetValue(runId, out var ag))
+            {
+                Agentes[runId] = ag = new Agente { runId = runId };
+                proximoAgentes = 0;
+            }
+            var toque = Aplicar(ag, t);
+            Guardar();
+            Cambio?.Invoke();
+            NuevoToque?.Invoke(ag, toque);
+        }
+
+        static Toque Aplicar(Agente ag, object t)
         {
             var toque = new Toque
             {
@@ -124,17 +182,11 @@ namespace Nomos.Live
                     centro = Vec(Json.De(a, "centro")), extension = Vec(Json.De(a, "extension")),
                 }).ToList(),
             };
-            if (toque.runId.Length == 0) return;
-            if (!Agentes.TryGetValue(toque.runId, out var ag))
-            {
-                Agentes[toque.runId] = ag = new Agente { runId = toque.runId };
-                proximoAgentes = 0;
-            }
             ag.anterior = ag.ultimo != null && Activo(ag) ? Centro(ag) : (Vector3?)null;
             ag.ultimo = toque;
+            ag.crudo = t;
             ag.toqueEn = ag.viajeEn = Reloj();
-            Cambio?.Invoke();
-            NuevoToque?.Invoke(ag, toque);
+            return toque;
         }
 
         static Vector3 Vec(object o)
@@ -238,6 +290,7 @@ namespace Nomos.Live
         public static void Vaciar()
         {
             Agentes.Clear();
+            SessionState.EraseString(KUltimos);
             Reloj = () => EditorApplication.timeSinceStartup;
         }
     }

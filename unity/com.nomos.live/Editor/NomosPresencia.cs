@@ -29,13 +29,48 @@ namespace Nomos.Live
             if (!NomosServicio.EsEditorDePersona) return;
             SceneView.duringSceneGui += Dibujar;
             EditorApplication.update += Animar;
+            EditorApplication.hierarchyWindowItemByEntityIdOnGUI += Jerarquia;
+        }
+
+        // ---- en la jerarquía: lo que toca un agente lleva su nombre, mientras lo toca y unos segundos después ----
+        static readonly Dictionary<EntityId, Agente> marcados = new Dictionary<EntityId, Agente>();
+        static double marcadosEn = double.NegativeInfinity;
+        static bool habiaMarcas;
+        static GUIStyle estiloMarca;
+
+        /// <summary>Qué objeto de la escena abierta está tocando cada agente activo (se recalcula 4 veces por segundo, no por fila).</summary>
+        internal static IReadOnlyDictionary<EntityId, Agente> Marcados()
+        {
+            if (NomosVivo.Reloj() - marcadosEn < 0.25) return marcados;
+            marcadosEn = NomosVivo.Reloj();
+            marcados.Clear();
+            foreach (var a in NomosVivo.Agentes.Values.Where(NomosVivo.Activo))
+                foreach (var go in NomosVivo.Objetos(a)) marcados[go.GetEntityId()] = a;
+            return marcados;
+        }
+
+        /// <summary>Halo suave del color del agente en la fila y, a la derecha, su nombre en una pastilla de su color.</summary>
+        static void Jerarquia(EntityId id, Rect fila)
+        {
+            if (Event.current.type != EventType.Repaint || !Marcados().TryGetValue(id, out var a)) return;
+            EditorGUI.DrawRect(fila, new Color(a.color.r, a.color.g, a.color.b, 0.14f));
+            estiloMarca ??= new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleCenter, padding = new RectOffset(6, 6, 0, 0), normal = { textColor = new Color32(0x0A, 0x0A, 0x0A, 0xFF) } };
+            var texto = new GUIContent(a.nombre, NomosVivo.Tooltip(a));
+            float ancho = estiloMarca.CalcSize(texto).x;
+            var pastilla = new Rect(fila.xMax - ancho - 4, fila.y + 2, ancho, fila.height - 4);
+            EditorGUI.DrawRect(pastilla, a.color);
+            GUI.Label(pastilla, texto, estiloMarca);
         }
 
         static bool HayQueDibujar(Agente a) => NomosVivo.Activo(a) && NomosVivo.EnOtraEscena(a) == null && NomosVivo.Objetos(a).Count > 0;
 
         static void Animar()
         {
-            if (NomosVivo.Agentes.Values.Any(NomosVivo.Activo) || cursores.Count > 0) SceneView.lastActiveSceneView?.Repaint();
+            bool activos = NomosVivo.Agentes.Values.Any(NomosVivo.Activo);
+            if (activos || cursores.Count > 0) SceneView.lastActiveSceneView?.Repaint();
+            // la jerarquía se repinta mientras haya marcas y una vez más al apagarse la última
+            if (activos || habiaMarcas) EditorApplication.RepaintHierarchyWindow();
+            habiaMarcas = activos;
         }
 
         static void Dibujar(SceneView sv)

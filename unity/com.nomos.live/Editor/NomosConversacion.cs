@@ -30,6 +30,10 @@ namespace Nomos.Live
         readonly Button nuevos, enviar;
         readonly TextField caja;
         readonly Action<string> abrirTarea;
+        /// <summary>Chat de una tarea (docs/plan-tarea-chat.md): su id; null en la conversación general.</summary>
+        public readonly string Tarea;
+        // la última respuesta de GET /tasks/<id>/chat: turno, agente y línea viva
+        Dictionary<string, object> chat;
         readonly HashSet<EntityId> quitados = new HashSet<EntityId>();
         readonly Dictionary<string, VisualElement> enPantalla = new Dictionary<string, VisualElement>();
         readonly Dictionary<string, string> firmas = new Dictionary<string, string>();
@@ -48,9 +52,10 @@ namespace Nomos.Live
         /// <summary>El último aviso de sesión caída de Claude Code (la fila de estado lo enseña mientras dure); null si no hay.</summary>
         public string Sesion { get; private set; }
 
-        public NomosConversacion(Action<string> abrirTarea)
+        public NomosConversacion(Action<string> abrirTarea, string tarea = null)
         {
             this.abrirTarea = abrirTarea;
+            Tarea = tarea;
             Raiz.AddToClassList("crece");
             Carga = new NomosCarga(Refrescar);
             Raiz.Add(Carga.LineaError);
@@ -70,8 +75,9 @@ namespace Nomos.Live
             Raiz.Add(ordenes);
 
             var escribir = NomosUI.Fila("escribir");
-            caja = NomosUI.Campo("Pídele algo a Nomos", Enviar, varias: true);
-            caja.tooltip = "Enter envía, Mayús+Enter salta de línea. Escribe / para órdenes: parar, seguir, estado, recargar.";
+            caja = NomosUI.Campo(Tarea == null ? "Pídele algo a Nomos" : "Escríbele a esta tarea", Enviar, varias: true);
+            caja.tooltip = Tarea == null ? "Enter envía, Mayús+Enter salta de línea. Escribe / para órdenes: parar, seguir, estado, recargar."
+                : "Enter envía, Mayús+Enter salta de línea. Le llega a su agente; si está parada, la arranca.";
             caja.RemoveFromClassList("campo");
             caja.RegisterValueChangedCallback(e => AlEscribir(e.newValue));
             escribir.Add(caja);
@@ -83,13 +89,13 @@ namespace Nomos.Live
             Raiz.Add(escribir);
 
             seleccion = NomosUI.Caja("seleccion");
-            Raiz.Add(seleccion);
+            if (Tarea == null) Raiz.Add(seleccion);   // en el chat de una tarea no viaja la selección
             PintarSeleccion();
             Raiz.RegisterCallback<AttachToPanelEvent>(_ => { Selection.selectionChanged += CambioSeleccion; NomosVivo.NuevoToque += AlTocar; });
             Raiz.RegisterCallback<DetachFromPanelEvent>(_ => { Selection.selectionChanged -= CambioSeleccion; NomosVivo.NuevoToque -= AlTocar; });
         }
 
-        public void Refrescar() => NomosServicio.Get("/messages", Recibir);
+        public void Refrescar() => NomosServicio.Get(Tarea == null ? "/messages" : $"/tasks/{Uri.EscapeDataString(Tarea)}/chat", Recibir);
 
         /// <summary>Sin servicio no es un error (la fila de estado ya lo dice); 2xx se pinta; lo demás, la línea de error.</summary>
         public void Recibir(NomosServicio.Respuesta r)
@@ -111,12 +117,20 @@ namespace Nomos.Live
             if (json == null || json != ultimo)
             {
                 List<object> datos;
-                try { datos = Json.Parse(json) as List<object> ?? throw new FormatException(); }
+                try
+                {
+                    var leido = Json.Parse(json);
+                    chat = Tarea == null ? null : Json.Obj(leido) ?? throw new FormatException();
+                    datos = Tarea == null ? leido as List<object> ?? throw new FormatException() : Json.Lista(Json.De(chat, "items"));
+                }
                 catch (FormatException) { Error(); return; }
                 ultimo = json;
                 mensajes = datos;
-                NomosSonidos.Sonar(avisador.Refresco(AvisadorSonoro.DeMensajes(datos)));
-                Sesion = datos.Select(m => Json.Str(m, "fallo", null)).LastOrDefault(f => f != null && f.Contains("claude auth login"));
+                if (Tarea == null)
+                {
+                    NomosSonidos.Sonar(avisador.Refresco(AvisadorSonoro.DeMensajes(datos)));
+                    Sesion = datos.Select(m => Json.Str(m, "fallo", null)).LastOrDefault(f => f != null && f.Contains("claude auth login"));
+                }
             }
             Carga.Bien();
             if (!leido) hilo.Clear();
@@ -132,7 +146,8 @@ namespace Nomos.Live
         List<Item> Items()
         {
             var items = new List<Item>();
-            foreach (var m in mensajes)
+            if (Tarea != null) items.AddRange(ItemsDeTarea());
+            else foreach (var m in mensajes)
             {
                 var mm = m;
                 items.Add(new Item { Clave = "m:" + Json.Str(m, "id"), Cuando = NomosUI.Fecha(Json.Str(m, "createdAt")) ?? DateTime.UtcNow, Firma = Json.Write(m), Crear = () => Mensaje(mm) });
@@ -161,7 +176,11 @@ namespace Nomos.Live
                 if (d != dia) { dia = d; var cuando = it.Cuando; conDias.Add(new Item { Clave = "d:" + d, Cuando = cuando, Firma = Dia(cuando), Crear = () => Separador(cuando) }); }
                 conDias.Add(it);
             }
-            if (Escribiendo() is string que) conDias.Add(new Item { Clave = "escribiendo", Cuando = DateTime.MaxValue, Firma = que, Crear = () => BurbujaEscribiendo(que) });
+            if (Escribiendo() is string que)
+            {
+                var (nombre, color) = QuienEscribe();
+                conDias.Add(new Item { Clave = "escribiendo", Cuando = DateTime.MaxValue, Firma = que + nombre, Crear = () => BurbujaEscribiendo(que, nombre, color) });
+            }
             return conDias;
         }
 
@@ -193,7 +212,7 @@ namespace Nomos.Live
             }
             // las tarjetas de tarea están vivas: se ponen al día con el sondeo de Tareas, sin recrearse
             hilo.Query(className: "con-flecha").ForEach(t => { if (t.name != null && t.name.StartsWith("tarea-")) BloqueTarea.Pintar(t, t.name.Substring(6)); });
-            if (mensajes.Count == 0 && enviando.Count == 0) hilo.Add(Vacio());
+            if (mensajes.Count == 0 && enviando.Count == 0 && Escribiendo() == null) hilo.Add(Vacio());
             if (nuevosAhora > 0)
             {
                 if (abajo) Bajar(primera);
@@ -256,6 +275,11 @@ namespace Nomos.Live
         VisualElement Vacio()
         {
             var v = NomosUI.Caja("sugerencias");
+            if (Tarea != null)
+            {
+                v.Add(NomosUI.Vacio("Nadie ha trabajado todavía en esta tarea.\nPulsa Empezar, o escríbele abajo qué quieres y arranca sola."));
+                return v;
+            }
             v.Add(NomosUI.Vacio("Todavía no le has pedido nada a Nomos.\nEscribe abajo qué quieres hacer, o empieza por:"));
             var chips = NomosUI.Caja("chips", "chips-centro");
             foreach (var s in Sugerencias)
@@ -313,7 +337,7 @@ namespace Nomos.Live
             foreach (var a in Json.Lista(Json.De(m, "avisos")).Where(a => Json.Str(a, "tipo") == "sin_cerrar"))
                 bloque.Add(SinCerrar(Json.Str(a, "text"), Json.Str(a, "taskId")));
             foreach (var a in Json.Lista(Json.De(m, "avisos")).Where(a => Json.Str(a, "tipo") != "fallo" && Json.Str(a, "tipo") != "sin_cerrar"))
-                bloque.Add(NomosUI.Texto(Json.Str(a, "text"), "aviso-nomos"));
+                bloque.Add(Json.Str(a, "taskId", null) is string deTarea && Json.Str(a, "tipo").StartsWith("tarea_") ? AvisoDeTarea(a, deTarea) : NomosUI.Texto(Json.Str(a, "text"), "aviso-nomos"));
 
             // lo que Nomos creó a partir del mensaje: la tarjeta viva de la tarea, la misma que el bloque `tarea`
             var ctx = new ContextoBloque { MessageId = id, AbrirTarea = abrirTarea, Refrescar = Refrescar, Ventana = Raiz };
@@ -341,6 +365,88 @@ namespace Nomos.Live
                 }
             }
             return bloque;
+        }
+
+        // ---------------- el chat de una tarea (GET /tasks/<id>/chat) ----------------
+
+        /// <summary>Lo que dice su agente, cada paso y prueba (con capturas), cada archivo que toca, tus mensajes y sus cambios de estado.</summary>
+        List<Item> ItemsDeTarea()
+        {
+            var items = new List<Item>();
+            int i = 0;
+            foreach (var it in mensajes)
+            {
+                var x = it;
+                string tipo = Json.Str(x, "tipo"), at = Json.Str(x, "at");
+                var paso = Json.De(x, "paso");
+                string clave = tipo == "mensaje" ? "m:" + Json.Str(x, "id") : tipo == "paso" ? "p:" + Json.Str(paso, "id", at) : $"{tipo}:{at}:{i}";
+                i++;
+                items.Add(new Item { Clave = clave, Cuando = NomosUI.Fecha(at) ?? DateTime.UtcNow, Firma = Json.Write(x), Crear = () => ElementoDeTarea(x) });
+            }
+            return items;
+        }
+
+        VisualElement ElementoDeTarea(object x)
+        {
+            string tipo = Json.Str(x, "tipo"), texto = Json.Str(x, "texto");
+            var item = NomosUI.Caja("item");
+            switch (tipo)
+            {
+                case "mensaje" when Json.Str(x, "de") != "nomos":
+                    item.Add(MiBurbuja(texto, Json.Str(x, "at"), Json.Bool(x, "leido") ? "leido" : "enviado", null, null));
+                    break;
+                case "mensaje":
+                case "agente":
+                {
+                    // lo que dice su agente (o lo que le pasó el orquestador): burbuja de Nomos con su nombre y su color
+                    var b = NomosUI.Caja("burbuja", "nomos-dice", "md");
+                    var cabeza = NomosUI.Fila();
+                    if (ColorUtility.TryParseHtmlString(Json.Str(x, "color"), out var c)) cabeza.Add(NomosUI.PuntoAgente(c));
+                    cabeza.Add(NomosUI.Texto(tipo == "mensaje" ? "Nomos (orquestador)" : Json.Str(x, "nombre", "Agente"), "faint"));
+                    b.Add(cabeza);
+                    b.Add(NomosMarkdown.Etiqueta(texto));
+                    b.tooltip = NomosUI.Hora(Json.Str(x, "at"));
+                    Copiable(b, texto);
+                    item.Add(b);
+                    break;
+                }
+                case "paso":
+                    item.Add(Paso(Json.De(x, "paso")));
+                    break;
+                case "archivo":
+                {
+                    var fila = NomosUI.Fila("linea-actividad");
+                    if (ColorUtility.TryParseHtmlString(Json.Str(x, "color"), out var c)) fila.style.borderLeftColor = c;
+                    fila.Add(NomosUI.Icono("file", "i-faint"));
+                    fila.Add(NomosUI.Texto(texto, "apoyo", "corta", "sep-8"));
+                    string ruta = Json.Str(x, "archivo");
+                    fila.tooltip = ruta + "\nClic: mostrarlo en el proyecto.";
+                    NomosUI.AlPulsar(fila, () => { var o = AssetDatabase.LoadMainAssetAtPath(ruta); if (o != null) EditorGUIUtility.PingObject(o); });
+                    item.Add(fila);
+                    break;
+                }
+                default:
+                    item.Add(NomosUI.Texto(texto, "aviso-nomos"));
+                    break;
+            }
+            return item;
+        }
+
+        /// <summary>El chat general anuncia lo que pasa en una tarea en una línea, con el chip que lleva a su chat.</summary>
+        VisualElement AvisoDeTarea(object a, string taskId)
+        {
+            string tipo = Json.Str(a, "tipo");
+            var fila = NomosUI.Fila("aviso-tarea");
+            fila.Add(NomosUI.Icono(tipo == "tarea_hecha" ? "circle-check" : tipo == "tarea_pregunta" ? "message-square" : "circle-dot",
+                tipo == "tarea_hecha" ? "i-ok" : tipo == "tarea_pregunta" ? "i-attn" : "i-faint"));
+            var t = NomosUI.Texto(Json.Str(a, "text"), "apoyo", "sep-8");
+            t.AddToClassList("crece");
+            fila.Add(t);
+            var ir = NomosUI.BotonIcono("chevron-right", "Su chat", () => abrirTarea?.Invoke(taskId), "texto", "apoyo");
+            ir.tooltip = "Abrir el chat de esta tarea";
+            fila.Add(ir);
+            fila.tooltip = NomosUI.Hora(Json.Str(a, "at"));
+            return fila;
         }
 
         // ---------------- lo que Nomos hace por un mensaje (`actividad`) ----------------
@@ -659,6 +765,12 @@ namespace Nomos.Live
         /// <summary>Qué dice la burbuja de Nomos escribiendo, o null si nadie escribe.</summary>
         string Escribiendo()
         {
+            // chat de una tarea: la línea viva de su agente (la saca el servicio de su transcripción; nunca muda)
+            if (Tarea != null)
+            {
+                string turno = Json.Str(chat, "turno", null);
+                return turno == "trabajando" ? Json.Str(chat, "ahora", "Trabajando") : turno == "arrancando" ? "Arrancando a su agente" : null;
+            }
             var ultimoMio = mensajes.LastOrDefault(m => Json.Str(m, "from", null) == null);
             if (ultimoMio == null) return null;
             string estado = Estado(ultimoMio);
@@ -669,14 +781,26 @@ namespace Nomos.Live
             return null;
         }
 
-        /// <summary>Nomos escribiendo: nombre y color del agente, tres puntos que laten y lo que hace en faint.</summary>
-        static VisualElement BurbujaEscribiendo(string que)
+        /// <summary>Quién escribe: el agente de la tarea, o el director en la conversación general.</summary>
+        (string nombre, Color? color) QuienEscribe()
         {
+            if (Tarea != null)
+            {
+                var ag = Json.De(chat, "agente");
+                return (Json.Str(ag, "nombre", "Nomos"), ColorUtility.TryParseHtmlString(Json.Str(ag, "color"), out var c) ? c : (Color?)null);
+            }
             var director = NomosVivo.Agentes.Values.FirstOrDefault(a => a.rol == "director");
+            return (director?.nombre ?? "Nomos", director?.color);
+        }
+
+        /// <summary>Nomos escribiendo: nombre y color del agente, tres puntos que laten y lo que hace en faint.</summary>
+        static VisualElement BurbujaEscribiendo(string que, string nombre, Color? color)
+        {
             var b = NomosUI.Caja("burbuja", "nomos-dice", "escribiendo");
+            b.name = "linea-viva";
             var cabeza = NomosUI.Fila();
-            if (director != null) cabeza.Add(NomosUI.PuntoAgente(director.color));
-            cabeza.Add(NomosUI.Texto(director?.nombre ?? "Nomos", "faint"));
+            if (color.HasValue) cabeza.Add(NomosUI.PuntoAgente(color.Value));
+            cabeza.Add(NomosUI.Texto(nombre, "faint"));
             b.Add(cabeza);
             var puntos = NomosUI.Fila("puntos", "abajo-4");
             for (int i = 0; i < 3; i++)
@@ -687,7 +811,9 @@ namespace Nomos.Live
                 puntos.Add(p);
             }
             b.Add(puntos);
-            b.Add(NomosUI.Texto(que, "faint", "abajo-4"));
+            var ahora = NomosUI.Texto(que, "faint", "abajo-4");
+            ahora.name = "ahora";
+            b.Add(ahora);
             return b;
         }
 
@@ -698,6 +824,7 @@ namespace Nomos.Live
 
         internal void AlTocar(Agente agente, Toque toque)
         {
+            if (Tarea != null && agente.taskId != Tarea) return;   // en el chat de una tarea, solo lo que toca su agente
             // ponytail: actividad efímera; si el dueño quiere verla al reabrir, guardarla en el servicio
             actividad.Add((DateTime.UtcNow, agente, toque));
             if (actividad.Count > MaxActividad) actividad.RemoveAt(0);
@@ -742,7 +869,7 @@ namespace Nomos.Live
         {
             enviar.EnableInClassList("lleno", !string.IsNullOrWhiteSpace(texto));
             ordenes.Clear();
-            bool orden = texto != null && texto.StartsWith("/") && !texto.Contains("\n");
+            bool orden = Tarea == null && texto != null && texto.StartsWith("/") && !texto.Contains("\n");
             ordenes.style.display = orden ? DisplayStyle.Flex : DisplayStyle.None;
             if (!orden) return;
             foreach (var o in Ordenes.Where(o => ("/" + o).StartsWith(texto.Trim())))
@@ -817,7 +944,7 @@ namespace Nomos.Live
         /// <summary>Respuesta inmediata: la caja se vacía y el mensaje entra ya con el reloj; el botón de enviar pasa a reloj.</summary>
         void Enviar(string texto)
         {
-            if (texto.StartsWith("/") && Ordenes.Contains(texto.Substring(1).Trim())) { Orden(texto.Substring(1).Trim()); return; }
+            if (Tarea == null && texto.StartsWith("/") && Ordenes.Contains(texto.Substring(1).Trim())) { Orden(texto.Substring(1).Trim()); return; }
             caja.value = "";
             string clave = "e:" + Guid.NewGuid().ToString("N");
             enviando.Add((clave, DateTime.UtcNow, texto));
@@ -827,7 +954,7 @@ namespace Nomos.Live
             Reconciliar();
             Bajar(false);
             var cuerpo = new Dictionary<string, object> { { "text", texto }, { "origin", "unity" }, { "contexto", Contexto() } };
-            NomosServicio.Post("/messages", cuerpo, r =>
+            NomosServicio.Post(Tarea == null ? "/messages" : $"/tasks/{Uri.EscapeDataString(Tarea)}/mensajes", cuerpo, r =>
             {
                 icono.style.backgroundImage = new StyleBackground(NomosIconos.Lucide("arrow-up"));
                 enviando.RemoveAll(e => e.clave == clave);

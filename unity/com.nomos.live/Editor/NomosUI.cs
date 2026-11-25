@@ -138,6 +138,14 @@ namespace Nomos.Live
             string estado = Json.Str(t, "state");
             if (Json.Str(t, "decisionId", null) != null) return ("e-toca", "Espera tu decisión");
             if (Json.De(t, "failure") != null || (Json.Str(t, "blockedReason", null) != null && estado != "cerrando")) return ("e-mal", "Atascada");
+            // cada tarea es un chat: su turno manda sobre la fase (docs/plan-tarea-chat.md)
+            switch (Json.Str(t, "turno", null))
+            {
+                case "trabajando": return ("e-run", "Trabajando");
+                case "arrancando": return ("e-run", "Arrancando");
+                case "siguiente": return ("e-cola", "Siguiente");
+            }
+            if (estado != "done" && Json.Str(t, "waitReason", "").StartsWith("Te pregunta")) return ("e-toca", "Te pregunta");
             switch (estado)
             {
                 case "implementando": return ("e-run", "Implementando");
