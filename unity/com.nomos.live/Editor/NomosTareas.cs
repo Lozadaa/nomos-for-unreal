@@ -178,7 +178,7 @@ namespace Nomos.Live
 
         public void Pintar(string json)
         {
-            if (json != null && json == ultimo && pedido.Count == 0) return;
+            if (json != null && json == ultimo && pedido.Count == 0) { Carga.Bien(); return; }
             List<object> tareas;
             try { tareas = Json.Parse(json) as List<object> ?? throw new FormatException(); }
             catch (FormatException) { Error(); return; }

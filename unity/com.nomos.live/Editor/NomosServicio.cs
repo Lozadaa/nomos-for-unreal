@@ -207,19 +207,36 @@ namespace Nomos.Live
             // (cada 3 s, varias rutas) no se amontona cuando el editor se queda parado compilando o importando.
             if (metodo == "GET")
             {
-                if (enVuelo.TryGetValue(ruta, out var esperan)) { esperan.Add(alTerminar); return; }
-                enVuelo[ruta] = new List<Action<Respuesta>> { alTerminar };
+                // …salvo que lleve en vuelo más de lo que puede tardar (plazo y su repetición): su respuesta ya no va a llegar
+                // (el editor la abortó sin avisar) y sin esto esa ruta se quedaría muda hasta la siguiente recarga
+                if (enVuelo.TryGetValue(ruta, out var vuelo) && Ahora < vuelo.caduca) { vuelo.esperan.Add(alTerminar); return; }
+                enVuelo[ruta] = (new List<Action<Respuesta>> { alTerminar }, Ahora + timeout * 2 + 5);
             }
+            var mios = metodo == "GET" ? enVuelo[ruta].esperan : null;
             Enviar(metodo, ruta, cuerpo, timeout, conexion.Value, 0, r =>
             {
-                if (metodo != "GET") { alTerminar?.Invoke(r); return; }
-                var todos = enVuelo[ruta];
-                enVuelo.Remove(ruta);
-                foreach (var a in todos) a?.Invoke(r);
+                if (!r.Ok) AnotarFallo(metodo, ruta, r);
+                if (mios == null) { alTerminar?.Invoke(r); return; }
+                if (enVuelo.TryGetValue(ruta, out var v) && ReferenceEquals(v.esperan, mios)) enVuelo.Remove(ruta);
+                foreach (var a in mios.ToArray())
+                {
+                    try { a?.Invoke(r); }
+                    catch (Exception e) { UnityEngine.Debug.LogException(e); }   // el fallo de uno no deja sin respuesta a los demás
+                }
             });
         }
 
-        static readonly Dictionary<string, List<Action<Respuesta>>> enVuelo = new Dictionary<string, List<Action<Respuesta>>>();
+        static readonly Dictionary<string, (List<Action<Respuesta>> esperan, double caduca)> enVuelo = new Dictionary<string, (List<Action<Respuesta>>, double)>();
+
+        /// <summary>La última lectura o escritura que no salió bien, con su motivo (para saber por qué una sección dio error).</summary>
+        public static string UltimoFallo { get; private set; }
+
+        static void AnotarFallo(string metodo, string ruta, Respuesta r)
+        {
+            string cuerpo = string.IsNullOrEmpty(r.Texto) ? "" : " · " + (r.Texto.Length > 200 ? r.Texto.Substring(0, 200) : r.Texto);
+            UltimoFallo = $"{DateTime.Now:HH:mm:ss} {metodo} {ruta}: {(r.Codigo == 0 ? "sin conexión tras repetirla" : "HTTP " + r.Codigo)}{cuerpo}";
+            UnityEngine.Debug.LogWarning("Nomos: " + UltimoFallo);
+        }
         /// <summary>Peticiones que fallaron por conexión y salieron bien al repetirlas (para las pruebas y para diagnosticar).</summary>
         public static int Recuperadas { get; private set; }
 

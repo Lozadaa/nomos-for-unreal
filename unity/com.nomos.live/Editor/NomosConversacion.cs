@@ -130,8 +130,14 @@ namespace Nomos.Live
             if (r.Ok) Pintar(r.Texto); else Error();
         }
 
+        double ultimoError;
+
         void Error()
         {
+            // una respuesta ilegible se anota con su motivo; y se vuelve a pedir al segundo, una vez por racha de fallos
+            double ahora = EditorApplication.timeSinceStartup;
+            if (ahora - ultimoError > 10) Raiz.schedule.Execute(Refrescar).StartingIn(1000);
+            ultimoError = ahora;
             Carga.Error();
             if (!leido) hilo.Clear();
             hilo.Query(className: "sugerencias").ForEach(l => l.RemoveFromHierarchy());
@@ -149,7 +155,12 @@ namespace Nomos.Live
                     chat = Tarea == null ? null : Json.Obj(leido) ?? throw new FormatException();
                     datos = Tarea == null ? leido as List<object> ?? throw new FormatException() : Json.Lista(Json.De(chat, "items"));
                 }
-                catch (FormatException) { Error(); return; }
+                catch (FormatException e)
+                {
+                    Debug.LogWarning($"Nomos: no pude leer {(Tarea == null ? "/messages" : "el chat de la tarea " + Tarea)}: {e.Message} ({(json == null ? "sin cuerpo" : json.Length + " caracteres")})");
+                    Error();
+                    return;
+                }
                 ultimo = json;
                 mensajes = datos;
                 if (Tarea == null)
